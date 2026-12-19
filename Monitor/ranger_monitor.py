@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Ranger's per-host Linux monitor. Requires Python 3.9 or later."""
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import hmac
 import http.client
@@ -167,7 +168,9 @@ class History:
                 target = f"{peer.host}:{peer.port}"
                 db.execute("DELETE FROM peer WHERE target != ?", (target,))
                 row = db.execute("SELECT failures FROM peer WHERE target = ?", (target,)).fetchone()
-                failures = 0 if reachable else (row[0] if row else 0) + 1
+                failures = row[0] if row else 0
+                if reachable is not None:
+                    failures = 0 if reachable else failures + 1
                 db.execute("INSERT OR REPLACE INTO peer VALUES (?, ?)", (target, failures))
                 if failures >= peer.failures:
                     alerts.append(f"Peer {target} unavailable or stale")
@@ -207,13 +210,13 @@ def deliver(history):
         db.execute("DELETE FROM mail WHERE id = ?", (pending[0],))
 
 
-def docker(*args):
-    return subprocess.run(["docker", *args], check=True, text=True, timeout=20,
+def docker(*args, timeout=20):
+    return subprocess.run(["docker", *args], check=True, text=True, timeout=timeout,
                           capture_output=True).stdout
 
 
 def containers():
-    output = docker("ps", "-a", "--no-trunc", "--format", "{{json .}}")
+    output = docker("ps", "-a", "--no-trunc", "--format", "{{json .}}", timeout=4)
     rows = [json.loads(line) for line in output.splitlines() if line]
     return [dict(id=row["ID"], name=row["Names"], image=row["Image"], state=row["State"])
             for row in rows]
@@ -244,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
                 body, alerts = db.execute("SELECT body, alerts FROM samples ORDER BY at DESC LIMIT 1").fetchone()
             sample = json.loads(body)
             return self.reply(200, dict(timestamp=sample["timestamp"], temperature=sample["temperature"],
-                                        alertCount=len(json.loads(alerts))))
+                                        alertCount=len(json.loads(alerts)), freshFor=sample.get("freshFor", 300)))
         if self.path == "/v1/health":
             with self.server.history.connection() as db:
                 latest = db.execute("SELECT max(at) FROM samples").fetchone()[0]
@@ -292,9 +295,20 @@ def main():
     history = History(os.environ.get("RANGER_DB", "ranger.sqlite3"))
     peer = Peer.configured()
 
+    executor = ThreadPoolExecutor(max_workers=1) if peer else None
+    probe = None
+
     def sample():
-        reachable = peer.reachable() if peer else None
-        history.record(collect(), rules, email, peer, reachable)
+        nonlocal probe
+        reachable = None
+        if probe is not None and probe.done():
+            reachable = probe.result()
+            probe = None
+        if executor is not None and probe is None:
+            probe = executor.submit(peer.reachable)
+        reading = collect()
+        reading["freshFor"] = max(300, 2 * rules.interval + 5)
+        history.record(reading, rules, email, peer, reachable)
 
     sample()
     with ThreadingHTTPServer(("127.0.0.1", int(os.getenv("RANGER_PORT", "8765"))), Handler) as server:

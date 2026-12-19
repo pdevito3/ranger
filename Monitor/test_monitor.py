@@ -2,10 +2,12 @@ import http.client
 import json
 import os
 from pathlib import Path
+import socket
 import smtplib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -63,10 +65,10 @@ class Alerts(unittest.TestCase):
 
     def test_peer_outage_after_repeated_failure_and_recovery(self):
         peer = monitor.Peer("nas.example", 443, "peer-token", 3)
-        for minute, reachable in enumerate([False, True, False, False, False, True]):
+        for minute, reachable in enumerate([False, True, False, None, False, False, None, True]):
             sample = dict(timestamp=minute * 60, temperature=40, diskPercent=10, memoryPercent=None, load=None)
             self.history.record(sample, monitor.Rules(), True, peer, reachable)
-            self.assertEqual(bool(self.history.snapshot()["alerts"]), minute == 4)
+            self.assertEqual(bool(self.history.snapshot()["alerts"]), minute in (5, 6))
             self.history = monitor.History(self.history.path)
 
     def test_smtp_failure_retries_same_alert(self):
@@ -105,10 +107,10 @@ class Endpoint(unittest.TestCase):
                        "if sys.argv[1] == 'ps': print(json.dumps(dict(ID='a'*64, Names='web', Image='nginx', State='running')))\n")
         cli.chmod(0o700)
 
-    def start(self, controls):
+    def start(self, controls, **settings):
         env = dict(PATH=str(self.root), RANGER_PORT="0", RANGER_TOKEN=self.token,
                    RANGER_DB=str(self.root / "history.db"), COMMANDS=str(self.root / "commands"),
-                   RANGER_CONTROL=str(int(controls)))
+                   RANGER_CONTROL=str(int(controls)), **settings)
         process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("ranger_monitor.py"))],
                                    env=env, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
         def cleanup():
@@ -129,6 +131,33 @@ class Endpoint(unittest.TestCase):
             return response.status, json.loads(response.read())
         finally:
             conn.close()
+
+    def test_local_heat_during_stalled_peer_probe(self):
+        with socket.socket() as peer:
+            peer.bind(("127.0.0.1", 0))
+            peer.listen()
+            sensor = self.root / "temperature"
+            sensor.write_text("95000")
+            self.start(False, RANGER_SENSOR=str(sensor), RANGER_INTERVAL="1", RANGER_HOT_SECONDS="2",
+                       RANGER_PEER_URL=f"https://127.0.0.1:{peer.getsockname()[1]}", RANGER_PEER_TOKEN=self.token)
+            peer.settimeout(2)
+            with peer.accept()[0]:
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    _, summary = self.fetch("GET", "/v1/status")
+                    if any("Temperature at or above" in alert for alert in summary["alerts"]):
+                        return
+                    time.sleep(0.1)
+                self.fail("Local heat alert did not arrive while the peer TLS handshake was stalled")
+
+    def test_stalled_inventory_returns_host_metrics(self):
+        cli = self.root / "docker"
+        cli.write_text("#!" + sys.executable + "\nimport time\ntime.sleep(15)\n")
+        self.start(False)
+        code, status = self.fetch("GET", "/v1/status")
+        self.assertEqual(code, 200)
+        self.assertIsNotNone(status["containersError"])
+        self.assertIsNotNone(status["sample"]["diskPercent"])
 
     def test_read_only(self):
         self.start(False)
@@ -153,7 +182,8 @@ class Endpoint(unittest.TestCase):
         code, summary = self.fetch("GET", "/v1/summary", token=token)
         self.assertEqual(code, 200)
         self.assertEqual(summary, dict(timestamp=status["sample"]["timestamp"],
-                                       temperature=status["sample"]["temperature"], alertCount=len(status["alerts"])))
+                                       temperature=status["sample"]["temperature"], alertCount=len(status["alerts"]),
+                                       freshFor=status["sample"]["freshFor"]))
         self.assertEqual(self.fetch("GET", "/v1/status", token=token)[0], 401)
         self.assertEqual(self.fetch("POST", "/v1/containers/" + self.container_id + "/stop", token=token)[0], 401)
 

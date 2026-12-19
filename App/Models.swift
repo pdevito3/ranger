@@ -13,7 +13,9 @@ struct Reading: Codable {
     let diskPercent: Double?
     let load: Double?
 
-    var isStale: Bool { Date().timeIntervalSince1970 - timestamp >= WidgetHostSummary.freshFor }
+    let freshFor: Double?
+    var freshnessWindow: Double { freshFor ?? WidgetHostSummary.freshFor }
+    var isStale: Bool { Date().timeIntervalSince1970 - timestamp >= freshnessWindow }
 }
 
 struct Snapshot: Codable {

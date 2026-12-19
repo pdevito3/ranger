@@ -32,7 +32,7 @@ private struct HealthProvider: TimelineProvider {
                 return rows
             }
             let now = Date()
-            let transitions = hosts.compactMap { $0.observedAt?.addingTimeInterval(WidgetHostSummary.freshFor) }
+            let transitions = hosts.filter { !$0.isOffline }.compactMap { $0.observedAt?.addingTimeInterval($0.freshnessWindow ?? WidgetHostSummary.freshFor) }
             let dates = [now] + Set(transitions.filter { $0 > now }).sorted()
             let entries = dates.map { HealthEntry(date: $0, hosts: hosts) }
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
@@ -44,6 +44,7 @@ private struct HealthProvider: TimelineProvider {
             let timestamp: Double
             let temperature: Double?
             let alertCount: Int
+            let freshFor: Double?
         }
         guard let endpoint = host.endpoint else { return host }
         var request = URLRequest(url: endpoint.url.appendingPathComponent("v1/summary"))
@@ -53,9 +54,9 @@ private struct HealthProvider: TimelineProvider {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let sample = try JSONDecoder().decode(Response.self, from: data)
             return WidgetHostSummary(name: host.name, observedAt: Date(timeIntervalSince1970: sample.timestamp),
-                                     isOffline: false, temperatureCelsius: sample.temperature, alertCount: sample.alertCount)
+                                     isOffline: false, temperatureCelsius: sample.temperature, alertCount: sample.alertCount, freshnessWindow: sample.freshFor)
         } catch {
-            return WidgetHostSummary(name: host.name, observedAt: Date(), isOffline: true,
+            return WidgetHostSummary(name: host.name, observedAt: host.observedAt, isOffline: true,
                                      temperatureCelsius: nil, alertCount: 0)
         }
     }

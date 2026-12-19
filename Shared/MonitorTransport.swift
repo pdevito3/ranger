@@ -12,7 +12,7 @@ enum MonitorTransport {
     static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 12
-        config.timeoutIntervalForResource = 20
+        config.timeoutIntervalForResource = 40
         return URLSession(configuration: config, delegate: DirectConnection(), delegateQueue: nil)
     }()
 

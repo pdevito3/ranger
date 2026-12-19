@@ -8,7 +8,7 @@ Ranger is a personal iPhone app for monitoring Linux servers over Tailscale. Ins
 
 Open Ranger and choose **Add server**. The dashboard shows which host needs attention. Open a host to inspect temperature over 1, 6 or 24 hours, disk and memory usage, load and Docker containers. Container actions require the collector's control setting and confirmation in the app.
 
-Add **Ranger Health** from the Home Screen widget gallery. Small and medium layouts request each server’s latest summary directly. When a reading is over five minutes old the widget shows when it was last seen. WidgetKit schedules refreshes. The app refreshes while open and requests background refreshes. iOS decides when background work runs. Enable local notifications in Ranger Settings for issues found on refresh. Configure SMTP on the collectors for alerts while the phone is asleep. Each collector can watch its peer for outages.
+Add **Ranger Health** from the Home Screen widget gallery. Small and medium layouts request each server’s latest summary directly. When a reading is older than the freshness window (five minutes by default, longer for slow sampling) the widget shows when it was last seen. WidgetKit schedules refreshes. The app refreshes while open and requests background refreshes. iOS decides when background work runs. Enable local notifications in Ranger Settings for issues found on refresh. Configure SMTP on the collectors for alerts while the phone is asleep. Each collector can watch its peer for outages.
 
 Temperature alert defaults are 80 °C for five continuous minutes. Tune these for the selected sensor on each machine. Cool readings, missing measurements and long sampling gaps restart the timer.
 

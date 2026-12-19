@@ -10,7 +10,6 @@ final class FleetStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
     private var widgetEndpoints: [URL: WidgetEndpoint] = [:]
-    private var failureDates: [UUID: Date] = [:]
     private var generations: [UUID: UUID] = [:]
     private var events: [String]
     private var lastAlerts: [String: [String]]
@@ -61,7 +60,6 @@ final class FleetStore: ObservableObject {
         hosts.removeAll { $0.id == host.id }
         Credentials.remove(host.id)
         forgetStatus(host.id)
-        defaults.removeObject(forKey: "terminal." + host.id.uuidString)
         refreshing.remove(host.id)
         generations[host.id] = nil
         persist()
@@ -69,9 +67,9 @@ final class FleetStore: ObservableObject {
     }
 
     private func forgetStatus(_ id: UUID) {
+        defaults.removeObject(forKey: "terminal." + id.uuidString)
         snapshots[id] = nil
         errors[id] = nil
-        failureDates[id] = nil
         lastAlerts[id.uuidString] = nil
         defaults.set(lastAlerts, forKey: "alertState")
     }
@@ -103,7 +101,6 @@ final class FleetStore: ObservableObject {
             }
             snapshots[host.id] = status
             errors[host.id] = nil
-            failureDates[host.id] = nil
             persist()
             record("Received monitor status")
             var alerts = status.alerts
@@ -114,7 +111,6 @@ final class FleetStore: ObservableObject {
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
             guard let message else { return }
             errors[host.id] = message
-            failureDates[host.id] = Date()
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
             await notify(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."])
@@ -147,7 +143,7 @@ final class FleetStore: ObservableObject {
     private func notify(_ host: Host, alerts: [String]) async {
         let key = host.id.uuidString
         let previous = lastAlerts[key] ?? []
-        lastAlerts[key] = alerts
+        lastAlerts[key] = previous.filter(alerts.contains)
         defaults.set(lastAlerts, forKey: "alertState")
         let new = alerts.filter { !previous.contains($0) }
         guard !new.isEmpty else { return }
@@ -155,7 +151,16 @@ final class FleetStore: ObservableObject {
         content.title = host.name + " needs attention"
         content.body = new.joined(separator: "\n")
         content.sound = .default
-        try? await UNUserNotificationCenter.current().add(.init(identifier: key, content: content, trigger: nil))
+        let center = UNUserNotificationCenter.current()
+        let permission = await center.notificationSettings().authorizationStatus
+        guard [.authorized, .provisional, .ephemeral].contains(permission) else { return }
+        do {
+            try await center.add(.init(identifier: key, content: content, trigger: nil))
+            if hosts.contains(host) {
+                lastAlerts[key] = alerts
+                defaults.set(lastAlerts, forKey: "alertState")
+            }
+        } catch { record("Notification scheduling failed") }
     }
 
     private func persist() {
@@ -167,9 +172,9 @@ final class FleetStore: ObservableObject {
     private func publishWidget() {
         let rows = hosts.map { host in
             let snapshot = snapshots[host.id]
-            return WidgetHostSummary(name: host.name, observedAt: failureDates[host.id] ?? snapshot.map { Date(timeIntervalSince1970: $0.sample.timestamp) },
+            return WidgetHostSummary(name: host.name, observedAt: snapshot.map { Date(timeIntervalSince1970: $0.sample.timestamp) },
                                      isOffline: errors[host.id] != nil, temperatureCelsius: snapshot?.sample.temperature,
-                                     alertCount: snapshot?.alerts.count ?? 0, endpoint: widgetEndpoints[host.url])
+                                     alertCount: snapshot?.alerts.count ?? 0, endpoint: widgetEndpoints[host.url], freshnessWindow: snapshot?.sample.freshFor)
         }
         do { try WidgetCache.write(rows) } catch { record("Widget cache unavailable") }
     }

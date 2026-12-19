@@ -149,7 +149,7 @@ private struct TemperaturePanel: View {
         var series: [[Reading]] = []
         var segment: [Reading] = []
         for reading in snapshot.history.sorted(by: { $0.timestamp < $1.timestamp }) where reading.timestamp >= start {
-            let gap = segment.last.map { reading.timestamp - $0.timestamp > WidgetHostSummary.freshFor } ?? false
+            let gap = segment.last.map { reading.timestamp - $0.timestamp > $0.freshnessWindow } ?? false
             if (gap || reading.temperature == nil) && !segment.isEmpty {
                 series.append(segment)
                 segment = []

@@ -5,6 +5,7 @@ enum MonitorClient {
         var request = URLRequest(url: host.url.appendingPathComponent(path))
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.httpMethod = method
+        if method == "POST" { request.timeoutInterval = 32 }
         let (data, response) = try await MonitorTransport.session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw RangerError("Unexpected monitor response.") }
         switch status {

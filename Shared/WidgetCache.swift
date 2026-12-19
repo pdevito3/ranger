@@ -16,6 +16,8 @@ struct WidgetHostSummary: Codable {
 
     var endpoint: WidgetEndpoint? = nil
 
+    var freshnessWindow: TimeInterval? = nil
+
     static let freshFor: TimeInterval = 5 * 60
 
     enum Health {
@@ -23,9 +25,9 @@ struct WidgetHostSummary: Codable {
     }
 
     func health(at date: Date) -> Health {
-        guard let observedAt else { return .unknown }
-        if date >= observedAt.addingTimeInterval(Self.freshFor) { return .stale }
         if isOffline { return .offline }
+        guard let observedAt else { return .unknown }
+        if date >= observedAt.addingTimeInterval(freshnessWindow ?? Self.freshFor) { return .stale }
         return alertCount > 0 ? .alert : .healthy
     }
 }
