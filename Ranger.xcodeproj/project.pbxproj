@@ -1,0 +1,580 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		05B6F7C27DB1545A3EEC09DE /* FleetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78FFA54FC5DE1B05D24438CF /* FleetStore.swift */; };
+		09E263807D563B20800084E4 /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F01F3E05408073BE299691 /* Credentials.swift */; };
+		0F03F3D94764AE93F0C64D5C /* RangerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C2711A3566BD314C792AA62 /* RangerUITests.swift */; };
+		2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 158B582CA50AB9AAD0F27376 /* HostDetails.swift */; };
+		2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7226DE61903FE150DA1C5A00 /* Assets.xcassets */; };
+		37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
+		62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 376C26DC2F561ABC28137551 /* RangerSettings.swift */; };
+		81E67D832BAE7D1092544948 /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
+		83A558CE4E17FACFDDAAD5FB /* RangerHealthWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981F6D7164D478673F07FA06 /* RangerHealthWidget.swift */; };
+		91AB407AD966DBF115EF9EB0 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2706EB0E75CBA0AB2F12A2A3 /* Models.swift */; };
+		A8F361DFA6A9157AEC1F032F /* MonitorTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA5390370E364F452CBED47 /* MonitorTransport.swift */; };
+		B4DCC7BEAE32DCAA448A51CA /* TerminalPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16723E1F53431ABE84AD0285 /* TerminalPanel.swift */; };
+		BC73729242DCF94255DD7CFF /* RangerHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A3B4A7EEDA583860ED4176 /* RangerHome.swift */; };
+		C5ED53FF207DE5C78CEC31B2 /* RangerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CB6678D7DA132D43E67C6F3A /* MonitorClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7947FC87F69A9C61DE6E765B /* MonitorClient.swift */; };
+		E5477FA684632DEB99C60F02 /* MonitorTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA5390370E364F452CBED47 /* MonitorTransport.swift */; };
+		ED133D056AD29A717C7553DE /* RangerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C9C74634F3D7C1EB17510A /* RangerApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		43593E06FBB0EEBA1710FCE7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 67D9D5353854CBC61859CE84 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 008F27BEE1B8848BF8FCB0C3;
+			remoteInfo = RangerWidget;
+		};
+		60E49685D480B6981D6EACA5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 67D9D5353854CBC61859CE84 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4821247BE582994BADB32967;
+			remoteInfo = Ranger;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		348AE2A569489985B0C78317 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C5ED53FF207DE5C78CEC31B2 /* RangerWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		158B582CA50AB9AAD0F27376 /* HostDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostDetails.swift; sourceTree = "<group>"; };
+		16723E1F53431ABE84AD0285 /* TerminalPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPanel.swift; sourceTree = "<group>"; };
+		1EA5390370E364F452CBED47 /* MonitorTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorTransport.swift; sourceTree = "<group>"; };
+		2706EB0E75CBA0AB2F12A2A3 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		27F01F3E05408073BE299691 /* Credentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Credentials.swift; sourceTree = "<group>"; };
+		376C26DC2F561ABC28137551 /* RangerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerSettings.swift; sourceTree = "<group>"; };
+		7226DE61903FE150DA1C5A00 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		78FFA54FC5DE1B05D24438CF /* FleetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetStore.swift; sourceTree = "<group>"; };
+		7947FC87F69A9C61DE6E765B /* MonitorClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorClient.swift; sourceTree = "<group>"; };
+		80C9C74634F3D7C1EB17510A /* RangerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerApp.swift; sourceTree = "<group>"; };
+		9033BF6069D4AD2F08F66743 /* RangerUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RangerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		90A3B4A7EEDA583860ED4176 /* RangerHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerHome.swift; sourceTree = "<group>"; };
+		981F6D7164D478673F07FA06 /* RangerHealthWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerHealthWidget.swift; sourceTree = "<group>"; };
+		9C2711A3566BD314C792AA62 /* RangerUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerUITests.swift; sourceTree = "<group>"; };
+		ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RangerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F5D9DB008961DC704CE0E04C /* WidgetCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCache.swift; sourceTree = "<group>"; };
+		FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Ranger.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1252EABEACD0FF416A4A37AD /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				9C2711A3566BD314C792AA62 /* RangerUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		4DF7DEDFB9C7874C3FA84BA2 = {
+			isa = PBXGroup;
+			children = (
+				C7AB1257DBEA38A578EA9F0F /* App */,
+				F3F9385979830906616DEBFF /* RangerUI */,
+				BD2D8E1315C6E55849BD1991 /* Shared */,
+				1252EABEACD0FF416A4A37AD /* UITests */,
+				60826A06F7D27BD712588175 /* Widget */,
+				D79BE9B51BA7AD43492B60D7 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		60826A06F7D27BD712588175 /* Widget */ = {
+			isa = PBXGroup;
+			children = (
+				981F6D7164D478673F07FA06 /* RangerHealthWidget.swift */,
+			);
+			path = Widget;
+			sourceTree = "<group>";
+		};
+		BD2D8E1315C6E55849BD1991 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				1EA5390370E364F452CBED47 /* MonitorTransport.swift */,
+				F5D9DB008961DC704CE0E04C /* WidgetCache.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C7AB1257DBEA38A578EA9F0F /* App */ = {
+			isa = PBXGroup;
+			children = (
+				7226DE61903FE150DA1C5A00 /* Assets.xcassets */,
+				27F01F3E05408073BE299691 /* Credentials.swift */,
+				78FFA54FC5DE1B05D24438CF /* FleetStore.swift */,
+				2706EB0E75CBA0AB2F12A2A3 /* Models.swift */,
+				7947FC87F69A9C61DE6E765B /* MonitorClient.swift */,
+				80C9C74634F3D7C1EB17510A /* RangerApp.swift */,
+				16723E1F53431ABE84AD0285 /* TerminalPanel.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		D79BE9B51BA7AD43492B60D7 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */,
+				9033BF6069D4AD2F08F66743 /* RangerUITests.xctest */,
+				ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F3F9385979830906616DEBFF /* RangerUI */ = {
+			isa = PBXGroup;
+			children = (
+				158B582CA50AB9AAD0F27376 /* HostDetails.swift */,
+				90A3B4A7EEDA583860ED4176 /* RangerHome.swift */,
+				376C26DC2F561ABC28137551 /* RangerSettings.swift */,
+			);
+			path = RangerUI;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		008F27BEE1B8848BF8FCB0C3 /* RangerWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 096992833D338F9AFBBAF784 /* Build configuration list for PBXNativeTarget "RangerWidget" */;
+			buildPhases = (
+				AF8B647A9CB3A7BFBA3709C5 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RangerWidget;
+			packageProductDependencies = (
+			);
+			productName = RangerWidget;
+			productReference = ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		4821247BE582994BADB32967 /* Ranger */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4BD525DABFD0E841CD1FBE66 /* Build configuration list for PBXNativeTarget "Ranger" */;
+			buildPhases = (
+				B52DC27AB1557E40EE591522 /* Sources */,
+				E695B3F6B0C2D23B229A9075 /* Resources */,
+				348AE2A569489985B0C78317 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F21129C9C003DC98A261CD10 /* PBXTargetDependency */,
+			);
+			name = Ranger;
+			packageProductDependencies = (
+			);
+			productName = Ranger;
+			productReference = FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */;
+			productType = "com.apple.product-type.application";
+		};
+		7558259848059A43F34D210A /* RangerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 43BCD1C1F1A14C5F45D869E8 /* Build configuration list for PBXNativeTarget "RangerUITests" */;
+			buildPhases = (
+				7D7B2A7EFE23301A88323B65 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E01C0F60CE96267C4AEE95BD /* PBXTargetDependency */,
+			);
+			name = RangerUITests;
+			packageProductDependencies = (
+			);
+			productName = RangerUITests;
+			productReference = 9033BF6069D4AD2F08F66743 /* RangerUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		67D9D5353854CBC61859CE84 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					7558259848059A43F34D210A = {
+						TestTargetID = 4821247BE582994BADB32967;
+					};
+				};
+			};
+			buildConfigurationList = 71B4057CD693B7C5F5084324 /* Build configuration list for PBXProject "Ranger" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 4DF7DEDFB9C7874C3FA84BA2;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4821247BE582994BADB32967 /* Ranger */,
+				7558259848059A43F34D210A /* RangerUITests */,
+				008F27BEE1B8848BF8FCB0C3 /* RangerWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E695B3F6B0C2D23B229A9075 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7D7B2A7EFE23301A88323B65 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0F03F3D94764AE93F0C64D5C /* RangerUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AF8B647A9CB3A7BFBA3709C5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8F361DFA6A9157AEC1F032F /* MonitorTransport.swift in Sources */,
+				83A558CE4E17FACFDDAAD5FB /* RangerHealthWidget.swift in Sources */,
+				37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B52DC27AB1557E40EE591522 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				09E263807D563B20800084E4 /* Credentials.swift in Sources */,
+				05B6F7C27DB1545A3EEC09DE /* FleetStore.swift in Sources */,
+				2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */,
+				91AB407AD966DBF115EF9EB0 /* Models.swift in Sources */,
+				CB6678D7DA132D43E67C6F3A /* MonitorClient.swift in Sources */,
+				E5477FA684632DEB99C60F02 /* MonitorTransport.swift in Sources */,
+				ED133D056AD29A717C7553DE /* RangerApp.swift in Sources */,
+				BC73729242DCF94255DD7CFF /* RangerHome.swift in Sources */,
+				62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */,
+				B4DCC7BEAE32DCAA448A51CA /* TerminalPanel.swift in Sources */,
+				81E67D832BAE7D1092544948 /* WidgetCache.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E01C0F60CE96267C4AEE95BD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4821247BE582994BADB32967 /* Ranger */;
+			targetProxy = 60E49685D480B6981D6EACA5 /* PBXContainerItemProxy */;
+		};
+		F21129C9C003DC98A261CD10 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 008F27BEE1B8848BF8FCB0C3 /* RangerWidget */;
+			targetProxy = 43593E06FBB0EEBA1710FCE7 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0247870A6049EDAC0D4FF87E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Ranger;
+			};
+			name = Debug;
+		};
+		2DA526034A0AF6A8513F1B0C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				INFOPLIST_FILE = Config/Widget.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.widget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7B1AFB4E3ED261BA3144FB42 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = Ember;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/Ranger.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Config/App.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CA32E8BF55E4A8B4A95365BD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Ranger;
+			};
+			name = Release;
+		};
+		CBB777AC1E890A74B1D08650 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Widget.entitlements;
+				INFOPLIST_FILE = Config/Widget.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.widget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		CF3C1CD4FC7E00FA400F2F1E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = Ember;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/Ranger.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Config/App.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D333A978F669A3BD3CBF19FC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		FC10E3A5D61CCF9FCAE55E61 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		096992833D338F9AFBBAF784 /* Build configuration list for PBXNativeTarget "RangerWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2DA526034A0AF6A8513F1B0C /* Debug */,
+				CBB777AC1E890A74B1D08650 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		43BCD1C1F1A14C5F45D869E8 /* Build configuration list for PBXNativeTarget "RangerUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0247870A6049EDAC0D4FF87E /* Debug */,
+				CA32E8BF55E4A8B4A95365BD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4BD525DABFD0E841CD1FBE66 /* Build configuration list for PBXNativeTarget "Ranger" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B1AFB4E3ED261BA3144FB42 /* Debug */,
+				CF3C1CD4FC7E00FA400F2F1E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		71B4057CD693B7C5F5084324 /* Build configuration list for PBXProject "Ranger" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D333A978F669A3BD3CBF19FC /* Debug */,
+				FC10E3A5D61CCF9FCAE55E61 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 67D9D5353854CBC61859CE84 /* Project object */;
+}
