@@ -27,16 +27,11 @@ final class RangerUITests: XCTestCase {
         secret.tap()
         secret.typeText(token)
         app.buttons["Save"].tap()
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let passwordPrompt = springboard.buttons["Not Now"]
-        if passwordPrompt.waitForExistence(timeout: 3) {
-            passwordPrompt.tap()
-        } else if app.buttons["Not Now"].exists {
-            app.buttons["Not Now"].tap()
-        }
+        XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 5))
         if !row.isHittable { app.swipeUp() }
         row.tap()
         XCTAssertTrue(app.staticTexts["System metrics"].waitForExistence(timeout: 20), app.debugDescription)
