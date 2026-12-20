@@ -1,0 +1,20 @@
+[Unit]
+Description=Ranger host monitor
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=ranger-monitor
+WorkingDirectory=/var/lib/ranger-monitor
+EnvironmentFile=/etc/ranger-monitor.env
+ExecStart=/usr/bin/python3 /opt/ranger/ranger_monitor.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
