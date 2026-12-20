@@ -6,6 +6,7 @@ struct HostDetails: View {
     @Environment(\.dismiss) private var dismiss
     let hostID: UUID
     @State private var editing = false
+    @State private var browsingFiles = false
     @State private var showingTerminal = false
     @State private var deleting = false
     @State private var hours = 24
@@ -53,6 +54,13 @@ struct HostDetails: View {
                             ContentUnavailableView("Awaiting readings", systemImage: "waveform.path.ecg", description: Text("Refresh to retrieve the latest sample from this server."))
                                 .panel()
                         }
+                        if host.isSSH {
+                            Button { browsingFiles = true } label: {
+                                Label("Browse files", systemImage: "folder")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered).controlSize(.large)
+                        }
                         Button { showingTerminal = true } label: {
                             Label("Open terminal", systemImage: "apple.terminal")
                                 .frame(maxWidth: .infinity)
@@ -80,6 +88,7 @@ struct HostDetails: View {
                     }
                 }
                 .sheet(isPresented: $editing) { HostEditor(host: host) }
+                .sheet(isPresented: $browsingFiles) { SFTPBrowser(host: host) }
                 .sheet(isPresented: $showingTerminal) { TerminalPanel(host: host) }
                 .confirmationDialog("Remove \(host.name) from this device?", isPresented: $deleting, titleVisibility: .visible) {
                     Button("Remove server", role: .destructive) {
