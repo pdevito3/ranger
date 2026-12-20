@@ -32,10 +32,14 @@ enum SSHConnection {
         let request = SSHRequest<T>(loop: loop)
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         loop.execute {
+            let negotiation = loop.scheduleTask(in: .seconds(15)) {
+                request.result.fail(RangerError("SSH connection or authentication timed out."))
+            }
             let deadline = loop.scheduleTask(in: timeout) {
                 request.result.fail(RangerError("The SSH request timed out."))
             }
             request.result.futureResult.whenComplete { _ in
+                negotiation.cancel()
                 deadline.cancel()
                 request.close()
             }
@@ -63,6 +67,7 @@ enum SSHConnection {
                                 initialize(child, request.result)
                             }
                         }
+                        opened.futureResult.whenSuccess { _ in negotiation.cancel() }
                         opened.futureResult.whenFailure { request.result.fail($0) }
                     } catch {
                         request.result.fail(error)

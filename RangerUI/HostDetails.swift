@@ -22,6 +22,10 @@ struct HostDetails: View {
                             Text("This device records SSH readings while Ranger is open and when iOS allows a background refresh. History has gaps while the device is offline or sampling is paused.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
+                        if let warning = fleet.historyWarnings[host.id] {
+                            Label(warning, systemImage: "externaldrive.badge.exclamationmark")
+                                .font(.callout).foregroundStyle(.orange).panel()
+                        }
                         if let failure = fleet.errors[host.id] {
                             Label(failure, systemImage: "wifi.exclamationmark")
                                 .font(.callout).foregroundStyle(.orange).panel()

@@ -11,7 +11,6 @@ struct LocalHistory: Codable {
                               diskPercent: measurement.diskPercent, load: measurement.load, freshFor: nil)
         let previous = snapshot?.sample.timestamp
         var history = recentReadings(at: now)
-        // Keep the latest observation in each minute, including after a manual refresh.
         if let last = history.last, floor(last.timestamp / 60) == floor(now / 60) { history.removeLast() }
         history.append(reading)
 

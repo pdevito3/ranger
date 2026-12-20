@@ -6,6 +6,7 @@ final class FleetStore: ObservableObject {
     @Published private(set) var hosts: [Host]
     @Published private(set) var snapshots: [UUID: Snapshot]
     @Published private(set) var errors: [UUID: String] = [:]
+    @Published private(set) var historyWarnings: [UUID: String] = [:]
     @Published private(set) var refreshing: Set<UUID> = []
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
@@ -32,7 +33,9 @@ final class FleetStore: ObservableObject {
                 snapshots[host.id] = history.snapshot
                 errors[host.id] = history.lastError
             } catch {
-                errors[host.id] = "Unable to read saved history."
+                histories[host.id] = LocalHistory()
+                historyWarnings[host.id] = "Saved history could not be read. New observations will start a new history."
+                record("Unable to read SSH history")
             }
         }
         for row in (try? WidgetCache.read()) ?? [] {
@@ -101,6 +104,7 @@ final class FleetStore: ObservableObject {
     private func forgetStatus(_ host: Host) {
         let id = host.id
         histories[id] = nil
+        historyWarnings[id] = nil
         if host.isSSH { try? FileManager.default.removeItem(at: Self.historyFile(host)) }
         defaults.removeObject(forKey: "terminal." + id.uuidString)
         snapshots[id] = nil
@@ -132,11 +136,10 @@ final class FleetStore: ObservableObject {
                 guard let pin = host.fingerprint else { throw RangerError("Edit this server and enter its SSH host key fingerprint.") }
                 let (reading, containers, issue) = try await SSHMonitor.sample(url: host.url, password: credential, fingerprint: pin)
                 guard generations[host.id] == generation, !Task.isCancelled else { return }
-                var history = try histories[host.id] ?? LocalHistory.read(from: Self.historyFile(host), at: Date().timeIntervalSince1970)
+                var history = histories[host.id] ?? LocalHistory()
                 history.observe(reading, containers: containers, containersError: issue,
                                 controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
-                try history.write(to: Self.historyFile(host))
-                histories[host.id] = history
+                saveHistory(history, for: host)
                 guard let latest = history.snapshot else { return }
                 status = latest
             } else {
@@ -157,17 +160,27 @@ final class FleetStore: ObservableObject {
             guard generations[host.id] == generation, !Task.isCancelled else { return }
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
             guard let message else { return }
-            if host.isSSH, var history = histories[host.id] ?? (try? LocalHistory.read(from: Self.historyFile(host), at: Date().timeIntervalSince1970)) {
+            if host.isSSH {
+                var history = histories[host.id] ?? LocalHistory()
                 history.failed(message, at: Date().timeIntervalSince1970)
-                histories[host.id] = history
+                saveHistory(history, for: host)
                 snapshots[host.id] = history.snapshot
-                do { try history.write(to: Self.historyFile(host)) }
-                catch { record("Unable to save SSH history") }
             }
             errors[host.id] = message
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
             await notify(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."])
+        }
+    }
+
+    private func saveHistory(_ history: LocalHistory, for host: Host) {
+        histories[host.id] = history
+        do {
+            try history.write(to: Self.historyFile(host))
+            historyWarnings[host.id] = nil
+        } catch {
+            historyWarnings[host.id] = "Readings are available, but this device could not save them."
+            record("Unable to save SSH history")
         }
     }
 

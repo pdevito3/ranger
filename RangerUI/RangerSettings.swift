@@ -22,7 +22,7 @@ struct HostEditor: View {
         _isSSH = State(initialValue: host?.isSSH ?? true)
         _name = State(initialValue: host?.name ?? "")
         _hostname = State(initialValue: host?.url.host(percentEncoded: false) ?? "")
-        _port = State(initialValue: String(host?.url.port ?? 22))
+        _port = State(initialValue: host?.url.port.map(String.init) ?? "")
         _username = State(initialValue: host?.url.user(percentEncoded: false) ?? "")
         _fingerprint = State(initialValue: host?.fingerprint ?? "")
         _controlsEnabled = State(initialValue: host?.sshControlsEnabled == true)
@@ -45,7 +45,8 @@ struct HostEditor: View {
                         TextField("Hostname", text: $hostname)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         LabeledContent("Port") {
-                            TextField("Port", text: $port)
+                            TextField("22", text: $port)
+                                .accessibilityLabel("Port")
                                 .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                         }
                     } else {
@@ -105,7 +106,7 @@ struct HostEditor: View {
     private func save() {
         do {
             if isSSH {
-                guard let portNumber = Int(port), (1...65535).contains(portNumber) else {
+                guard let portNumber = Int(port.isEmpty ? "22" : port), (1...65535).contains(portNumber) else {
                     throw RangerError("Enter a port between 1 and 65535.")
                 }
                 try fleet.saveSSH(id: host?.id, name: name, address: hostname, username: username, port: portNumber,
