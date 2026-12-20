@@ -1,0 +1,72 @@
+// Build with App/{Models,LocalHistory}.swift and Shared/WidgetCache.swift.
+import Foundation
+
+@main
+enum LocalHistoryChecks {
+    static func main() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let file = directory.appending(path: "host.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var history = try LocalHistory.read(from: file, at: 0)
+        func sample(_ time: Double, _ temperature: Double? = 80, disk: Double? = 50) {
+            let reading = Reading(timestamp: 1, temperature: temperature, memoryPercent: 42,
+                                  diskPercent: disk, load: 0.5, freshFor: nil)
+            history.observe(reading, containers: [], containersError: nil, controlsEnabled: false, at: time)
+        }
+        var hot: Bool { history.snapshot!.alerts.contains { $0.contains("for 5 minutes") } }
+
+        for minute in 0...4 { sample(Double(minute * 60)) }
+        precondition(!hot)
+        try history.write(to: file)
+        history = try LocalHistory.read(from: file, at: 299)
+        sample(300)
+        precondition(hot && history.snapshot?.history.count == 6 && history.snapshot?.sample.timestamp == 300)
+
+        history.failed("Disconnected", at: 301)
+        try history.write(to: file)
+        history = try LocalHistory.read(from: file, at: 302)
+        precondition(history.lastError == "Disconnected")
+        sample(310)
+        precondition(!hot && history.lastError == nil && history.snapshot?.history.count == 6)
+        for minute in 1...4 { sample(310 + Double(minute * 60)) }
+        sample(610, nil, disk: 95)
+        precondition(!hot && history.snapshot?.alerts.count == 2)
+        sample(670)
+        precondition(!hot)
+        for minute in 1...4 { sample(670 + Double(minute * 60)) }
+        sample(970, 79.9)
+        sample(971)
+        precondition(!hot)
+        for minute in 1...4 { sample(971 + Double(minute * 60)) }
+        sample(1_400)
+        precondition(!hot)
+
+        for minute in 0...1_445 { sample(1_500 + Double(minute * 60)) }
+        precondition(hot && history.snapshot?.history.count == 1_440)
+        try history.write(to: file)
+        history = try LocalHistory.read(from: file, at: 200_000)
+        precondition(history.snapshot?.history.isEmpty == true)
+
+        let id = UUID()
+        let collector = Data(#"{"id":"ID","name":"NAS","url":"https://nas"}"#.replacingOccurrences(of: "ID", with: id.uuidString).utf8)
+        let legacy = try JSONDecoder().decode(Host.self, from: collector)
+        precondition(!legacy.isSSH && legacy.credentialKey == id)
+        let pin = "SHA256:" + String(repeating: "A", count: 43)
+        func ssh(address: String = "NAS", username: String = "paul", port: Int = 22, fingerprint: String? = nil) throws -> Host {
+            try Host.ssh(id: id, name: "NAS", address: address, username: username, port: port,
+                         fingerprint: fingerprint ?? pin, controlsEnabled: false)
+        }
+        let host = try ssh()
+        precondition(host.url.absoluteString == "ssh://paul@nas:22" && host.sshControlsEnabled == false)
+        let sameHost = try ssh(address: "nas")
+        let ipv6 = try ssh(address: "fd00::1")
+        precondition(host.hasSameEndpoint(as: sameHost) && ipv6.url.host == "fd00::1")
+        let changes = try [ssh(address: "other"), ssh(username: "root"), ssh(port: 2222),
+                           ssh(fingerprint: "SHA256:B" + String(repeating: "A", count: 42))]
+        precondition(changes.allSatisfy { !host.hasSameEndpoint(as: $0) })
+        precondition((try? ssh(fingerprint: "SHA256:no")) == nil)
+        precondition((try? ssh(port: 65536)) == nil)
+        precondition((try? ssh(address: "https://nas")) == nil)
+        print("Local history, alert continuity, legacy configuration and SSH endpoint checks passed.")
+    }
+}

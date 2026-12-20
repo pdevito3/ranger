@@ -10,6 +10,11 @@ final class FleetStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
     private var widgetEndpoints: [URL: WidgetEndpoint] = [:]
+    private var histories: [UUID: LocalHistory] = [:]
+    private static func historyFile(_ host: Host) -> URL {
+        URL.applicationSupportDirectory.appending(path: "SSHHistory/\(host.credentialKey.uuidString).json")
+    }
+
     private var generations: [UUID: UUID] = [:]
     private var events: [String]
     private var lastAlerts: [String: [String]]
@@ -18,11 +23,21 @@ final class FleetStore: ObservableObject {
         let saved = UserDefaults.standard
         hosts = (try? JSONDecoder().decode([Host].self, from: saved.data(forKey: "hosts") ?? Data())) ?? []
         snapshots = (try? JSONDecoder().decode([UUID: Snapshot].self, from: saved.data(forKey: "samples") ?? Data())) ?? [:]
+        events = saved.stringArray(forKey: "diagnostics") ?? []
+        lastAlerts = saved.dictionary(forKey: "alertState") as? [String: [String]] ?? [:]
+        for host in hosts where host.isSSH {
+            do {
+                let history = try LocalHistory.read(from: Self.historyFile(host), at: Date().timeIntervalSince1970)
+                histories[host.id] = history
+                snapshots[host.id] = history.snapshot
+                errors[host.id] = history.lastError
+            } catch {
+                errors[host.id] = "Unable to read saved history."
+            }
+        }
         for row in (try? WidgetCache.read()) ?? [] {
             if let endpoint = row.endpoint { widgetEndpoints[endpoint.url] = endpoint }
         }
-        events = saved.stringArray(forKey: "diagnostics") ?? []
-        lastAlerts = saved.dictionary(forKey: "alertState") as? [String: [String]] ?? [:]
     }
 
     func save(id: UUID?, name: String, address: String, token: String) throws {
@@ -37,36 +52,56 @@ final class FleetStore: ObservableObject {
         allowed = allowed || (url.scheme == "http" && ["127.0.0.1", "localhost"].contains(hostname))
         #endif
         guard allowed else { throw RangerError("Use an HTTPS monitor address.") }
-        let key = id ?? UUID()
+        try save(Host(id: id ?? UUID(), name: label, url: url),
+                 secret: token.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    func saveSSH(id: UUID?, name: String, address: String, username: String, port: Int, password: String,
+                 fingerprint: String, controlsEnabled: Bool = false) throws {
+        let host = try Host.ssh(id: id ?? UUID(), name: name, address: address, username: username,
+                                port: port, fingerprint: fingerprint, controlsEnabled: controlsEnabled)
+        try save(host, secret: password)
+    }
+
+    private func save(_ configuration: Host, secret: String) throws {
+        var host = configuration
+        let key = host.id
         let old = hosts.first { $0.id == key }
-        let secret = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sameEndpoint = old?.hasSameEndpoint(as: host) == true
+        if let old { host.credentialID = sameEndpoint ? old.credentialID : UUID() }
         if secret.isEmpty {
-            guard old?.url == url else { throw RangerError("Enter the token for this monitor address.") }
-            _ = try Credentials.read(key)
+            guard sameEndpoint else {
+                throw RangerError(host.isSSH ? "Enter the password for this SSH account and host key." : "Enter the token for this monitor address.")
+            }
+            _ = try Credentials.read(host.credentialKey)
         } else {
-            try Credentials.save(secret, for: key)
+            try Credentials.save(secret, for: host.credentialKey)
         }
-        let host = Host(id: key, name: label, url: url)
         if let index = hosts.firstIndex(where: { $0.id == key }) { hosts[index] = host } else { hosts.append(host) }
         generations[key] = nil
         refreshing.remove(key)
-        if old?.url != url { forgetStatus(key) }
+        if let old, !sameEndpoint { forgetStatus(old) }
         persist()
+        if let old, !sameEndpoint { Credentials.remove(old.credentialKey) }
         record("Saved server configuration")
         Task { await refresh(host) }
     }
 
-    func remove(_ host: Host) {
-        hosts.removeAll { $0.id == host.id }
-        Credentials.remove(host.id)
-        forgetStatus(host.id)
+    func remove(_ item: Host) {
+        guard let index = hosts.firstIndex(where: { $0.id == item.id }) else { return }
+        let host = hosts.remove(at: index)
+        Credentials.remove(host.credentialKey)
+        forgetStatus(host)
         refreshing.remove(host.id)
         generations[host.id] = nil
         persist()
         record("Removed server configuration")
     }
 
-    private func forgetStatus(_ id: UUID) {
+    private func forgetStatus(_ host: Host) {
+        let id = host.id
+        histories[id] = nil
+        if host.isSSH { try? FileManager.default.removeItem(at: Self.historyFile(host)) }
         defaults.removeObject(forKey: "terminal." + id.uuidString)
         snapshots[id] = nil
         errors[id] = nil
@@ -91,13 +126,25 @@ final class FleetStore: ObservableObject {
             }
         }
         do {
-            let data = try await MonitorClient.request(host, token: Credentials.read(host.id), path: "v1/status")
-            let status = try JSONDecoder().decode(Snapshot.self, from: data)
-            guard generations[host.id] == generation, !Task.isCancelled else { return }
-            if let token = try JSONDecoder().decode(WidgetAccess.self, from: data).widgetToken {
-                widgetEndpoints[host.url] = WidgetEndpoint(url: host.url, token: token)
+            let credential = try Credentials.read(host.credentialKey)
+            let status: Snapshot
+            if host.isSSH {
+                guard let pin = host.fingerprint else { throw RangerError("Edit this server and enter its SSH host key fingerprint.") }
+                let (reading, containers, issue) = try await SSHMonitor.sample(url: host.url, password: credential, fingerprint: pin)
+                guard generations[host.id] == generation, !Task.isCancelled else { return }
+                var history = try histories[host.id] ?? LocalHistory.read(from: Self.historyFile(host), at: Date().timeIntervalSince1970)
+                history.observe(reading, containers: containers, containersError: issue,
+                                controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
+                try history.write(to: Self.historyFile(host))
+                histories[host.id] = history
+                guard let latest = history.snapshot else { return }
+                status = latest
             } else {
-                widgetEndpoints[host.url] = nil
+                let data = try await MonitorClient.request(host, token: credential, path: "v1/status")
+                guard generations[host.id] == generation, !Task.isCancelled else { return }
+                status = try JSONDecoder().decode(Snapshot.self, from: data)
+                let token = try JSONDecoder().decode(WidgetAccess.self, from: data).widgetToken
+                widgetEndpoints[host.url] = token.map { WidgetEndpoint(url: host.url, token: $0) }
             }
             snapshots[host.id] = status
             errors[host.id] = nil
@@ -110,6 +157,13 @@ final class FleetStore: ObservableObject {
             guard generations[host.id] == generation, !Task.isCancelled else { return }
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
             guard let message else { return }
+            if host.isSSH, var history = histories[host.id] ?? (try? LocalHistory.read(from: Self.historyFile(host), at: Date().timeIntervalSince1970)) {
+                history.failed(message, at: Date().timeIntervalSince1970)
+                histories[host.id] = history
+                snapshots[host.id] = history.snapshot
+                do { try history.write(to: Self.historyFile(host)) }
+                catch { record("Unable to save SSH history") }
+            }
             errors[host.id] = message
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
@@ -118,12 +172,21 @@ final class FleetStore: ObservableObject {
     }
 
     func command(_ action: String, container: ManagedContainer, host: Host) async throws {
-        guard hosts.contains(host), snapshots[host.id]?.controlsEnabled == true,
+        guard hosts.contains(host), errors[host.id] == nil, let status = snapshots[host.id],
+              status.controlsEnabled == true, !status.sample.isStale, status.containersError == nil,
+              status.containers.contains(where: { $0.id == container.id }),
               ["start", "stop", "restart"].contains(action),
               container.id.range(of: "^[0-9a-f]{12,64}$", options: .regularExpression) != nil else {
             throw RangerError("This container action is unavailable.")
         }
-        _ = try await MonitorClient.request(host, token: Credentials.read(host.id), path: "v1/containers/\(container.id)/\(action)", method: "POST")
+        let credential = try Credentials.read(host.credentialKey)
+        if host.isSSH {
+            guard host.sshControlsEnabled == true, let pin = host.fingerprint else { throw RangerError("Container controls are disabled.") }
+            try await SSHMonitor.command(action, id: container.id, url: host.url, password: credential, fingerprint: pin)
+        } else {
+            _ = try await MonitorClient.request(host, token: credential, path: "v1/containers/\(container.id)/\(action)", method: "POST")
+        }
+        guard hosts.contains(host) else { return }
         record("Container \(action) accepted")
         generations[host.id] = nil
         refreshing.remove(host.id)
@@ -165,7 +228,8 @@ final class FleetStore: ObservableObject {
 
     private func persist() {
         defaults.set(try? JSONEncoder().encode(hosts), forKey: "hosts")
-        defaults.set(try? JSONEncoder().encode(snapshots), forKey: "samples")
+        let collectorIDs = Set(hosts.filter { !$0.isSSH }.map(\.id))
+        defaults.set(try? JSONEncoder().encode(snapshots.filter { collectorIDs.contains($0.key) }), forKey: "samples")
         publishWidget()
     }
 
@@ -174,7 +238,7 @@ final class FleetStore: ObservableObject {
             let snapshot = snapshots[host.id]
             return WidgetHostSummary(name: host.name, observedAt: snapshot.map { Date(timeIntervalSince1970: $0.sample.timestamp) },
                                      isOffline: errors[host.id] != nil, temperatureCelsius: snapshot?.sample.temperature,
-                                     alertCount: snapshot?.alerts.count ?? 0, endpoint: widgetEndpoints[host.url], freshnessWindow: snapshot?.sample.freshFor)
+                                     alertCount: snapshot?.alerts.count ?? 0, endpoint: host.isSSH ? nil : widgetEndpoints[host.url], freshnessWindow: snapshot?.sample.freshFor)
         }
         do { try WidgetCache.write(rows) } catch { record("Widget cache unavailable") }
     }
