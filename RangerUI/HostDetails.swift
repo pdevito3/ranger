@@ -41,7 +41,7 @@ struct HostDetails: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).panel()
                             }
-                            TemperaturePanel(snapshot: snapshot, hours: $hours)
+                            TemperaturePanel(snapshot: snapshot, maximumGap: host.isSSH ? 120 : snapshot.sample.freshnessWindow, hours: $hours)
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("System metrics").font(.headline)
                                 meter("Memory", snapshot.sample.memoryPercent)
@@ -111,6 +111,7 @@ struct HostDetails: View {
 
 private struct TemperaturePanel: View {
     let snapshot: Snapshot
+    let maximumGap: TimeInterval
     @Binding var hours: Int
 
     var body: some View {
@@ -162,7 +163,7 @@ private struct TemperaturePanel: View {
         var series: [[Reading]] = []
         var segment: [Reading] = []
         for reading in snapshot.history.sorted(by: { $0.timestamp < $1.timestamp }) where reading.timestamp >= start {
-            let gap = segment.last.map { reading.timestamp - $0.timestamp > $0.freshnessWindow } ?? false
+            let gap = segment.last.map { reading.timestamp - $0.timestamp > maximumGap } ?? false
             if (gap || reading.temperature == nil) && !segment.isEmpty {
                 series.append(segment)
                 segment = []

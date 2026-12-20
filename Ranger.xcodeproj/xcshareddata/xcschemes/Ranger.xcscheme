@@ -44,6 +44,17 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "7C3BDFF265856FEE77772095"
+               BuildableName = "RangerTests.xctest"
+               BlueprintName = "RangerTests"
+               ReferencedContainer = "container:Ranger.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "7558259848059A43F34D210A"
                BuildableName = "RangerUITests.xctest"
                BlueprintName = "RangerUITests"

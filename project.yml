@@ -72,6 +72,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.paul.ranger.widget
         SKIP_INSTALL: YES
+  RangerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [RangerTests]
+    dependencies:
+      - target: Ranger
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.paul.ranger.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ranger.app/Ranger"
+        BUNDLE_LOADER: "$(TEST_HOST)"
   RangerUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -88,4 +100,4 @@ schemes:
       targets:
         Ranger: all
     test:
-      targets: [RangerUITests]
+      targets: [RangerTests, RangerUITests]
