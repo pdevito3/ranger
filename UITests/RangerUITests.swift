@@ -2,6 +2,55 @@ import XCTest
 
 final class RangerUITests: XCTestCase {
     @MainActor
+    func testSSHServerStoresReadingsOnPhone() throws {
+        continueAfterFailure = false
+        let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let app = XCUIApplication()
+        app.launch()
+        let addButton = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Add", "Add server")).firstMatch
+        XCTAssertTrue(addButton.waitForExistence(timeout: 10))
+        addButton.tap()
+        func fill(_ field: XCUIElement, _ value: String) {
+            field.tap()
+            field.typeText(value)
+        }
+        let name = "SSH " + UUID().uuidString.prefix(6)
+        fill(app.textFields["Name"], name)
+        fill(app.textFields["Hostname"], "127.0.0.1")
+        fill(app.textFields["sshPort"], "18766")
+        fill(app.textFields["Username"], "ranger")
+        fill(app.secureTextFields["Password"], "simulator-only")
+        fill(app.textFields["Host key fingerprint"], fingerprint)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["48.5 °C"].waitForExistence(timeout: 30), app.debugDescription)
+        let proof = XCTAttachment(screenshot: app.screenshot())
+        proof.name = "Local SSH reading"
+        proof.lifetime = .keepAlways
+        add(proof)
+        let browse = app.buttons["Browse files"]
+        for _ in 0..<3 where !browse.isHittable { app.swipeUp() }
+        browse.tap()
+        XCTAssertTrue(app.buttons["device-notes.txt"].waitForExistence(timeout: 15), app.debugDescription)
+        let files = XCTAttachment(screenshot: app.screenshot())
+        files.name = "SFTP directory"
+        files.lifetime = .keepAlways
+        add(files)
+        app.buttons["reports"].tap()
+        XCTAssertTrue(app.buttons["Parent folder"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        app.buttons["Server options"].tap()
+        app.buttons["Remove server"].tap()
+        app.buttons["Remove server"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testMonitorToDashboard() async throws {
         continueAfterFailure = false
         let origin = "http://127.0.0.1:18765"
@@ -16,6 +65,7 @@ final class RangerUITests: XCTestCase {
         let addButton = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Add", "Add server")).firstMatch
         XCTAssertTrue(addButton.waitForExistence(timeout: 10))
         addButton.tap()
+        app.buttons["Collector"].tap()
         let name = "Test " + UUID().uuidString.prefix(6)
         let nameField = app.textFields["Name"]
         nameField.tap()

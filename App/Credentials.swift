@@ -14,7 +14,7 @@ enum Credentials {
         var value: CFTypeRef?
         guard SecItemCopyMatching(request as CFDictionary, &value) == errSecSuccess,
               let data = value as? Data, let token = String(data: data, encoding: .utf8) else {
-            throw RangerError("Access token unavailable. Edit the server and enter its token again.")
+            throw RangerError("Credential unavailable. Edit the server and enter its credential again.")
         }
         return token
     }
@@ -29,7 +29,7 @@ enum Credentials {
         if status == errSecItemNotFound {
             status = SecItemAdd(key.merging(attributes) { _, new in new } as CFDictionary, nil)
         }
-        guard status == errSecSuccess else { throw RangerError("Unable to save the access token to Keychain.") }
+        guard status == errSecSuccess else { throw RangerError("Unable to save the server credential to Keychain.") }
     }
 
     static func remove(_ id: UUID) { SecItemDelete(query(id) as CFDictionary) }

@@ -5,38 +5,87 @@ struct HostEditor: View {
     @EnvironmentObject private var fleet: FleetStore
     @Environment(\.dismiss) private var dismiss
     let host: Host?
+    @State private var isSSH: Bool
     @State private var name: String
-    @State private var address: String
+    @State private var hostname: String
+    @State private var port: String
+    @State private var username: String
+    @State private var password = ""
+    @State private var fingerprint: String
+    @State private var controlsEnabled: Bool
+    @State private var monitorURL: String
     @State private var token = ""
     @State private var problem: String?
 
     init(host: Host?) {
         self.host = host
+        _isSSH = State(initialValue: host?.isSSH ?? true)
         _name = State(initialValue: host?.name ?? "")
-        _address = State(initialValue: host?.url.absoluteString ?? "")
+        _hostname = State(initialValue: host?.url.host(percentEncoded: false) ?? "")
+        _port = State(initialValue: host?.url.port.map(String.init) ?? "")
+        _username = State(initialValue: host?.url.user(percentEncoded: false) ?? "")
+        _fingerprint = State(initialValue: host?.fingerprint ?? "")
+        _controlsEnabled = State(initialValue: host?.sshControlsEnabled == true)
+        _monitorURL = State(initialValue: host?.url.absoluteString ?? "")
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                if host == nil {
+                    Picker("Connection", selection: $isSSH) {
+                        Text("SSH").tag(true)
+                        Text("Collector").tag(false)
+                    }.pickerStyle(.segmented)
+                }
                 Section {
                     TextField("Name", text: $name)
                         .textInputAutocapitalization(.words)
-                    TextField("Monitor URL", text: $address)
-                        .keyboardType(.URL).textContentType(.URL)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if isSSH {
+                        TextField("Hostname", text: $hostname)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        LabeledContent("Port") {
+                            TextField("22", text: $port)
+                                .accessibilityIdentifier("sshPort")
+                                .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                        }
+                    } else {
+                        TextField("Monitor URL", text: $monitorURL)
+                            .keyboardType(.URL).textContentType(.URL)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
                 } header: { Text("Server") } footer: {
-                    Text("Enter the full address of your Ranger monitor, including the port if needed.")
+                    if !isSSH { Text("Enter the full address of your Ranger monitor, including the port if needed.") }
                 }
-                Section {
-                    SecureField("Access token", text: $token)
-                        .textContentType(.oneTimeCode).keyboardType(.asciiCapable)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Access") } footer: {
-                    Text(host == nil ? "Use the token configured on your monitor." : "Leave blank to keep the saved token.")
-                }
-                if let problem {
-                    Section { Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                if isSSH {
+                    Section {
+                        TextField("Username", text: $username)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Password", text: $password)
+                            .textContentType(.password)
+                    } header: { Text("SSH login") } footer: {
+                        Text(host == nil ? "Ranger saves the password in this device’s Keychain." : "Leave the password blank to keep it when the SSH connection details stay the same.")
+                    }
+                    Section {
+                        TextField("Host key fingerprint", text: $fingerprint)
+                            .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    } header: { Text("Verify server identity") } footer: {
+                        Text("Get the SSH host key fingerprint from your server console or administrator. On a standard OpenSSH server, use the SHA256: fingerprint of the Ed25519 key.")
+                    }
+                    Section {
+                        Toggle("Allow container actions", isOn: $controlsEnabled)
+                    } footer: {
+                        Text("Allow this device to start, stop and restart Docker containers. File access follows the SSH account’s permissions.")
+                    }
+                } else {
+                    Section {
+                        SecureField("Access token", text: $token)
+                            .textContentType(.oneTimeCode).keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    } header: { Text("Access") } footer: {
+                        Text(host == nil ? "Use the token configured on your monitor." : "Leave blank to keep the saved token.")
+                    }
                 }
             }
             .navigationTitle(host == nil ? "Add server" : "Edit server")
@@ -44,15 +93,29 @@ struct HostEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        do {
-                            try fleet.save(id: host?.id, name: name, address: address, token: token)
-                            dismiss()
-                        } catch { problem = error.localizedDescription }
-                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Save", action: save)
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .alert("Couldn’t save server", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK") { problem = nil }
+            } message: { Text(problem ?? "") }
         }
+    }
+
+    private func save() {
+        do {
+            if isSSH {
+                guard let portNumber = Int(port.isEmpty ? "22" : port), (1...65535).contains(portNumber) else {
+                    throw RangerError("Enter a port between 1 and 65535.")
+                }
+                try fleet.saveSSH(id: host?.id, name: name, address: hostname, username: username, port: portNumber,
+                                  password: password, fingerprint: fingerprint, controlsEnabled: controlsEnabled)
+            } else {
+                try fleet.save(id: host?.id, name: name, address: monitorURL, token: token)
+            }
+            dismiss()
+        } catch { problem = error.localizedDescription }
     }
 }
 
@@ -147,7 +210,7 @@ struct RangerSettings: View {
     }
 }
 
-private struct ActivitySheet: UIViewControllerRepresentable {
+struct ActivitySheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)

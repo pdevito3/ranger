@@ -1,23 +1,36 @@
 # Ranger
 
-Ranger is a personal iPhone app for monitoring Linux servers over Tailscale. Install the collector on the NAS and app server, then add each HTTPS address and its token in Fleet. Each server records its own temperature history, including while the phone is asleep.
+Ranger monitors Linux servers from an iPhone using their existing SSH service over Tailscale. The phone keeps 24 hours of readings, evaluates health alerts and shares the latest summary with a Home Screen widget. No Ranger software is required on the server for SSH monitoring or file transfers.
 
-[Collector installation, sensor selection, Docker and email settings](Monitor/README.md)
+## Connect a server
 
-## On the iPhone
+1. Connect the iPhone to the same tailnet as the server. In Ranger, choose **Add server** and leave **SSH** selected.
+2. Enter the server’s Tailscale hostname or IP, SSH port, username and password. Use an account that can read the metrics you want to monitor. This version supports SSH password authentication.
+3. Enter the SHA256 fingerprint for the server’s SSH host key. Get it from a trusted server console or administrator. For a standard OpenSSH Ed25519 host key, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256` on the server and copy the `SHA256:…` field.
+4. Save the host. Ranger checks the server key before sending the password, which it keeps in the device Keychain.
 
-Open Ranger and choose **Add server**. The dashboard shows which host needs attention. Open a host to inspect temperature over 1, 6 or 24 hours, disk and memory usage, load and Docker containers. Container actions require the collector's control setting and confirmation in the app.
+The dashboard shows memory and root filesystem usage, load and CPU temperature when Linux exposes a recognized sensor. Docker inventory uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to enable confirmed start, stop and restart commands.
 
-Add **Ranger Health** from the Home Screen widget gallery. Small and medium layouts request each server’s latest summary directly. When a reading is older than the freshness window (five minutes by default, longer for slow sampling) the widget shows when it was last seen. WidgetKit schedules refreshes. The app refreshes while open and requests background refreshes. iOS decides when background work runs. Enable local notifications in Ranger Settings for issues found on refresh. Configure SMTP on the collectors for alerts while the phone is asleep. Each collector can watch its peer for outages.
+## Local history, alerts and widgets
 
-Temperature alert defaults are 80 °C for five continuous minutes. Tune these for the selected sensor on each machine. Cool readings, missing measurements and long sampling gaps restart the timer.
+Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The SSH widget displays the most recent phone observation and marks old readings as stale. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
 
-**Open terminal** accepts the HTTPS URL of an existing authenticated web terminal, such as a Cockpit terminal page reachable over your tailnet. The terminal uses its own sign-in. Ranger keeps the monitor token in Keychain and opens terminal sessions in a separate, ephemeral web view.
+Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. Disk usage at or above 90% also raises an alert.
 
-Settings includes System, Light and Dark appearances, Forest and Ember icons, and a diagnostic text export. The export contains recent app events and error codes. It excludes access tokens, terminal content and server addresses.
+## SFTP files
 
-## Build and verify
+Open an SSH host and tap **Browse files** to start in the account’s SFTP directory. Tap a folder to navigate, or tap a regular file to download and share it or save it to Files. **Upload file** copies a file from the iOS document picker into the current folder. Uploads preserve existing files of the same name. An interrupted upload can leave a hidden `.ranger-*.part` file on the server. The SSH server must provide the SFTP subsystem.
 
-Open Ranger.xcodeproj, select the Ranger scheme and run on an iPhone with Developer Mode enabled. For a device install, set your development team for both the app and widget and choose bundle identifiers available to your account in project.yml, then regenerate with XcodeGen. The app and widget use a shared Keychain access group for the widget summary and a summary-only credential. The monitor credential stays in the app's private group.
+**Open terminal** accepts an existing authenticated HTTPS web terminal, such as Cockpit. The terminal uses its own sign-in.
 
-Run the collector tests with `python3 -m unittest discover -s Monitor -v`. Run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the iPhone integration test. It starts the actual collector on loopback with a temporary database and a synthetic temperature sensor. In a Debug simulator build, Ranger accepts a loopback HTTP URL for this test. Device builds require HTTPS.
+Settings includes System, Light and Dark appearances, Forest and Ember icons, and a diagnostic text export.
+
+## Existing collector connections
+
+Existing HTTPS collector entries continue to work. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+
+## Development
+
+Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. For a personal device build, set your development team and bundle identifiers in project.yml and regenerate the project with XcodeGen.
+
+Run `python3 -m unittest discover -s Monitor -v` for the optional collector. With Xcode and uv installed, run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the local-history, SSH, SFTP and collector integration tests. The script starts disposable loopback services and generates a new SSH host key for each run.

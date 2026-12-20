@@ -1,4 +1,11 @@
 name: Ranger
+packages:
+  swift-nio-ssh:
+    url: https://github.com/apple/swift-nio-ssh.git
+    exactVersion: 0.15.5
+  swift-nio:
+    url: https://github.com/apple/swift-nio.git
+    from: 2.81.0
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -15,6 +22,12 @@ targets:
     sources: [App, RangerUI, Shared]
     dependencies:
       - target: RangerWidget
+      - package: swift-nio-ssh
+        product: NIOSSH
+      - package: swift-nio
+        product: NIOPosix
+      - package: swift-nio
+        product: NIOCore
     entitlements:
       path: Config/Ranger.entitlements
       properties:
@@ -59,6 +72,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.paul.ranger.widget
         SKIP_INSTALL: YES
+  RangerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [RangerTests]
+    dependencies:
+      - target: Ranger
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.paul.ranger.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ranger.app/Ranger"
+        BUNDLE_LOADER: "$(TEST_HOST)"
   RangerUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -75,4 +100,4 @@ schemes:
       targets:
         Ranger: all
     test:
-      targets: [RangerUITests]
+      targets: [RangerTests, RangerUITests]

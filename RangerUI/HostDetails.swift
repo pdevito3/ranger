@@ -6,6 +6,7 @@ struct HostDetails: View {
     @Environment(\.dismiss) private var dismiss
     let hostID: UUID
     @State private var editing = false
+    @State private var browsingFiles = false
     @State private var showingTerminal = false
     @State private var deleting = false
     @State private var hours = 24
@@ -17,13 +18,21 @@ struct HostDetails: View {
                     VStack(alignment: .leading, spacing: 18) {
                         Label(host.url.host ?? host.url.absoluteString, systemImage: "network")
                             .font(.subheadline.monospaced()).foregroundStyle(.secondary)
+                        if host.isSSH {
+                            Text("This device records SSH readings while Ranger is open and when iOS allows a background refresh. History has gaps while the device is offline or sampling is paused.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let warning = fleet.historyWarnings[host.id] {
+                            Label(warning, systemImage: "externaldrive.badge.exclamationmark")
+                                .font(.callout).foregroundStyle(.orange).panel()
+                        }
                         if let failure = fleet.errors[host.id] {
                             Label(failure, systemImage: "wifi.exclamationmark")
                                 .font(.callout).foregroundStyle(.orange).panel()
                         }
                         if let snapshot = fleet.snapshots[host.id] {
                             if snapshot.sample.isStale {
-                                Label("Stale sample. These readings are over five minutes old.", systemImage: "clock.badge.exclamationmark")
+                                Label("Readings are stale. Refresh to check the server.", systemImage: "clock.badge.exclamationmark")
                                     .font(.callout).foregroundStyle(.orange).panel()
                             }
                             if !snapshot.alerts.isEmpty {
@@ -36,7 +45,7 @@ struct HostDetails: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).panel()
                             }
-                            TemperaturePanel(snapshot: snapshot, hours: $hours)
+                            TemperaturePanel(snapshot: snapshot, maximumGap: host.isSSH ? 120 : snapshot.sample.freshnessWindow, hours: $hours)
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("System metrics").font(.headline)
                                 meter("Memory", snapshot.sample.memoryPercent)
@@ -48,6 +57,13 @@ struct HostDetails: View {
                         } else {
                             ContentUnavailableView("Awaiting readings", systemImage: "waveform.path.ecg", description: Text("Refresh to retrieve the latest sample from this server."))
                                 .panel()
+                        }
+                        if host.isSSH {
+                            Button { browsingFiles = true } label: {
+                                Label("Browse files", systemImage: "folder")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered).controlSize(.large)
                         }
                         Button { showingTerminal = true } label: {
                             Label("Open terminal", systemImage: "apple.terminal")
@@ -76,6 +92,7 @@ struct HostDetails: View {
                     }
                 }
                 .sheet(isPresented: $editing) { HostEditor(host: host) }
+                .sheet(isPresented: $browsingFiles) { SFTPBrowser(host: host) }
                 .sheet(isPresented: $showingTerminal) { TerminalPanel(host: host) }
                 .confirmationDialog("Remove \(host.name) from this device?", isPresented: $deleting, titleVisibility: .visible) {
                     Button("Remove server", role: .destructive) {
@@ -98,6 +115,7 @@ struct HostDetails: View {
 
 private struct TemperaturePanel: View {
     let snapshot: Snapshot
+    let maximumGap: TimeInterval
     @Binding var hours: Int
 
     var body: some View {
@@ -149,7 +167,7 @@ private struct TemperaturePanel: View {
         var series: [[Reading]] = []
         var segment: [Reading] = []
         for reading in snapshot.history.sorted(by: { $0.timestamp < $1.timestamp }) where reading.timestamp >= start {
-            let gap = segment.last.map { reading.timestamp - $0.timestamp > $0.freshnessWindow } ?? false
+            let gap = segment.last.map { reading.timestamp - $0.timestamp > maximumGap } ?? false
             if (gap || reading.temperature == nil) && !segment.isEmpty {
                 series.append(segment)
                 segment = []
