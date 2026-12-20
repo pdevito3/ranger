@@ -75,7 +75,7 @@ struct HostEditor: View {
                     Section {
                         Toggle("Allow container actions", isOn: $controlsEnabled)
                     } footer: {
-                        Text("Allow this device to start, stop and restart containers using this SSH account.")
+                        Text("Allow this device to start, stop and restart Docker containers. File access follows the SSH account’s permissions.")
                     }
                 } else {
                     Section {
@@ -209,7 +209,7 @@ struct RangerSettings: View {
     }
 }
 
-private struct ActivitySheet: UIViewControllerRepresentable {
+struct ActivitySheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)
