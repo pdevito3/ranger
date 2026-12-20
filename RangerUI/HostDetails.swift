@@ -17,13 +17,17 @@ struct HostDetails: View {
                     VStack(alignment: .leading, spacing: 18) {
                         Label(host.url.host ?? host.url.absoluteString, systemImage: "network")
                             .font(.subheadline.monospaced()).foregroundStyle(.secondary)
+                        if host.isSSH {
+                            Text("This device records SSH readings while Ranger is open and when iOS allows a background refresh. History has gaps while the device is offline or sampling is paused.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let failure = fleet.errors[host.id] {
                             Label(failure, systemImage: "wifi.exclamationmark")
                                 .font(.callout).foregroundStyle(.orange).panel()
                         }
                         if let snapshot = fleet.snapshots[host.id] {
                             if snapshot.sample.isStale {
-                                Label("Stale sample. These readings are over five minutes old.", systemImage: "clock.badge.exclamationmark")
+                                Label("Readings are stale. Refresh to check the server.", systemImage: "clock.badge.exclamationmark")
                                     .font(.callout).foregroundStyle(.orange).panel()
                             }
                             if !snapshot.alerts.isEmpty {

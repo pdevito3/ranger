@@ -91,7 +91,7 @@ private struct FleetSummary: View {
             if fleet.hosts.isEmpty {
                 Text("Connect your first server")
                     .font(.system(.title, design: .rounded, weight: .bold))
-                Text("Add a Ranger monitor to track server health, review temperature history and manage containers.")
+                Text("Connect over SSH to track server health and temperature on this device.")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 Button(action: add) { Label("Add server", systemImage: "plus") }
                     .font(.subheadline.bold()).buttonStyle(.borderedProminent)
