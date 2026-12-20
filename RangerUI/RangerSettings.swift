@@ -46,7 +46,7 @@ struct HostEditor: View {
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         LabeledContent("Port") {
                             TextField("22", text: $port)
-                                .accessibilityLabel("Port")
+                                .accessibilityIdentifier("sshPort")
                                 .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                         }
                     } else {

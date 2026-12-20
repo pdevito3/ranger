@@ -17,7 +17,7 @@ final class RangerUITests: XCTestCase {
         let name = "SSH " + UUID().uuidString.prefix(6)
         fill(app.textFields["Name"], name)
         fill(app.textFields["Hostname"], "127.0.0.1")
-        fill(app.textFields["Port"], "18766")
+        fill(app.textFields["sshPort"], "18766")
         fill(app.textFields["Username"], "ranger")
         fill(app.secureTextFields["Password"], "simulator-only")
         fill(app.textFields["Host key fingerprint"], fingerprint)
