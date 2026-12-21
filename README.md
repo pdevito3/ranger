@@ -15,7 +15,7 @@ The dashboard shows memory and root filesystem usage, load and CPU temperature w
 
 Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The SSH widget displays the most recent phone observation and marks old readings as stale. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
 
-Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. Disk usage at or above 90% also raises an alert.
+Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. The same five-minute rule applies to memory usage at or above 90%. Disk usage at or above 90% raises an immediate alert. On SSH hosts with Docker inventory access, Ranger alerts when Docker reports a container as unhealthy, restarting or dead. Exited jobs and containers still starting their health checks do not trigger alerts.
 
 ## SFTP files
 

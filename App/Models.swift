@@ -80,6 +80,17 @@ struct ManagedContainer: Codable, Identifiable {
     let name: String
     let image: String
     let state: String
+    var status: String? = nil
+
+    var alert: String? {
+        switch state.lowercased() {
+        case "dead": return "Docker: \(name) is dead"
+        case "restarting": return "Docker: \(name) is restarting"
+        case "running" where status?.hasSuffix("(unhealthy)") == true:
+            return "Docker: \(name) is unhealthy"
+        default: return nil
+        }
+    }
 }
 
 struct RangerError: LocalizedError {
