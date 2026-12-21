@@ -89,7 +89,8 @@ final class RangerUITests: XCTestCase {
         app.buttons["Edit server"].tap()
         let replaceKey = app.switches["Replace trusted host key"]
         XCTAssertTrue(replaceKey.waitForExistence(timeout: 5))
-        replaceKey.tap()
+        replaceKey.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(replaceKey.value as? String, "1", app.debugDescription)
         app.buttons["Save"].tap()
         let passwordRequired = app.alerts["Couldn’t save server"]
         XCTAssertTrue(passwordRequired.waitForExistence(timeout: 5))
