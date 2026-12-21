@@ -11,7 +11,14 @@ struct HostEditor: View {
     @State private var port: String
     @State private var username: String
     @State private var password = ""
-    @State private var fingerprint: String
+    @State private var replaceKey = false
+    @State private var discovery: Task<Void, Never>?
+    @State private var candidate: ServerIdentity?
+
+    private struct ServerIdentity {
+        let url: URL
+        let fingerprint: String
+    }
     @State private var controlsEnabled: Bool
     @State private var monitorURL: String
     @State private var token = ""
@@ -24,7 +31,6 @@ struct HostEditor: View {
         _hostname = State(initialValue: host?.url.host(percentEncoded: false) ?? "")
         _port = State(initialValue: host?.url.port.map(String.init) ?? "")
         _username = State(initialValue: host?.url.user(percentEncoded: false) ?? "")
-        _fingerprint = State(initialValue: host?.fingerprint ?? "")
         _controlsEnabled = State(initialValue: host?.sshControlsEnabled == true)
         _monitorURL = State(initialValue: host?.url.absoluteString ?? "")
     }
@@ -67,11 +73,14 @@ struct HostEditor: View {
                     } header: { Text("SSH login") } footer: {
                         Text(host == nil ? "Ranger saves the password in this device’s Keychain." : "Leave the password blank to keep it when the SSH connection details stay the same.")
                     }
-                    Section {
-                        TextField("Host key fingerprint", text: $fingerprint)
-                            .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    } header: { Text("Verify server identity") } footer: {
-                        Text("Get the SSH host key fingerprint from your server console or administrator. On a standard OpenSSH server, use the SHA256: fingerprint of the Ed25519 key.")
+                    if host?.isSSH == true {
+                        Section {
+                            Toggle("Replace trusted host key", isOn: $replaceKey)
+                        } footer: {
+                            if replaceKey {
+                                Text("Re-enter your password. Before saving, compare the new fingerprint with your server console.")
+                            }
+                        }
                     }
                     Section {
                         Toggle("Allow container actions", isOn: $controlsEnabled)
@@ -88,14 +97,23 @@ struct HostEditor: View {
                     }
                 }
             }
+            .disabled(discovery != nil)
             .navigationTitle(host == nil ? "Add server" : "Edit server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { discovery?.cancel(); dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(discovery == nil ? "Save" : "Checking…") { save() }
+                        .disabled(discovery != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+            .onDisappear { discovery?.cancel() }
+            .alert("Verify server identity", isPresented: Binding(get: { candidate != nil }, set: { if !$0 { candidate = nil } }),
+                   presenting: candidate) { identity in
+                Button("Trust and save") { save(confirmed: identity) }
+                Button("Cancel", role: .cancel) {}
+            } message: { identity in
+                Text("Compare the fingerprint for \(identity.url.host ?? hostname):\(String(identity.url.port ?? 22)) with the one on your server before trusting it.\n\n\(identity.fingerprint)")
             }
             .alert("Couldn’t save server", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") { problem = nil }
@@ -103,11 +121,30 @@ struct HostEditor: View {
         }
     }
 
-    private func save() {
+    private func save(confirmed: ServerIdentity? = nil) {
         do {
             if isSSH {
                 guard let portNumber = Int(port.isEmpty ? "22" : port), (1...65535).contains(portNumber) else {
                     throw RangerError("Enter a port between 1 and 65535.")
+                }
+                let url = try Host.sshURL(address: hostname, username: username, port: portNumber)
+                let sameServer = host?.isSSH == true && host?.url.host == url.host && (host?.url.port ?? 22) == portNumber
+                if password.isEmpty && (replaceKey || !sameServer || host?.url != url) {
+                    throw RangerError("Enter the password for this SSH account.")
+                }
+                let savedPin = sameServer && !replaceKey ? host?.fingerprint : nil
+                guard let fingerprint = savedPin ?? (confirmed?.url == url ? confirmed?.fingerprint : nil) else {
+                    discovery = Task { @MainActor in
+                        defer { discovery = nil }
+                        do {
+                            let pin = try await SSHConnection.discoverFingerprint(url: url)
+                            try Task.checkCancellation()
+                            candidate = ServerIdentity(url: url, fingerprint: pin)
+                        } catch {
+                            if !Task.isCancelled { problem = error.localizedDescription }
+                        }
+                    }
+                    return
                 }
                 try fleet.saveSSH(id: host?.id, name: name, address: hostname, username: username, port: portNumber,
                                   password: password, fingerprint: fingerprint, controlsEnabled: controlsEnabled)
