@@ -209,7 +209,9 @@ private struct ContainerPanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(container.name).font(.subheadline.bold())
                         Text(container.image).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        Text(container.state.capitalized).font(.caption).foregroundStyle(Color.rangerGreen)
+                        Text(container.status ?? container.state.capitalized)
+                            .font(.caption)
+                            .foregroundStyle(container.alert == nil ? Color.secondary : .orange)
                     }
                     Spacer()
                     if snapshot.controlsEnabled == true {
