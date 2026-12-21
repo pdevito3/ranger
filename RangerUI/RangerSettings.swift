@@ -11,6 +11,7 @@ struct HostEditor: View {
     @State private var port: String
     @State private var username: String
     @State private var password = ""
+    @State private var replaceKey = false
     @State private var discovery: Task<Void, Never>?
     @State private var candidate: ServerIdentity?
 
@@ -72,6 +73,15 @@ struct HostEditor: View {
                     } header: { Text("SSH login") } footer: {
                         Text(host == nil ? "Ranger saves the password in this device’s Keychain." : "Leave the password blank to keep it when the SSH connection details stay the same.")
                     }
+                    if host?.isSSH == true {
+                        Section {
+                            Toggle("Replace trusted host key", isOn: $replaceKey)
+                        } footer: {
+                            if replaceKey {
+                                Text("Re-enter your password. Before saving, compare the new fingerprint with your server console.")
+                            }
+                        }
+                    }
                     Section {
                         Toggle("Allow container actions", isOn: $controlsEnabled)
                     } footer: {
@@ -103,7 +113,7 @@ struct HostEditor: View {
                 Button("Trust and save") { save(confirmed: identity) }
                 Button("Cancel", role: .cancel) {}
             } message: { identity in
-                Text("Compare the fingerprint for \(identity.url.host ?? hostname):\(identity.url.port ?? 22) with the one on your server before trusting it.\n\n\(identity.fingerprint)")
+                Text("Compare the fingerprint for \(identity.url.host ?? hostname):\(String(identity.url.port ?? 22)) with the one on your server before trusting it.\n\n\(identity.fingerprint)")
             }
             .alert("Couldn’t save server", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") { problem = nil }
@@ -119,10 +129,10 @@ struct HostEditor: View {
                 }
                 let url = try Host.sshURL(address: hostname, username: username, port: portNumber)
                 let sameServer = host?.isSSH == true && host?.url.host == url.host && (host?.url.port ?? 22) == portNumber
-                if password.isEmpty && !(sameServer && host?.url == url) {
+                if password.isEmpty && (replaceKey || !sameServer || host?.url != url) {
                     throw RangerError("Enter the password for this SSH account.")
                 }
-                let savedPin = sameServer ? host?.fingerprint : nil
+                let savedPin = sameServer && !replaceKey ? host?.fingerprint : nil
                 guard let fingerprint = savedPin ?? (confirmed?.url == url ? confirmed?.fingerprint : nil) else {
                     discovery = Task { @MainActor in
                         defer { discovery = nil }

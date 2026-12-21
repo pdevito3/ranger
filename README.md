@@ -9,6 +9,8 @@ Ranger monitors Linux servers from an iPhone using their existing SSH service ov
 3. Tap **Save**. Ranger retrieves the host key without sending your password. Compare the displayed SHA256 fingerprint with a trusted server console or administrator. For a standard OpenSSH Ed25519 key, run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256` at the server console.
 4. If the fingerprints match, tap **Trust and save**. Ranger remembers the key and verifies it before sending the password on each connection. It keeps the password in the device Keychain.
 
+If the server’s host key changes, choose **Edit server**, turn on **Replace trusted host key**, and re-enter your password. Verify the replacement fingerprint before saving.
+
 The dashboard shows memory and root filesystem usage, load and CPU temperature when Linux exposes a recognized sensor. Docker inventory uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to enable confirmed start, stop and restart commands.
 
 ## Local history, alerts and widgets
