@@ -5,6 +5,7 @@
 """Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
+import json
 from pathlib import Path
 import sys
 import time
@@ -27,6 +28,10 @@ async def handle(process):
     process.stdout.write(
         f"timestamp={int(time.time())}\ntemperature=48.5\nmemory=24\ndisk=31\nload=0.5\ndocker=ok\n"
     )
+    process.stdout.write(json.dumps({
+        "ID": "c" * 64, "Names": "fixture-api", "Image": "fixture:1",
+        "State": "running", "Status": "Up 10 minutes (unhealthy)", "HealthStatus": "unhealthy",
+    }) + "\n")
     process.exit(0)
 
 

@@ -29,6 +29,10 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(app.staticTexts["48.5 °C"].waitForExistence(timeout: 30), app.debugDescription)
+        let dockerAlert = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS[c] %@ AND label CONTAINS[c] %@", "fixture-api", "unhealthy"
+        )).firstMatch
+        XCTAssertTrue(dockerAlert.waitForExistence(timeout: 5), app.debugDescription)
         let proof = XCTAttachment(screenshot: app.screenshot())
         proof.name = "Local SSH reading"
         proof.lifetime = .keepAlways
