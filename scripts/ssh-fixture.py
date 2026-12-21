@@ -22,6 +22,19 @@ class SimulatorServer(asyncssh.SSHServer):
 
 
 async def handle(process):
+    if process.command is None:
+        directory = "/fixture/home"
+        process.stdout.write("Fixture shell ready\n")
+        async for line in process.stdin:
+            command = line.strip()
+            if command == "pwd":
+                process.stdout.write(directory + "\n")
+            elif command == "cd reports":
+                directory += "/reports"
+            elif command == "exit":
+                break
+        process.exit(0)
+        return
     if "# ranger-sample-v1" not in (process.command or ""):
         process.exit(1)
         return

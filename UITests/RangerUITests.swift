@@ -48,6 +48,22 @@ final class RangerUITests: XCTestCase {
         app.buttons["reports"].tap()
         XCTAssertTrue(app.buttons["Parent folder"].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
+        let terminal = app.buttons["Open terminal"]
+        for _ in 0..<3 where !terminal.isHittable { app.swipeUp() }
+        terminal.tap()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 15))
+        let command = app.textFields["Command"]
+        fill(command, "cd reports\n")
+        fill(command, "pwd\n")
+        let output = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "/fixture/home/reports")).firstMatch
+        XCTAssertTrue(output.waitForExistence(timeout: 10))
+        let shellProof = XCTAttachment(screenshot: app.screenshot())
+        shellProof.name = "Interactive SSH shell"
+        shellProof.lifetime = .keepAlways
+        add(shellProof)
+        fill(command, "exit\n")
+        XCTAssertTrue(app.staticTexts["Disconnected"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
         app.buttons["Server options"].tap()
         app.buttons["Remove server"].tap()
         app.buttons["Remove server"].tap()

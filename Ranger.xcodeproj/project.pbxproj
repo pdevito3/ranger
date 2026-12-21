@@ -16,6 +16,7 @@
 		2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 158B582CA50AB9AAD0F27376 /* HostDetails.swift */; };
 		2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7226DE61903FE150DA1C5A00 /* Assets.xcassets */; };
 		37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
+		431889C6955DA1985A30F1FE /* SSHShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */; };
 		5FB86D999DCFBD8183A9429F /* SFTPBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2342EFE7C15B290FAE6AE8A6 /* SFTPBrowser.swift */; };
 		62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 376C26DC2F561ABC28137551 /* RangerSettings.swift */; };
 		6AD8CD80FED440077811FF23 /* SFTPChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02F1B8E5C589C338D02158B9 /* SFTPChannel.swift */; };
@@ -100,6 +101,7 @@
 		ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RangerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F5D9DB008961DC704CE0E04C /* WidgetCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCache.swift; sourceTree = "<group>"; };
 		FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Ranger.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHShell.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -176,6 +178,7 @@
 				5B2ECCDE94B523AD36C894CE /* SFTPFiles.swift */,
 				05BA83B0470B263CDA373F07 /* SSHConnection.swift */,
 				68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */,
+				FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */,
 				16723E1F53431ABE84AD0285 /* TerminalPanel.swift */,
 			);
 			path = App;
@@ -380,6 +383,7 @@
 				B08B2270791290E8B5592A06 /* SFTPFiles.swift in Sources */,
 				1013DC82FB4D00B907744F87 /* SSHConnection.swift in Sources */,
 				203B5A6934CB2E74099BFD04 /* SSHMonitor.swift in Sources */,
+				431889C6955DA1985A30F1FE /* SSHShell.swift in Sources */,
 				B4DCC7BEAE32DCAA448A51CA /* TerminalPanel.swift in Sources */,
 				81E67D832BAE7D1092544948 /* WidgetCache.swift in Sources */,
 			);

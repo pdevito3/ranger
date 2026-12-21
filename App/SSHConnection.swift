@@ -16,7 +16,7 @@ enum SSHConnection {
     }
 
     static func withSession<T: Sendable>(
-        url: URL, password: String, fingerprint: String, timeout: TimeAmount = .seconds(30),
+        url: URL, password: String, fingerprint: String, timeout: TimeAmount? = .seconds(30),
         initialize: @escaping @Sendable (Channel, EventLoopPromise<T>) -> EventLoopFuture<Void>
     ) async throws -> T {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.scheme == "ssh",
@@ -35,12 +35,14 @@ enum SSHConnection {
             let negotiation = loop.scheduleTask(in: .seconds(15)) {
                 request.result.fail(RangerError("SSH connection or authentication timed out."))
             }
-            let deadline = loop.scheduleTask(in: timeout) {
-                request.result.fail(RangerError("The SSH request timed out."))
+            let deadline = timeout.map { duration in
+                loop.scheduleTask(in: duration) {
+                    request.result.fail(RangerError("The SSH request timed out."))
+                }
             }
             request.result.futureResult.whenComplete { _ in
                 negotiation.cancel()
-                deadline.cancel()
+                deadline?.cancel()
                 request.close()
             }
             let bootstrap = ClientBootstrap(group: loop).connectTimeout(.seconds(10)).channelInitializer { channel in
