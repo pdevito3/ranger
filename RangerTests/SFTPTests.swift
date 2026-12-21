@@ -3,6 +3,13 @@ import XCTest
 @testable import Ranger
 
 final class SFTPTests: XCTestCase {
+    func testDiscoveryMatchesServersPublicKeyWithoutLogin() async throws {
+        let known = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let endpoint = try XCTUnwrap(URL(string: "ssh://unconfigured-user@127.0.0.1:18766"))
+        let presented = try await SSHConnection.discoverFingerprint(url: endpoint)
+        XCTAssertEqual(presented, known)
+    }
+
     func testDifferentPinnedHostKeyRejectsSession() async throws {
         let known = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
         let other = "SHA256:" + Data(repeating: 0, count: 32).base64EncodedString().dropLast()

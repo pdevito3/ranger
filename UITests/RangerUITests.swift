@@ -20,8 +20,23 @@ final class RangerUITests: XCTestCase {
         fill(app.textFields["sshPort"], "18766")
         fill(app.textFields["Username"], "ranger")
         fill(app.secureTextFields["Password"], "simulator-only")
-        fill(app.textFields["Host key fingerprint"], fingerprint)
+        XCTAssertFalse(app.textFields["Host key fingerprint"].exists)
         app.buttons["Save"].tap()
+        let review = app.alerts["Verify server identity"]
+        XCTAssertTrue(review.waitForExistence(timeout: 20))
+        let identity = review.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "127.0.0.1:18766", fingerprint
+        )).firstMatch
+        XCTAssertTrue(identity.exists, review.debugDescription)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "Review SSH host key"
+        capture.lifetime = .keepAlways
+        add(capture)
+        review.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Add server"].exists)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(identity.waitForExistence(timeout: 20))
+        review.buttons["Trust and save"].tap()
         XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
         app.terminate()
         app.launch()
