@@ -2,14 +2,24 @@ import XCTest
 
 final class RangerUITests: XCTestCase {
     @MainActor
+    private func openServerEditor(in app: XCUIApplication) {
+        let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "Add server"])).firstMatch
+        let field = app.textFields["Name"]
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !field.waitForExistence(timeout: 8), add.isHittable {
+            add.tap()
+        }
+        XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    @MainActor
     func testSSHServerStoresReadingsOnPhone() throws {
         continueAfterFailure = false
         let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
         let app = XCUIApplication()
         app.launch()
-        let addButton = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Add", "Add server")).firstMatch
-        XCTAssertTrue(addButton.waitForExistence(timeout: 10))
-        addButton.tap()
+        openServerEditor(in: app)
         func fill(_ field: XCUIElement, _ value: String) {
             field.tap()
             field.typeText(value)
@@ -123,9 +133,7 @@ final class RangerUITests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "Start the integration collector with scripts/test-monitor-ui.sh")
         let app = XCUIApplication()
         app.launch()
-        let addButton = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Add", "Add server")).firstMatch
-        XCTAssertTrue(addButton.waitForExistence(timeout: 10))
-        addButton.tap()
+        openServerEditor(in: app)
         app.buttons["Collector"].tap()
         let name = "Test " + UUID().uuidString.prefix(6)
         let nameField = app.textFields["Name"]
