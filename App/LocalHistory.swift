@@ -5,6 +5,15 @@ struct LocalHistory: Codable {
     private(set) var lastError: String?
     private var hotSince: TimeInterval?
 
+    private var highMemorySince: TimeInterval?
+
+    private static func sustained(_ active: Bool, since: inout TimeInterval?, previous: TimeInterval?, now: TimeInterval) -> Bool {
+        guard active else { since = nil; return false }
+        let interval = now - (previous ?? now)
+        if since == nil || interval <= 0 || interval > 120 { since = now }
+        return now - (since ?? now) >= 300
+    }
+
     mutating func observe(_ measurement: Reading, containers: [ManagedContainer], containersError: String?,
                           controlsEnabled: Bool, at now: TimeInterval) {
         let reading = Reading(timestamp: now, temperature: measurement.temperature, memoryPercent: measurement.memoryPercent,
@@ -15,14 +24,14 @@ struct LocalHistory: Codable {
         history.append(reading)
 
         var alerts: [String] = []
-        if let temperature = reading.temperature, temperature >= 80 {
-            let interval = now - (previous ?? now)
-            if hotSince == nil || interval <= 0 || interval > 120 { hotSince = now }
-            if let hotSince, now - hotSince >= 300 { alerts.append("Temperature at or above 80°C for 5 minutes") }
-        } else {
-            hotSince = nil
-            if reading.temperature == nil { alerts.append("Temperature sensor unavailable") }
+        if Self.sustained(reading.temperature.map { $0 >= 80 } == true, since: &hotSince, previous: previous, now: now) {
+            alerts.append("Temperature at or above 80°C for 5 minutes")
         }
+        if reading.temperature == nil { alerts.append("Temperature sensor unavailable") }
+        if Self.sustained(reading.memoryPercent.map { $0 >= 90 } == true, since: &highMemorySince, previous: previous, now: now) {
+            alerts.append("Memory usage at or above 90% for 5 minutes")
+        }
+        if containersError == nil { alerts.append(contentsOf: containers.compactMap(\.alert).sorted()) }
         if let disk = reading.diskPercent {
             if disk >= 90 { alerts.append("Disk usage at or above 90%") }
         } else {
@@ -35,6 +44,7 @@ struct LocalHistory: Codable {
 
     mutating func failed(_ message: String, at now: TimeInterval) {
         hotSince = nil
+        highMemorySince = nil
         lastError = message
         prune(at: now)
     }

@@ -11,7 +11,7 @@ enum SSHMonitor {
                 do {
                     let row = try JSONDecoder().decode(DockerRow.self, from: Data(line.utf8))
                     guard validContainerID(row.ID) else { throw RangerError("Invalid Docker container ID.") }
-                    containers.append(ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State))
+                    containers.append(ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status))
                 } catch {
                     invalidList = true
                 }
@@ -44,6 +44,7 @@ enum SSHMonitor {
 
     private struct DockerRow: Decodable {
         let ID, Names, Image, State: String
+        let Status: String?
     }
 
     private static func validContainerID(_ id: String) -> Bool {

@@ -47,6 +47,59 @@ enum LocalHistoryChecks {
         history = try LocalHistory.read(from: file, at: 200_000)
         precondition(history.snapshot?.history.isEmpty == true)
 
+        history = LocalHistory()
+        func observeMemory(_ time: Double, _ memory: Double?, containers: [ManagedContainer] = [], error: String? = nil) {
+            let reading = Reading(timestamp: time, temperature: 40, memoryPercent: memory, diskPercent: 10, load: 0, freshFor: nil)
+            history.observe(reading, containers: containers, containersError: error, controlsEnabled: false, at: time)
+        }
+        let memoryAlert = "Memory usage at or above 90% for 5 minutes"
+        for minute in 0...4 { observeMemory(Double(minute * 60), 90) }
+        precondition(history.snapshot?.alerts == [])
+        try history.write(to: file)
+        history = try LocalHistory.read(from: file, at: 300)
+        observeMemory(300, 90)
+        precondition(history.snapshot?.alerts == [memoryAlert])
+        observeMemory(360, 99)
+        precondition(history.snapshot?.alerts == [memoryAlert])
+        observeMemory(481, 99)
+        precondition(history.snapshot?.alerts == [])
+        for minute in 1...4 { observeMemory(481 + Double(minute * 60), 99) }
+        observeMemory(781, nil)
+        observeMemory(841, 99)
+        precondition(history.snapshot?.alerts == [])
+        for minute in 1...4 { observeMemory(841 + Double(minute * 60), 99) }
+        history.failed("Disconnected", at: 1140)
+        observeMemory(1141, 99)
+        precondition(history.snapshot?.alerts == [])
+
+        let rows = [("dead", ""), ("restarting", ""), ("running", "Up 2 minutes (unhealthy)"),
+                    ("running", "Up 4 seconds (health: starting)"), ("exited", "Exited (0)"), ("running", "Up 3 hours (healthy)")]
+        let containers = rows.enumerated().map { index, row in
+            ManagedContainer(id: String(index), name: "job-\(index)", image: "test", state: row.0, status: row.1)
+        }
+        let dockerAlerts = ["Docker: job-0 is dead", "Docker: job-1 is restarting", "Docker: job-2 is unhealthy"]
+        observeMemory(1200, 89, containers: containers)
+        precondition(history.snapshot?.alerts == dockerAlerts)
+        observeMemory(1260, 89, containers: containers.reversed())
+        precondition(history.snapshot?.alerts == dockerAlerts)
+        observeMemory(1320, 89, containers: containers, error: "Inventory unavailable")
+        precondition(history.snapshot?.alerts == [])
+        observeMemory(1380, 89, containers: Array(containers.suffix(3)))
+        precondition(history.snapshot?.alerts == [])
+
+        var delivered: [String] = []
+        func deliver(_ alerts: [String], inventoryKnown: Bool) -> [String] {
+            let change = AlertDelivery(previous: delivered, active: alerts, inventoryKnown: inventoryKnown)
+            delivered = change.retained + change.pending
+            return change.pending
+        }
+        precondition(deliver(dockerAlerts, inventoryKnown: true) == dockerAlerts)
+        precondition(deliver(["Host offline"], inventoryKnown: false) == ["Host offline"])
+        precondition(deliver([], inventoryKnown: false).isEmpty)
+        precondition(deliver(dockerAlerts, inventoryKnown: true).isEmpty)
+        precondition(deliver([], inventoryKnown: true).isEmpty)
+        precondition(deliver(dockerAlerts, inventoryKnown: true) == dockerAlerts)
+
         let id = UUID()
         let collector = Data(#"{"id":"ID","name":"NAS","url":"https://nas"}"#.replacingOccurrences(of: "ID", with: id.uuidString).utf8)
         let legacy = try JSONDecoder().decode(Host.self, from: collector)

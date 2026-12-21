@@ -15,13 +15,17 @@ The dashboard shows memory and root filesystem usage, load and CPU temperature w
 
 Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The SSH widget displays the most recent phone observation and marks old readings as stale. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
 
-Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. Disk usage at or above 90% also raises an alert.
+Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. The same five-minute rule applies to memory usage at or above 90%. Disk usage at or above 90% raises an immediate alert. On SSH hosts with Docker inventory access, Ranger alerts when Docker reports a container as unhealthy, restarting or dead. Exited jobs and containers still starting their health checks do not trigger alerts.
 
 ## SFTP files
 
 Open an SSH host and tap **Browse files** to start in the account’s SFTP directory. Tap a folder to navigate, or tap a regular file to download and share it or save it to Files. **Upload file** copies a file from the iOS document picker into the current folder. Uploads preserve existing files of the same name. An interrupted upload can leave a hidden `.ranger-*.part` file on the server. The SSH server must provide the SFTP subsystem.
 
-**Open terminal** accepts an existing authenticated HTTPS web terminal, such as Cockpit. The terminal uses its own sign-in.
+## Terminal
+
+On an SSH host, tap **Open terminal** to start a shell with the saved SSH account. Enter a command and tap **Send**. The shell keeps its working directory between commands. Tap **Done** to disconnect. This first version is for line-oriented commands.
+
+On a collector host, **Open terminal** opens an existing authenticated HTTPS web terminal, such as Cockpit, using its own sign-in.
 
 Settings includes System, Light and Dark appearances, Forest and Ember icons, and a diagnostic text export.
 

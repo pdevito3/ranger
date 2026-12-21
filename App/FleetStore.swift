@@ -155,7 +155,7 @@ final class FleetStore: ObservableObject {
             record("Received monitor status")
             var alerts = status.alerts
             if status.sample.isStale { alerts.append("Monitor samples are stale.") }
-            await notify(host, alerts: alerts)
+            await notify(host, alerts: alerts, inventoryKnown: status.containersError == nil)
         } catch {
             guard generations[host.id] == generation, !Task.isCancelled else { return }
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
@@ -169,7 +169,7 @@ final class FleetStore: ObservableObject {
             errors[host.id] = message
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
-            await notify(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."])
+            await notify(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
         }
     }
 
@@ -216,12 +216,12 @@ final class FleetStore: ObservableObject {
         } catch { record("Notification authorization failed") }
     }
 
-    private func notify(_ host: Host, alerts: [String]) async {
+    private func notify(_ host: Host, alerts: [String], inventoryKnown: Bool) async {
         let key = host.id.uuidString
-        let previous = lastAlerts[key] ?? []
-        lastAlerts[key] = previous.filter(alerts.contains)
+        let delivery = AlertDelivery(previous: lastAlerts[key] ?? [], active: alerts, inventoryKnown: inventoryKnown)
+        lastAlerts[key] = delivery.retained
         defaults.set(lastAlerts, forKey: "alertState")
-        let new = alerts.filter { !previous.contains($0) }
+        let new = delivery.pending
         guard !new.isEmpty else { return }
         let content = UNMutableNotificationContent()
         content.title = host.name + " needs attention"
@@ -233,7 +233,7 @@ final class FleetStore: ObservableObject {
         do {
             try await center.add(.init(identifier: key, content: content, trigger: nil))
             if hosts.contains(host) {
-                lastAlerts[key] = alerts
+                lastAlerts[key] = delivery.retained + delivery.pending
                 defaults.set(lastAlerts, forKey: "alertState")
             }
         } catch { record("Notification scheduling failed") }

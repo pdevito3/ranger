@@ -5,6 +5,7 @@
 """Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
+import json
 from pathlib import Path
 import sys
 import time
@@ -21,12 +22,29 @@ class SimulatorServer(asyncssh.SSHServer):
 
 
 async def handle(process):
+    if process.command is None:
+        directory = "/fixture/home"
+        process.stdout.write("Fixture shell ready\n")
+        async for line in process.stdin:
+            command = line.strip()
+            if command == "pwd":
+                process.stdout.write(directory + "\n")
+            elif command == "cd reports":
+                directory += "/reports"
+            elif command == "exit":
+                break
+        process.exit(0)
+        return
     if "# ranger-sample-v1" not in (process.command or ""):
         process.exit(1)
         return
     process.stdout.write(
         f"timestamp={int(time.time())}\ntemperature=48.5\nmemory=24\ndisk=31\nload=0.5\ndocker=ok\n"
     )
+    process.stdout.write(json.dumps({
+        "ID": "c" * 64, "Names": "fixture-api", "Image": "fixture:1",
+        "State": "running", "Status": "Up 10 minutes (unhealthy)", "HealthStatus": "unhealthy",
+    }) + "\n")
     process.exit(0)
 
 

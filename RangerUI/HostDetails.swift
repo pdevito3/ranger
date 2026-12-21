@@ -93,7 +93,10 @@ struct HostDetails: View {
                 }
                 .sheet(isPresented: $editing) { HostEditor(host: host) }
                 .sheet(isPresented: $browsingFiles) { SFTPBrowser(host: host) }
-                .sheet(isPresented: $showingTerminal) { TerminalPanel(host: host) }
+                .sheet(isPresented: $showingTerminal) {
+                    if host.isSSH { SSHShellPanel(host: host) }
+                    else { TerminalPanel(host: host) }
+                }
                 .confirmationDialog("Remove \(host.name) from this device?", isPresented: $deleting, titleVisibility: .visible) {
                     Button("Remove server", role: .destructive) {
                         fleet.remove(host)
@@ -209,7 +212,9 @@ private struct ContainerPanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(container.name).font(.subheadline.bold())
                         Text(container.image).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        Text(container.state.capitalized).font(.caption).foregroundStyle(Color.rangerGreen)
+                        Text(container.status ?? container.state.capitalized)
+                            .font(.caption)
+                            .foregroundStyle(container.alert == nil ? Color.secondary : .orange)
                     }
                     Spacer()
                     if snapshot.controlsEnabled == true {

@@ -29,6 +29,10 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(app.staticTexts["48.5 °C"].waitForExistence(timeout: 30), app.debugDescription)
+        let dockerAlert = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS[c] %@ AND label CONTAINS[c] %@", "fixture-api", "unhealthy"
+        )).firstMatch
+        XCTAssertTrue(dockerAlert.waitForExistence(timeout: 5), app.debugDescription)
         let proof = XCTAttachment(screenshot: app.screenshot())
         proof.name = "Local SSH reading"
         proof.lifetime = .keepAlways
@@ -43,6 +47,28 @@ final class RangerUITests: XCTestCase {
         add(files)
         app.buttons["reports"].tap()
         XCTAssertTrue(app.buttons["Parent folder"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        let terminal = app.buttons["Open terminal"]
+        for _ in 0..<3 where !terminal.isHittable { app.swipeUp() }
+        terminal.tap()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 15))
+        let command = app.textFields["Command"]
+        fill(command, "cd reports\n")
+        fill(command, "pwd\n")
+        let output = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "/fixture/home/reports")).firstMatch
+        XCTAssertTrue(output.waitForExistence(timeout: 10))
+        let shellProof = XCTAttachment(screenshot: app.screenshot())
+        shellProof.name = "Interactive SSH shell"
+        shellProof.lifetime = .keepAlways
+        add(shellProof)
+        app.buttons["Use concealed input"].tap()
+        let concealed = app.secureTextFields["Concealed input"]
+        XCTAssertTrue(concealed.waitForExistence(timeout: 5))
+        fill(concealed, "discard")
+        app.buttons["Use visible input"].tap()
+        XCTAssertEqual(command.value as? String, command.placeholderValue)
+        fill(command, "exit\n")
+        XCTAssertTrue(app.staticTexts["Disconnected"].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
         app.buttons["Server options"].tap()
         app.buttons["Remove server"].tap()

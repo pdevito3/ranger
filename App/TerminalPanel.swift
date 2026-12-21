@@ -86,3 +86,94 @@ private struct TerminalBrowser: UIViewRepresentable {
         }
     }
 }
+
+struct SSHShellPanel: View {
+    let host: Host
+    @Environment(\.dismiss) private var dismiss
+    @State private var shell = SSHShell()
+    @State private var command = ""
+    @State private var concealed = false
+    @State private var output = ""
+    @State private var status = "Connecting…"
+    @State private var ready = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading) {
+                HStack {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Ctrl-C") { send("\u{3}") }
+                        .disabled(!ready).accessibilityLabel("Interrupt command")
+                }
+                ScrollViewReader { reader in
+                    ScrollView {
+                        Text(output).font(.system(.footnote, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("terminalOutput")
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .onChange(of: output) { reader.scrollTo("end") }
+                }
+                HStack {
+                    Button {
+                        command = ""
+                        concealed.toggle()
+                    } label: {
+                        Image(systemName: concealed ? "eye.slash" : "eye")
+                    }
+                    .accessibilityLabel(concealed ? "Use visible input" : "Use concealed input")
+                    Group {
+                        if concealed { SecureField("Concealed input", text: $command) }
+                        else { TextField("Command", text: $command) }
+                    }
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder).onSubmit(submit)
+                    Button("Send", action: submit)
+                }.disabled(!ready)
+                if concealed {
+                    Text("Input is hidden here. The remote shell controls whether it echoes in the transcript.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding()
+            .navigationTitle(host.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+        .task {
+            let display = Task {
+                var revision = -1
+                while !Task.isCancelled {
+                    if let (next, text, connected) = shell.display(after: revision) {
+                        revision = next
+                        output = text
+                        ready = connected
+                        if connected { status = "Connected" }
+                    }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            defer { display.cancel(); ready = false }
+            do {
+                try await shell.run(host: host)
+                output = shell.display(after: -1)?.1 ?? output
+                status = "Disconnected"
+            } catch { status = error.localizedDescription }
+        }
+    }
+
+    private func submit() {
+        guard ready else { return }
+        let line = command
+        command = ""
+        send(line + "\n")
+    }
+
+    private func send(_ input: String) {
+        Task {
+            do { try await shell.send(input) }
+            catch { status = error.localizedDescription }
+        }
+    }
+}
