@@ -7,6 +7,47 @@ import NIOSSH
 enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
+    static func discoverFingerprint(url: URL) async throws -> String {
+        guard url.scheme == "ssh", let address = url.host, !address.isEmpty else {
+            throw RangerError("Enter an SSH hostname.")
+        }
+        let loop = group.next()
+        let request = SSHRequest<String>(loop: loop)
+        loop.execute {
+            let timeout = loop.scheduleTask(in: .seconds(15)) {
+                request.result.fail(RangerError("Timed out reading the SSH host key."))
+            }
+            request.result.futureResult.whenComplete { _ in
+                timeout.cancel()
+                request.close()
+            }
+            let bootstrap = ClientBootstrap(group: loop).connectTimeout(.seconds(10)).channelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    let discovery = HostKeyDiscovery(result: request.result)
+                    let config = SSHClientConfiguration(userAuthDelegate: discovery, serverAuthDelegate: discovery)
+                    try channel.pipeline.syncOperations.addHandler(NIOSSHHandler(role: .client(config),
+                        allocator: channel.allocator, inboundChildChannelInitializer: nil))
+                    try channel.pipeline.syncOperations.addHandler(SSHFailureHandler(request: request))
+                }
+            }
+            bootstrap.connect(host: address.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), port: url.port ?? 22)
+                .whenComplete { connection in
+                    switch connection {
+                    case .success(let channel):
+                        if request.finished { channel.close(promise: nil); return }
+                        request.channel = channel
+                        channel.closeFuture.whenComplete { _ in request.result.fail(RangerError("The server closed before providing its host key.")) }
+                    case .failure(let error): request.result.fail(error)
+                    }
+                }
+        }
+        return try await withTaskCancellationHandler {
+            try await request.result.futureResult.get()
+        } onCancel: {
+            loop.execute { request.result.fail(CancellationError()) }
+        }
+    }
+
     static func run(_ command: String, url: URL, password: String, fingerprint: String) async throws -> String {
         try await withSession(url: url, password: password, fingerprint: fingerprint) { child, result in
             child.eventLoop.makeCompletedFuture {
@@ -103,6 +144,31 @@ private final class SSHRequest<T: Sendable>: @unchecked Sendable {
     }
 }
 
+private func hostKeyDigest(_ key: NIOSSHPublicKey) -> Data? {
+    let fields = String(openSSHPublicKey: key).split(separator: " ")
+    guard fields.count >= 2, let blob = Data(base64Encoded: String(fields[1])) else { return nil }
+    return Data(SHA256.hash(data: blob))
+}
+
+private final class HostKeyDiscovery: NIOSSHClientServerAuthenticationDelegate, NIOSSHClientUserAuthenticationDelegate {
+    let result: EventLoopPromise<String>
+    init(result: EventLoopPromise<String>) { self.result = result }
+
+    func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
+        if let digest = hostKeyDigest(hostKey) {
+            result.succeed("SHA256:" + digest.base64EncodedString().dropLast())
+        } else {
+            result.fail(RangerError("Could not read the server’s host key."))
+        }
+        validationCompletePromise.fail(CancellationError())
+    }
+
+    func nextAuthenticationType(availableMethods: NIOSSHAvailableUserAuthenticationMethods,
+                                nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>) {
+        nextChallengePromise.succeed(nil)
+    }
+}
+
 private final class SSHAuthentication: NIOSSHClientServerAuthenticationDelegate, NIOSSHClientUserAuthenticationDelegate {
     private let user: String
     private var password: String?
@@ -116,9 +182,7 @@ private final class SSHAuthentication: NIOSSHClientServerAuthenticationDelegate,
     }
 
     func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
-        let fields = String(openSSHPublicKey: hostKey).split(separator: " ")
-        guard fields.count >= 2, let blob = Data(base64Encoded: String(fields[1])),
-              Data(SHA256.hash(data: blob)) == pin else {
+        guard hostKeyDigest(hostKey) == pin else {
             verified = false
             validationCompletePromise.fail(RangerError("SSH host key mismatch. Verify the fingerprint on the server."))
             return

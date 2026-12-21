@@ -20,6 +20,18 @@ struct Host: Codable, Identifiable, Equatable {
                     fingerprint: String, controlsEnabled: Bool) throws -> Host {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !label.isEmpty else { throw RangerError("Enter a server name.") }
+        let url = try sshURL(address: address, username: username, port: port)
+        let pin = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = String(pin.dropFirst(7))
+        guard pin.hasPrefix("SHA256:"), digest.count == 43,
+              let bytes = Data(base64Encoded: digest + "="), bytes.count == 32,
+              bytes.base64EncodedString() == digest + "=" else {
+            throw RangerError("Enter the full OpenSSH SHA256 host key fingerprint.")
+        }
+        return Host(id: id, name: label, url: url, fingerprint: pin, sshControlsEnabled: controlsEnabled)
+    }
+
+    static func sshURL(address: String, username: String, port: Int) throws -> URL {
         let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !user.isEmpty, !user.contains(where: { $0.isWhitespace || $0.isNewline }),
               !user.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
@@ -42,15 +54,7 @@ struct Host: Codable, Identifiable, Equatable {
         components.user = user
         components.port = port
         guard let url = components.url, url.host?.isEmpty == false else { throw RangerError("Enter a hostname or IP address.") }
-
-        let pin = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let digest = String(pin.dropFirst(7))
-        guard pin.hasPrefix("SHA256:"), digest.count == 43,
-              let bytes = Data(base64Encoded: digest + "="), bytes.count == 32,
-              bytes.base64EncodedString() == digest + "=" else {
-            throw RangerError("Enter the full OpenSSH SHA256 host key fingerprint.")
-        }
-        return Host(id: id, name: label, url: url, fingerprint: pin, sshControlsEnabled: controlsEnabled)
+        return url
     }
 }
 
