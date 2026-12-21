@@ -87,6 +87,19 @@ enum LocalHistoryChecks {
         observeMemory(1380, 89, containers: Array(containers.suffix(3)))
         precondition(history.snapshot?.alerts == [])
 
+        var delivered: [String] = []
+        func deliver(_ alerts: [String], inventoryKnown: Bool) -> [String] {
+            let change = AlertDelivery(previous: delivered, active: alerts, inventoryKnown: inventoryKnown)
+            delivered = change.retained + change.pending
+            return change.pending
+        }
+        precondition(deliver(dockerAlerts, inventoryKnown: true) == dockerAlerts)
+        precondition(deliver(["Host offline"], inventoryKnown: false) == ["Host offline"])
+        precondition(deliver([], inventoryKnown: false).isEmpty)
+        precondition(deliver(dockerAlerts, inventoryKnown: true).isEmpty)
+        precondition(deliver([], inventoryKnown: true).isEmpty)
+        precondition(deliver(dockerAlerts, inventoryKnown: true) == dockerAlerts)
+
         let id = UUID()
         let collector = Data(#"{"id":"ID","name":"NAS","url":"https://nas"}"#.replacingOccurrences(of: "ID", with: id.uuidString).utf8)
         let legacy = try JSONDecoder().decode(Host.self, from: collector)

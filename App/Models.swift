@@ -75,6 +75,16 @@ struct Snapshot: Codable {
     let containersError: String?
 }
 
+struct AlertDelivery {
+    let retained: [String]
+    let pending: [String]
+
+    init(previous: [String], active: [String], inventoryKnown: Bool) {
+        retained = previous.filter { active.contains($0) || (!inventoryKnown && $0.hasPrefix(ManagedContainer.alertPrefix)) }
+        pending = active.filter { !previous.contains($0) }
+    }
+}
+
 struct ManagedContainer: Codable, Identifiable {
     let id: String
     let name: String
@@ -82,12 +92,14 @@ struct ManagedContainer: Codable, Identifiable {
     let state: String
     var status: String? = nil
 
+    static let alertPrefix = "Docker: "
+
     var alert: String? {
         switch state.lowercased() {
-        case "dead": return "Docker: \(name) is dead"
-        case "restarting": return "Docker: \(name) is restarting"
+        case "dead": return Self.alertPrefix + "\(name) is dead"
+        case "restarting": return Self.alertPrefix + "\(name) is restarting"
         case "running" where status?.hasSuffix("(unhealthy)") == true:
-            return "Docker: \(name) is unhealthy"
+            return Self.alertPrefix + "\(name) is unhealthy"
         default: return nil
         }
     }
