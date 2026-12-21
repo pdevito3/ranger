@@ -92,6 +92,7 @@ struct SSHShellPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var shell = SSHShell()
     @State private var command = ""
+    @State private var concealed = false
     @State private var output = ""
     @State private var status = "Connecting…"
     @State private var ready = false
@@ -115,11 +116,25 @@ struct SSHShellPanel: View {
                     .onChange(of: output) { reader.scrollTo("end") }
                 }
                 HStack {
-                    TextField("Command", text: $command)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .textFieldStyle(.roundedBorder).onSubmit(submit)
+                    Button {
+                        command = ""
+                        concealed.toggle()
+                    } label: {
+                        Image(systemName: concealed ? "eye.slash" : "eye")
+                    }
+                    .accessibilityLabel(concealed ? "Use visible input" : "Use concealed input")
+                    Group {
+                        if concealed { SecureField("Concealed input", text: $command) }
+                        else { TextField("Command", text: $command) }
+                    }
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder).onSubmit(submit)
                     Button("Send", action: submit)
                 }.disabled(!ready)
+                if concealed {
+                    Text("Input is hidden here. The remote shell controls whether it echoes in the transcript.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .padding()
             .navigationTitle(host.name)

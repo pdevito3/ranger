@@ -61,6 +61,12 @@ final class RangerUITests: XCTestCase {
         shellProof.name = "Interactive SSH shell"
         shellProof.lifetime = .keepAlways
         add(shellProof)
+        app.buttons["Use concealed input"].tap()
+        let concealed = app.secureTextFields["Concealed input"]
+        XCTAssertTrue(concealed.waitForExistence(timeout: 5))
+        fill(concealed, "discard")
+        app.buttons["Use visible input"].tap()
+        XCTAssertEqual(command.value as? String, command.placeholderValue)
         fill(command, "exit\n")
         XCTAssertTrue(app.staticTexts["Disconnected"].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
