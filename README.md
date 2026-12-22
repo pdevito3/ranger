@@ -11,7 +11,9 @@ Ranger monitors Linux servers from an iPhone using their existing SSH service ov
 
 If the server’s host key changes, choose **Edit server**, turn on **Replace trusted host key**, and re-enter your password. Verify the replacement fingerprint before saving.
 
-The dashboard shows memory and root filesystem usage, load and CPU temperature when Linux exposes a recognized sensor. Docker inventory uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to enable confirmed start, stop and restart commands.
+The **Metrics** tab shows CPU, memory and root filesystem usage, network and disk throughput, uptime, and CPU temperature when Linux exposes a recognized sensor. Tap a server for its history, files and terminal. A value that Ranger cannot read appears as `--`.
+
+The **Containers** tab groups each server's containers into standalone containers and Compose projects. It uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to start, stop and restart a container from its page. Ranger asks for confirmation each time.
 
 ## Local history, alerts and widgets
 
@@ -21,11 +23,11 @@ Enable alert notifications in Settings. A high-temperature alert requires observ
 
 ## SFTP files
 
-Open an SSH host and tap **Browse files** to start in the account’s SFTP directory. Tap a folder to navigate, or tap a regular file to download and share it or save it to Files. **Upload file** copies a file from the iOS document picker into the current folder. Uploads preserve existing files of the same name. An interrupted upload can leave a hidden `.ranger-*.part` file on the server. The SSH server must provide the SFTP subsystem.
+Open an SSH host in **Metrics** and tap **Browse files** to start in the account’s SFTP directory. Tap a folder to navigate, or tap a regular file to download and share it or save it to Files. **Upload file** copies a file from the iOS document picker into the current folder. Uploads preserve existing files of the same name. An interrupted upload can leave a hidden `.ranger-*.part` file on the server. The SSH server must provide the SFTP subsystem.
 
 ## Terminal
 
-On an SSH host, tap **Open terminal** to start a shell with the saved SSH account. Enter a command and tap **Send**. The shell keeps its working directory between commands. Tap **Done** to disconnect. This first version is for line-oriented commands.
+Open an SSH host in **Metrics** and tap **Open terminal** to start a shell with the saved SSH account. Enter a command and tap **Send**. The shell keeps its working directory between commands. Tap **Done** to disconnect. This first version is for line-oriented commands.
 
 On a collector host, **Open terminal** opens an existing authenticated HTTPS web terminal, such as Cockpit, using its own sign-in.
 
@@ -33,7 +35,7 @@ Settings includes System, Light and Dark appearances, Forest and Ember icons, an
 
 ## Existing collector connections
 
-Existing HTTPS collector entries continue to work. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
 
 ## Development
 

@@ -1,0 +1,258 @@
+import Foundation
+
+struct ServerSample: Equatable, Sendable {
+    let reading: Reading
+    let system: SystemInfo
+    let containers: [ManagedContainer]
+    let containersError: String?
+}
+
+enum SSHProbe {
+    static func parse(_ output: String) throws -> ServerSample {
+        var fields: [String: String] = [:]
+        var rows: [DockerRow] = []
+        var usage: [String: ContainerUsage] = [:]
+        var invalidList = false
+        for line in output.split(whereSeparator: \.isNewline) {
+            if line.first == "{" {
+                if let row = try? JSONDecoder().decode(DockerRow.self, from: Data(line.utf8)), isContainerID(row.ID) {
+                    rows.append(row)
+                } else {
+                    invalidList = true
+                }
+            } else if let separator = line.firstIndex(of: "=") {
+                let name = String(line[..<separator]), value = String(line[line.index(after: separator)...])
+                if name == "stats" {
+                    if let row = ContainerUsage(value) { usage[row.id] = row }
+                } else {
+                    fields[name] = value
+                }
+            }
+        }
+        func number(_ name: String, within range: ClosedRange<Double> = 0...Double.greatestFiniteMagnitude) -> Double? {
+            guard let text = fields[name], let value = Double(text), range.contains(value) else { return nil }
+            return value
+        }
+        guard let timestamp = number("timestamp", within: 1...Double.greatestFiniteMagnitude) else {
+            throw RangerError("The SSH server did not return a Linux sample.")
+        }
+        let rates = CounterRates(before: Counters(fields, pass: 1), after: Counters(fields, pass: 2),
+                                 physicalInterfaces: Set((fields["physical"] ?? "").split(separator: " ").map(String.init)))
+        let reading = Reading(timestamp: timestamp, temperature: number("temperature", within: -50...200),
+                              memoryPercent: number("memory", within: 0...100), diskPercent: number("disk", within: 0...100),
+                              load: number("load"), freshFor: nil, cpuPercent: rates.cpuPercent,
+                              network: rates.network, diskIO: rates.diskIO)
+        let listed = fields["docker"] == "ok" && !invalidList
+        let system = SystemInfo(osID: fields["os.ID"].map(unquoted), osName: fields["os.PRETTY_NAME"].map(unquoted),
+                                cores: number("cores", within: 1...100_000).map { Int($0) },
+                                memoryBytes: number("memorykb").map { $0 * 1024 }, diskBytes: number("diskkb").map { $0 * 1024 },
+                                uptimeSeconds: number("uptime.2", within: 0...1e11), dockerVersion: fields["dockerversion"].flatMap { $0.isEmpty ? nil : $0 },
+                                imageCount: number("images", within: 0...1_000_000).map { Int($0) })
+        return ServerSample(reading: reading, system: system,
+                            containers: listed ? rows.map { container($0, usage: usage[$0.ID]) } : [],
+                            containersError: listed ? nil : "Docker is unavailable or this SSH account cannot list containers.")
+    }
+
+    static func isContainerID(_ id: String) -> Bool {
+        id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    private struct DockerRow: Decodable {
+        let ID, Names, Image, State: String
+        let Status, Ports, Labels: String?
+    }
+
+    private struct ContainerUsage {
+        let id: String
+        let cpuPercent: Double?
+        let memoryBytes: Double?
+
+        /// Reads `<id> 1.25% 312.4MiB / 7.6GiB`. Docker prints `--` for a value it does not have,
+        /// and `0B / 0B` when the kernel does not account for container memory.
+        init?(_ text: String) {
+            let words = text.split(separator: " ")
+            guard words.count >= 3 else { return nil }
+            id = String(words[0])
+            cpuPercent = words[1].hasSuffix("%") ? Double(words[1].dropLast()) : nil
+            memoryBytes = words.last == "0B" ? nil : Self.bytes(words[2])
+        }
+
+        private static func bytes(_ text: Substring) -> Double? {
+            let unit = text.drop { $0.isNumber || $0 == "." }
+            let scales: [Substring: Double] = ["B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12,
+                                               "KiB": 1024, "MiB": 1_048_576, "GiB": 1_073_741_824, "TiB": 1_099_511_627_776]
+            guard let scale = scales[unit], let value = Double(text.dropLast(unit.count)) else { return nil }
+            return value * scale
+        }
+    }
+
+    private static func container(_ row: DockerRow, usage: ContainerUsage?) -> ManagedContainer {
+        let labels = composeLabels(row.Labels ?? "")
+        return ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status,
+                                ports: publishedPorts(row.Ports ?? ""), project: labels["project"], service: labels["service"],
+                                composeFile: labels["project.config_files"], cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes)
+    }
+
+    /// Docker joins labels with commas and does not escape commas inside a value,
+    /// so a part without `=` continues the value before it.
+    private static func composeLabels(_ text: String) -> [String: String] {
+        let prefix = "com.docker.compose."
+        var labels: [String: String] = [:]
+        var current: String?
+        for part in text.split(separator: ",", omittingEmptySubsequences: false) {
+            if let separator = part.firstIndex(of: "=") {
+                let name = part[..<separator]
+                current = name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : nil
+                if let current { labels[current] = String(part[part.index(after: separator)...]) }
+            } else if let current {
+                labels[current, default: ""] += "," + part
+            }
+        }
+        return labels.filter { !$0.value.isEmpty }
+    }
+
+    /// Reads `0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 443/tcp`. Ports that are only exposed have no arrow.
+    private static func publishedPorts(_ text: String) -> [PublishedPort] {
+        var ports: [PublishedPort] = []
+        for entry in text.components(separatedBy: ", ") {
+            guard let arrow = entry.range(of: "->") else { continue }
+            let target = entry[arrow.upperBound...].split(separator: "/")
+            guard let host = entry[..<arrow.lowerBound].split(separator: ":").last, let inside = target.first else { continue }
+            let port = PublishedPort(host: String(host), container: String(inside), transport: target.dropFirst().first.map(String.init) ?? "tcp")
+            if !ports.contains(port) { ports.append(port) }
+        }
+        return ports.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+    }
+
+    private static func unquoted(_ text: String) -> String {
+        guard text.count >= 2, let quote = text.first, "\"'".contains(quote), text.last == quote else { return text }
+        return String(text.dropFirst().dropLast())
+    }
+
+    static let script = #"""
+    # ranger-sample-v1
+    [ -z "${ZSH_VERSION:-}" ] || emulate sh
+    export LC_ALL=C
+    [ "$(uname -s)" = Linux ] && [ -r /proc/meminfo ] || exit 1
+    counters() {
+        awk -v pass="$1" '{print "uptime." pass "=" $1}' /proc/uptime
+        awk -v pass="$1" '$1=="cpu" {sub(/^cpu +/, ""); print "cpu." pass "=" $0; exit}' /proc/stat
+        awk -v pass="$1" 'NR>2 {sub(/:/, " "); print "net." pass "." $1 "=" $2 " " $10}' /proc/net/dev
+        for disk in /sys/block/*; do
+            [ -e "$disk/device" ] && awk -v name="$1.${disk##*/}" '{print "disk." name "=" $3 " " $7}' "$disk/stat"
+        done
+    }
+    printf 'timestamp=%s\n' "$(date +%s)"
+    physical=
+    for device in /sys/class/net/*/device; do
+        [ -e "$device" ] || continue
+        device=${device%/device}
+        physical="$physical ${device##*/}"
+    done
+    printf 'physical=%s\n' "$physical"
+    counters 1
+    sleep 1
+    counters 2
+    for file in /etc/os-release /usr/lib/os-release; do
+        [ -r "$file" ] || continue
+        sed -n -e 's/^ID=/os.ID=/p' -e 's/^PRETTY_NAME=/os.PRETTY_NAME=/p' "$file"
+        break
+    done
+    printf 'cores=%s\n' "$(grep -c '^cpu[0-9]' /proc/stat)"
+    awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; found=1} END {if (t>0) print "memorykb=" t; if (t>0 && found) printf "memory=%.2f\n",100*(1-a/t)}' /proc/meminfo
+    df -Pk / | awk 'NR==2 {if ($2>0) print "diskkb=" $2; if ($3+$4>0) printf "disk=%.2f\n",100*$3/($3+$4)}'
+    awk 'NR==1 {print "load=" $1}' /proc/loadavg
+    {
+        for chip in /sys/class/hwmon/hwmon*; do
+            [ -r "$chip/name" ] || continue
+            case "$(cat "$chip/name")" in
+                coretemp|k10temp|zenpower|cpu_thermal) cat "$chip"/temp*_input 2>/dev/null ;;
+            esac
+        done
+        for zone in /sys/class/thermal/thermal_zone*; do
+            [ -r "$zone/type" ] || continue
+            case "$(tr '[:upper:]' '[:lower:]' < "$zone/type")" in
+                *cpu*|*soc*|*x86_pkg*) cat "$zone/temp" 2>/dev/null ;;
+            esac
+        done
+    } | awk '/^-?[0-9]+$/ && $1>=-50000 && $1<=200000 {if (!seen || $1+0>t) t=$1+0; seen=1} END {if(seen) print "temperature=" t/1000}'
+    docker_within() {
+        seconds=$1
+        shift
+        if command -v timeout >/dev/null 2>&1; then timeout "$seconds" docker "$@"; else docker "$@"; fi
+    }
+    if docker_within 5 ps -a --no-trunc --format '{{json .}}' 2>/dev/null; then
+        echo docker=ok
+        version=$(docker_within 2 version --format '{{.Server.Version}}' 2>/dev/null) && printf 'dockerversion=%s\n' "$version"
+        images=$(docker_within 3 image ls -q --no-trunc 2>/dev/null) &&
+            printf '%s\n' "$images" | awk 'NF && !seen[$1]++ {count++} END {print "images=" count+0}'
+        docker_within 5 stats --no-stream --no-trunc --format 'stats={{.ID}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null
+    else
+        echo docker=unavailable
+    fi
+    exit 0
+    """#
+}
+
+private struct Counters {
+    let uptime: Double?
+    let cpu: [Double]
+    let interfaces: [String: Throughput]
+    let disks: [String: Throughput]
+
+    init(_ fields: [String: String], pass: Int) {
+        func numbers(_ text: String) -> [Double] { text.split(separator: " ").compactMap { Double($0) } }
+        func pairs(_ prefix: String) -> [String: Throughput] {
+            Dictionary(uniqueKeysWithValues: fields.compactMap { name, text in
+                let values = numbers(text)
+                guard name.hasPrefix(prefix), values.count == 2 else { return nil }
+                return (String(name.dropFirst(prefix.count)), Throughput(down: values[0], up: values[1]))
+            })
+        }
+        uptime = fields["uptime.\(pass)"].flatMap(Double.init)
+        cpu = Array(numbers(fields["cpu.\(pass)"] ?? "").prefix(8))
+        interfaces = pairs("net.\(pass).")
+        disks = pairs("disk.\(pass).")
+    }
+}
+
+private struct CounterRates {
+    let cpuPercent: Double?
+    let network: Throughput?
+    let diskIO: Throughput?
+
+    init(before: Counters, after: Counters, physicalInterfaces: Set<String>) {
+        cpuPercent = Self.cpuPercent(before.cpu, after.cpu)
+        guard let start = before.uptime, let end = after.uptime, end > start else {
+            network = nil
+            diskIO = nil
+            return
+        }
+        let seconds = end - start
+        let counted: (String) -> Bool = physicalInterfaces.isEmpty ? { !Self.isVirtual($0) } : physicalInterfaces.contains
+        network = Self.rate(before.interfaces.filter { counted($0.key) }, after.interfaces, unit: 1, seconds: seconds)
+        let showsHostDisks = physicalInterfaces.isEmpty
+        diskIO = showsHostDisks ? nil : Self.rate(before.disks, after.disks, unit: 512, seconds: seconds)
+    }
+
+    /// The fields are user, nice, system, idle, iowait, irq, softirq, steal. User time already includes guest time.
+    private static func cpuPercent(_ before: [Double], _ after: [Double]) -> Double? {
+        guard before.count == after.count, after.count >= 5 else { return nil }
+        let total = after.reduce(0, +) - before.reduce(0, +)
+        let idle = after[3] + after[4] - before[3] - before[4]
+        guard total > 0, idle >= 0, idle <= total else { return nil }
+        return 100 * (total - idle) / total
+    }
+
+    private static func rate(_ before: [String: Throughput], _ after: [String: Throughput], unit: Double, seconds: Double) -> Throughput? {
+        let deltas = before.compactMap { name, start in
+            after[name].map { Throughput(down: $0.down - start.down, up: $0.up - start.up) }
+        }
+        guard !deltas.isEmpty, deltas.allSatisfy({ $0.down >= 0 && $0.up >= 0 }) else { return nil }
+        return Throughput(down: deltas.map(\.down).reduce(0, +) * unit / seconds, up: deltas.map(\.up).reduce(0, +) * unit / seconds)
+    }
+
+    private static func isVirtual(_ interface: String) -> Bool {
+        interface == "lo" || ["veth", "br", "docker", "tailscale", "tun", "wg"].contains { interface.hasPrefix($0) }
+    }
+}

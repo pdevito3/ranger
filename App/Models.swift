@@ -58,25 +58,78 @@ struct Host: Codable, Identifiable, Equatable {
     }
 }
 
-struct Reading: Codable {
-    let timestamp: Double
+struct Throughput: Codable, Equatable, Sendable {
+    let down: Double
+    let up: Double
+}
+
+struct Reading: Codable, Equatable, Sendable {
+    private(set) var timestamp: Double
     let temperature: Double?
     let memoryPercent: Double?
     let diskPercent: Double?
     let load: Double?
+    private(set) var freshFor: Double?
+    private(set) var cpuPercent: Double? = nil
+    private(set) var network: Throughput? = nil
+    private(set) var diskIO: Throughput? = nil
 
-    let freshFor: Double?
     var freshnessWindow: Double { freshFor ?? WidgetHostSummary.freshFor }
     var isStale: Bool { Date().timeIntervalSince1970 - timestamp >= freshnessWindow }
+
+    func recorded(at now: TimeInterval) -> Reading {
+        var reading = self
+        reading.timestamp = now
+        reading.freshFor = nil
+        return reading
+    }
 }
 
-struct Snapshot: Codable {
+struct SystemInfo: Codable, Equatable, Sendable {
+    private(set) var osID: String? = nil
+    private(set) var osName: String? = nil
+    private(set) var cores: Int? = nil
+    private(set) var memoryBytes: Double? = nil
+    private(set) var diskBytes: Double? = nil
+    private(set) var uptimeSeconds: Double? = nil
+    private(set) var dockerVersion: String? = nil
+    private(set) var imageCount: Int? = nil
+
+    var shortName: String? {
+        osName?.replacing(" GNU/Linux", with: "").replacing(" LTS", with: "").replacing(#/ \(.*\)$/#, with: "")
+    }
+}
+
+struct Snapshot: Codable, Sendable {
     let sample: Reading
-    let history: [Reading]
+    private(set) var history: [Reading]
     let alerts: [String]
     let containers: [ManagedContainer]
     let controlsEnabled: Bool?
     let containersError: String?
+    private(set) var system: SystemInfo? = nil
+
+    var inventory: [ManagedContainer]? { containersError == nil ? containers : nil }
+
+    func replacingHistory(_ readings: [Reading]) -> Snapshot {
+        var snapshot = self
+        snapshot.history = readings
+        return snapshot
+    }
+}
+
+enum Severity: Int, Comparable, Sendable {
+    case normal, elevated, critical
+
+    init(percent: Double) {
+        self = percent >= 85 ? .critical : percent >= 60 ? .elevated : .normal
+    }
+
+    init(celsius: Double) {
+        self = celsius >= 80 ? .critical : celsius >= 50 ? .elevated : .normal
+    }
+
+    static func < (lhs: Severity, rhs: Severity) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 struct AlertDelivery {
@@ -89,22 +142,71 @@ struct AlertDelivery {
     }
 }
 
-struct ManagedContainer: Codable, Identifiable {
+struct PublishedPort: Codable, Hashable, Sendable {
+    let host: String
+    let container: String
+    let transport: String
+
+    var label: String { "\(host):\(container)" + (transport == "tcp" ? "" : "/" + transport) }
+}
+
+enum ContainerAction: String, Sendable {
+    case start, stop, restart
+}
+
+struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let image: String
     let state: String
-    var status: String? = nil
+    private(set) var status: String? = nil
+    private(set) var ports: [PublishedPort]? = nil
+    private(set) var project: String? = nil
+    private(set) var service: String? = nil
+    private(set) var composeFile: String? = nil
+    private(set) var cpuPercent: Double? = nil
+    private(set) var memoryBytes: Double? = nil
 
     static let alertPrefix = "Docker: "
 
+    enum RunState: String, Sendable {
+        case created, running, paused, restarting, removing, exited, dead, unknown
+    }
+
+    enum Health: String, Sendable {
+        case healthy, unhealthy, starting
+    }
+
+    var runState: RunState { RunState(rawValue: state.lowercased()) ?? .unknown }
+    var isRunning: Bool { runState == .running }
+
+    var health: Health? {
+        guard let status else { return nil }
+        if status.hasSuffix("(healthy)") { return .healthy }
+        if status.hasSuffix("(unhealthy)") { return .unhealthy }
+        return status.hasSuffix("(health: starting)") ? .starting : nil
+    }
+
     var alert: String? {
-        switch state.lowercased() {
-        case "dead": return Self.alertPrefix + "\(name) is dead"
-        case "restarting": return Self.alertPrefix + "\(name) is restarting"
-        case "running" where status?.hasSuffix("(unhealthy)") == true:
-            return Self.alertPrefix + "\(name) is unhealthy"
-        default: return nil
+        switch runState {
+        case .dead: Self.alertPrefix + "\(name) is dead"
+        case .restarting: Self.alertPrefix + "\(name) is restarting"
+        case .running where health == .unhealthy: Self.alertPrefix + "\(name) is unhealthy"
+        default: nil
+        }
+    }
+
+    var severity: Severity {
+        if alert != nil { return .critical }
+        return isRunning ? .normal : .elevated
+    }
+
+    var actions: [ContainerAction] {
+        switch runState {
+        case .running: [.restart, .stop]
+        case .paused, .restarting: [.stop]
+        case .created, .exited: [.start]
+        case .removing, .dead, .unknown: []
         }
     }
 }

@@ -19,6 +19,7 @@ final class FleetStore: ObservableObject {
     private var generations: [UUID: UUID] = [:]
     private var events: [String]
     private var lastAlerts: [String: [String]]
+    private var deliveries: [UUID: Task<Void, Never>] = [:]
 
     init() {
         let saved = UserDefaults.standard
@@ -134,11 +135,11 @@ final class FleetStore: ObservableObject {
             let status: Snapshot
             if host.isSSH {
                 guard let pin = host.fingerprint else { throw RangerError("Edit this server and enter its SSH host key fingerprint.") }
-                let (reading, containers, issue) = try await SSHMonitor.sample(url: host.url, password: credential, fingerprint: pin)
+                let sample = try await SSHMonitor.sample(url: host.url, password: credential, fingerprint: pin)
                 guard generations[host.id] == generation, !Task.isCancelled else { return }
                 var history = histories[host.id] ?? LocalHistory()
-                history.observe(reading, containers: containers, containersError: issue,
-                                controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
+                history.observe(sample.reading, system: sample.system, containers: sample.containers,
+                                containersError: sample.containersError, controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
                 saveHistory(history, for: host)
                 guard let latest = history.snapshot else { return }
                 status = latest
@@ -155,7 +156,7 @@ final class FleetStore: ObservableObject {
             record("Received monitor status")
             var alerts = status.alerts
             if status.sample.isStale { alerts.append("Monitor samples are stale.") }
-            await notify(host, alerts: alerts, inventoryKnown: status.containersError == nil)
+            startDelivery(host, alerts: alerts, inventoryKnown: status.containersError == nil)
         } catch {
             guard generations[host.id] == generation, !Task.isCancelled else { return }
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
@@ -169,7 +170,7 @@ final class FleetStore: ObservableObject {
             errors[host.id] = message
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
-            await notify(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
+            startDelivery(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
         }
     }
 
@@ -184,11 +185,10 @@ final class FleetStore: ObservableObject {
         }
     }
 
-    func command(_ action: String, container: ManagedContainer, host: Host) async throws {
+    func command(_ action: ContainerAction, container: ManagedContainer, host: Host) async throws {
         guard hosts.contains(host), errors[host.id] == nil, let status = snapshots[host.id],
               status.controlsEnabled == true, !status.sample.isStale, status.containersError == nil,
               status.containers.contains(where: { $0.id == container.id }),
-              ["start", "stop", "restart"].contains(action),
               container.id.range(of: "^[0-9a-f]{12,64}$", options: .regularExpression) != nil else {
             throw RangerError("This container action is unavailable.")
         }
@@ -197,10 +197,10 @@ final class FleetStore: ObservableObject {
             guard host.sshControlsEnabled == true, let pin = host.fingerprint else { throw RangerError("Container controls are disabled.") }
             try await SSHMonitor.command(action, id: container.id, url: host.url, password: credential, fingerprint: pin)
         } else {
-            _ = try await MonitorClient.request(host, token: credential, path: "v1/containers/\(container.id)/\(action)", method: "POST")
+            _ = try await MonitorClient.request(host, token: credential, path: "v1/containers/\(container.id)/\(action.rawValue)", method: "POST")
         }
         guard hosts.contains(host) else { return }
-        record("Container \(action) accepted")
+        record("Container \(action.rawValue) accepted")
         generations[host.id] = nil
         refreshing.remove(host.id)
         await refresh(host)
@@ -216,7 +216,23 @@ final class FleetStore: ObservableObject {
         } catch { record("Notification authorization failed") }
     }
 
+    private func startDelivery(_ host: Host, alerts: [String], inventoryKnown: Bool) {
+        guard deliveries[host.id] == nil else { return }
+        deliveries[host.id] = Task {
+            let answered = await completes(within: .seconds(10)) { [self] in
+                await notify(host, alerts: alerts, inventoryKnown: inventoryKnown)
+            }
+            if !answered { record("Notification service did not answer") }
+            deliveries[host.id] = nil
+        }
+    }
+
+    func finishDeliveries() async {
+        for delivery in deliveries.values { await delivery.value }
+    }
+
     private func notify(_ host: Host, alerts: [String], inventoryKnown: Bool) async {
+        guard hosts.contains(host) else { return }
         let key = host.id.uuidString
         let delivery = AlertDelivery(previous: lastAlerts[key] ?? [], active: alerts, inventoryKnown: inventoryKnown)
         lastAlerts[key] = delivery.retained
@@ -229,7 +245,7 @@ final class FleetStore: ObservableObject {
         content.sound = .default
         let center = UNUserNotificationCenter.current()
         let permission = await center.notificationSettings().authorizationStatus
-        guard [.authorized, .provisional, .ephemeral].contains(permission) else { return }
+        guard !Task.isCancelled, hosts.contains(host), [.authorized, .provisional, .ephemeral].contains(permission) else { return }
         do {
             try await center.add(.init(identifier: key, content: content, trigger: nil))
             if hosts.contains(host) {
@@ -246,14 +262,18 @@ final class FleetStore: ObservableObject {
         publishWidget()
     }
 
+    func health(of host: Host) -> WidgetHostSummary.Health { summary(host).health(at: .now) }
+
+    private func summary(_ host: Host) -> WidgetHostSummary {
+        let snapshot = snapshots[host.id]
+        return WidgetHostSummary(name: host.name, observedAt: snapshot.map { Date(timeIntervalSince1970: $0.sample.timestamp) },
+                                 isOffline: errors[host.id] != nil, temperatureCelsius: snapshot?.sample.temperature,
+                                 alertCount: snapshot?.alerts.count ?? 0, endpoint: host.isSSH ? nil : widgetEndpoints[host.url],
+                                 freshnessWindow: snapshot?.sample.freshFor)
+    }
+
     private func publishWidget() {
-        let rows = hosts.map { host in
-            let snapshot = snapshots[host.id]
-            return WidgetHostSummary(name: host.name, observedAt: snapshot.map { Date(timeIntervalSince1970: $0.sample.timestamp) },
-                                     isOffline: errors[host.id] != nil, temperatureCelsius: snapshot?.sample.temperature,
-                                     alertCount: snapshot?.alerts.count ?? 0, endpoint: host.isSSH ? nil : widgetEndpoints[host.url], freshnessWindow: snapshot?.sample.freshFor)
-        }
-        do { try WidgetCache.write(rows) } catch { record("Widget cache unavailable") }
+        do { try WidgetCache.write(hosts.map(summary)) } catch { record("Widget cache unavailable") }
     }
 
     private func record(_ event: String) {
@@ -268,4 +288,23 @@ final class FleetStore: ObservableObject {
         try (header + events.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
         return file
     }
+}
+
+@MainActor
+func completes(within limit: Duration, _ work: @escaping @MainActor () async -> Void) async -> Bool {
+    let (outcomes, outcome) = AsyncStream.makeStream(of: Bool.self)
+    let job = Task {
+        await work()
+        outcome.yield(true)
+    }
+    let timeout = Task {
+        try await Task.sleep(for: limit)
+        outcome.yield(false)
+    }
+    defer {
+        timeout.cancel()
+        job.cancel()
+    }
+    for await completed in outcomes { return completed }
+    return false
 }

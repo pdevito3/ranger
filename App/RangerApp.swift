@@ -24,6 +24,7 @@ struct RangerApp: App {
         .backgroundTask(.appRefresh(refreshID)) {
             await schedule()
             await store.refresh()
+            await store.finishDeliveries()
         }
     }
 

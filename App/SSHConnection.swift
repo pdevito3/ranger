@@ -7,6 +7,15 @@ import NIOSSH
 enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
+    private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
+
+    private static func inPlainWords(_ error: Error) -> Error {
+        switch error {
+        case is NIOSSHError, is ChannelError, is IOError: RangerError("The connection to the server was lost. Refresh to try again.")
+        default: error
+        }
+    }
+
     static func discoverFingerprint(url: URL) async throws -> String {
         guard url.scheme == "ssh", let address = url.host, !address.isEmpty else {
             throw RangerError("Enter an SSH hostname.")
@@ -37,12 +46,12 @@ enum SSHConnection {
                         if request.finished { channel.close(promise: nil); return }
                         request.channel = channel
                         channel.closeFuture.whenComplete { _ in request.result.fail(RangerError("The server closed before providing its host key.")) }
-                    case .failure(let error): request.result.fail(error)
+                    case .failure: request.result.fail(unreachable)
                     }
                 }
         }
         return try await withTaskCancellationHandler {
-            try await request.result.futureResult.get()
+            do { return try await request.result.futureResult.get() } catch { throw inPlainWords(error) }
         } onCancel: {
             loop.execute { request.result.fail(CancellationError()) }
         }
@@ -97,8 +106,8 @@ enum SSHConnection {
             }
             bootstrap.connect(host: host, port: parts.port ?? 22).whenComplete { connection in
                 switch connection {
-                case .failure(let error):
-                    request.result.fail(error)
+                case .failure:
+                    request.result.fail(unreachable)
                 case .success(let channel):
                     guard !request.finished else { channel.close(promise: nil); return }
                     request.channel = channel
@@ -119,7 +128,7 @@ enum SSHConnection {
             }
         }
         return try await withTaskCancellationHandler {
-            try await request.result.futureResult.get()
+            do { return try await request.result.futureResult.get() } catch { throw inPlainWords(error) }
         } onCancel: {
             loop.execute { request.result.fail(CancellationError()) }
         }
