@@ -21,7 +21,7 @@ Tap **Logs** on a container or a Compose project to read its last 200 log lines.
 
 ## Local history, alerts and widgets
 
-Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The SSH widget displays the most recent phone observation and marks old readings as stale. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
+Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The widget shows one server with its status, temperature, uptime, load, usage and throughput, and the time of the reading. The small size shows the status, temperature and usage. To choose the server, touch and hold the widget and tap **Edit Widget**. The widget shows the first server until you choose one. For an SSH host, it displays the most recent phone observation. It dims the values of a stale or offline server. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
 
 Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. The same five-minute rule applies to memory usage at or above 90%. Disk usage at or above 90% raises an immediate alert. On SSH hosts with Docker inventory access, Ranger alerts when Docker reports a container as unhealthy, restarting or dead. Exited jobs and containers still starting their health checks do not trigger alerts.
 
@@ -39,7 +39,7 @@ Settings includes System, Light and Dark appearances, Forest and Ember icons, an
 
 ## Existing collector connections
 
-Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks and logs need an SSH host. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks and logs need an SSH host. The widget reads a collector directly, and an older collector sends it only the temperature and alerts until you update the collector. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
 
 ## Development
 
