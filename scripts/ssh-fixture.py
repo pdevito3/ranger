@@ -2,15 +2,92 @@
 # requires-python = ">=3.10"
 # dependencies = ["asyncssh==2.25.0"]
 # ///
-"""Loopback SSH server for the simulator. Returns synthetic Linux readings."""
+"""Loopback SSH server for the simulator. Returns synthetic Linux readings.
+
+The account "ranger" logs in to a Debian host with Docker, and "ubuntu" to an Ubuntu host with the same containers.
+"""
 
 import asyncio
 import json
 from pathlib import Path
+import random
+import re
 import sys
 import time
 
 import asyncssh
+
+
+SYSTEMS = {
+    "ranger": ("debian", "Debian GNU/Linux 12 (bookworm)", 24_597_600),
+    "ubuntu": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
+}
+
+
+class Container:
+    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory=""):
+        self.id = f"{number:x}" * 64
+        self.name, self.image, self.ports, self.project = name, image, ports, project
+        self.up, self.health, self.cpu, self.memory = up, health, cpu, memory
+        self.running, self.exited = bool(up), "Exited (0) 2 days ago"
+
+    def row(self):
+        labels = {"org.opencontainers.image.title": self.name}
+        if self.project:
+            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.name,
+                       "com.docker.compose.project.config_files": f"/srv/{self.project}/docker-compose.yml"}
+        status = self.up + (f" ({self.health})" if self.health else "") if self.running else self.exited
+        ports = ", ".join(f"0.0.0.0:{port}/tcp, [::]:{port}/tcp" for port in self.ports.split())
+        return json.dumps({
+            "ID": self.id, "Names": self.name, "Image": self.image, "State": "running" if self.running else "exited",
+            "Status": status, "Ports": ports if self.running else "",
+            "Labels": ",".join(f"{key}={value}" for key, value in labels.items()),
+        })
+
+    def command(self, action):
+        self.running = action != "stop"
+        if self.running:
+            self.up, self.health = "Up 2 seconds", ""
+        else:
+            self.exited = "Exited (0) 1 second ago"
+
+
+CONTAINERS = [
+    Container(1, "portainer_agent", "portainer/agent:2.33.5", "9001->9001", up="Up 10 hours", cpu=0.04, memory="18.4MiB"),
+    Container(2, "jellyfin", "jellyfin/jellyfin:10.11", "8096->8096", "media", health="healthy", cpu=3.62, memory="612.8MiB"),
+    Container(3, "forgejo", "codeberg.org/forgejo/forgejo:16", "2222->22 6183->3000", "media", up="Up 5 days", cpu=0.81, memory="214.1MiB"),
+    Container(4, "paperless", "ghcr.io/paperless-ngx/paperless-ngx:latest", "8010->8000", "media", up="Up 9 hours",
+              health="unhealthy", cpu=1.27, memory="486.3MiB"),
+    Container(5, "postgres", "postgres:17-alpine", "", "media", health="healthy", cpu=0.33, memory="96.7MiB"),
+    Container(6, "nightly-backup", "restic/restic:0.18.1", project="media", up=""),
+]
+
+
+def sample(system):
+    """Counters move by a rate that changes every minute, so each history point differs."""
+    os_id, os_name, uptime = SYSTEMS[system]
+    minute = random.Random(f"{system} {int(time.time()) // 60}")
+    uptime += time.monotonic()
+    busy = minute.randint(8, 60)
+    received, sent = minute.randint(2_000, 24_000), minute.randint(1_000, 18_000)
+    read, written = minute.choice([0, 0, 0, 36, 480]), minute.choice([20, 90, 500, 1900])
+    lines = [f"timestamp={int(time.time())}", "physical= eth0"]
+    for step in (0, 1):
+        lines += [
+            f"uptime.{step + 1}={uptime + step:.2f}",
+            f"cpu.{step + 1}={9_000 + busy * step} 0 4000 {900_000 + (400 - busy) * step} 700 0 0 0 0 0",
+            f"net.{step + 1}.eth0={8_000_000 + received * step} {5_000_000 + sent * step}",
+            f"net.{step + 1}.docker0={6_000_000 + sent * step} {6_000_000 + received * step}",
+            f"disk.{step + 1}.sda={70_000 + read * step} {90_000 + written * step}",
+        ]
+    lines += [
+        f'os.PRETTY_NAME="{os_name}"', f"os.ID={os_id}", "cores=4", "memorykb=7910156",
+        f"memory={minute.uniform(64, 68):.2f}", "diskkb=11718750000", "disk=17.20",
+        f"load={minute.uniform(0.1, 0.9):.2f}", f"temperature={minute.uniform(42, 47):.1f}",
+        *(container.row() for container in CONTAINERS), "docker=ok", "dockerversion=29.1.0", "images=30",
+        *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / 7.544GiB" for container in CONTAINERS if container.running),
+    ]
+    return "\n".join(lines) + "\n"
 
 
 class SimulatorServer(asyncssh.SSHServer):
@@ -18,7 +95,7 @@ class SimulatorServer(asyncssh.SSHServer):
         return True
 
     def validate_password(self, username, password):
-        return username == "ranger" and password == "simulator-only"
+        return username in SYSTEMS and password == "simulator-only"
 
 
 async def handle(process):
@@ -35,17 +112,17 @@ async def handle(process):
                 break
         process.exit(0)
         return
-    if "# ranger-sample-v1" not in (process.command or ""):
+    action = re.fullmatch(r"docker (start|stop|restart) ([0-9a-f]{64})", process.command)
+    target = next((container for container in CONTAINERS if action and container.id == action[2]), None)
+    if target:
+        target.command(action[1])
+        process.stdout.write(target.id + "\n")
+        process.exit(0)
+    elif "# ranger-sample-v1" in process.command:
+        process.stdout.write(sample(process.get_extra_info("username")))
+        process.exit(0)
+    else:
         process.exit(1)
-        return
-    process.stdout.write(
-        f"timestamp={int(time.time())}\ntemperature=48.5\nmemory=24\ndisk=31\nload=0.5\ndocker=ok\n"
-    )
-    process.stdout.write(json.dumps({
-        "ID": "c" * 64, "Names": "fixture-api", "Image": "fixture:1",
-        "State": "running", "Status": "Up 10 minutes (unhealthy)", "HealthStatus": "unhealthy",
-    }) + "\n")
-    process.exit(0)
 
 
 async def main():

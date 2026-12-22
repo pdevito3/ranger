@@ -3,7 +3,7 @@ import XCTest
 final class RangerUITests: XCTestCase {
     @MainActor
     private func openServerEditor(in app: XCUIApplication) {
-        let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "Add server"])).firstMatch
+        let add = app.buttons["add-server"]
         let field = app.textFields["Name"]
         XCTAssertTrue(add.waitForExistence(timeout: 20))
         add.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -14,22 +14,56 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func fill(_ field: XCUIElement, _ value: String) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 0..<4 {
+            field.tap()
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 3) == .completed { break }
+        }
+        field.typeText(value)
+    }
+
+    @MainActor
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func open(_ identifier: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let control = app.buttons[identifier]
+        XCTAssertTrue(control.waitForExistence(timeout: 20), app.debugDescription, file: file, line: line)
+        for _ in 0..<4 where !control.isHittable { app.swipeUp() }
+        control.tap()
+    }
+
+    @MainActor
+    private func fillSSHAccount(in app: XCUIApplication, name: String) {
+        fill(app.textFields["Name"], name)
+        fill(app.textFields["Hostname"], "127.0.0.1")
+        fill(app.textFields["sshPort"], "18766")
+        fill(app.textFields["Username"], "ranger")
+        fill(app.secureTextFields["Password"], "simulator-only")
+    }
+
+    @MainActor
+    private func removeServer(in app: XCUIApplication) {
+        app.buttons["Server options"].tap()
+        app.buttons["Remove server"].tap()
+        app.buttons["Remove server"].tap()
+    }
+
+    @MainActor
     func testSSHServerStoresReadingsOnPhone() throws {
         continueAfterFailure = false
         let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
         let app = XCUIApplication()
         app.launch()
         openServerEditor(in: app)
-        func fill(_ field: XCUIElement, _ value: String) {
-            field.tap()
-            field.typeText(value)
-        }
         let name = "SSH " + UUID().uuidString.prefix(6)
-        fill(app.textFields["Name"], name)
-        fill(app.textFields["Hostname"], "127.0.0.1")
-        fill(app.textFields["sshPort"], "18766")
-        fill(app.textFields["Username"], "ranger")
-        fill(app.secureTextFields["Password"], "simulator-only")
+        fillSSHAccount(in: app, name: name)
         XCTAssertFalse(app.textFields["Host key fingerprint"].exists)
         app.buttons["Save"].tap()
         let review = app.alerts["Verify server identity"]
@@ -38,10 +72,7 @@ final class RangerUITests: XCTestCase {
             format: "label CONTAINS %@ AND label CONTAINS %@", "127.0.0.1:18766", fingerprint
         )).firstMatch
         XCTAssertTrue(identity.exists, review.debugDescription)
-        let capture = XCTAttachment(screenshot: app.screenshot())
-        capture.name = "Review SSH host key"
-        capture.lifetime = .keepAlways
-        add(capture)
+        capture("Review SSH host key")
         review.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Add server"].exists)
         app.buttons["Save"].tap()
@@ -50,42 +81,38 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
         app.terminate()
         app.launch()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        let row = app.buttons["server-card-" + name]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.staticTexts["48.5 °C"].waitForExistence(timeout: 30), app.debugDescription)
-        let dockerAlert = app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS[c] %@ AND label CONTAINS[c] %@", "fixture-api", "unhealthy"
-        )).firstMatch
-        XCTAssertTrue(dockerAlert.waitForExistence(timeout: 5), app.debugDescription)
-        let proof = XCTAttachment(screenshot: app.screenshot())
-        proof.name = "Local SSH reading"
-        proof.lifetime = .keepAlways
-        add(proof)
-        let browse = app.buttons["Browse files"]
-        for _ in 0..<3 where !browse.isHittable { app.swipeUp() }
-        browse.tap()
+        let temperature = app.descendants(matching: .any)["server-temperature"]
+        XCTAssertTrue(temperature.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertNotNil(temperature.label.range(of: #"^Temperature 4\d(\.\d)?°C$"#, options: .regularExpression), temperature.label)
+        XCTAssertEqual(app.descendants(matching: .any)["ring-Disk"].value as? String, "17%, 12 TB")
+        for tile in ["ring-CPU", "ring-Memory", "rate-Network", "rate-I/O"] {
+            XCTAssertFalse((app.descendants(matching: .any)[tile].value as? String ?? "").contains("Unavailable"), tile)
+        }
+        XCTAssertTrue(app.staticTexts["Docker: paperless is unhealthy"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("Local SSH reading")
+        let network = app.buttons["history-Network"]
+        for _ in 0..<4 where !network.isHittable { app.buttons["history-Disk"].swipeLeft() }
+        network.tap()
+        XCTAssertTrue(network.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["history-chart"].exists)
+        capture("Network history")
+        open("browse-files", in: app)
         XCTAssertTrue(app.buttons["device-notes.txt"].waitForExistence(timeout: 15), app.debugDescription)
-        let files = XCTAttachment(screenshot: app.screenshot())
-        files.name = "SFTP directory"
-        files.lifetime = .keepAlways
-        add(files)
+        capture("SFTP directory")
         app.buttons["reports"].tap()
         XCTAssertTrue(app.buttons["Parent folder"].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
-        let terminal = app.buttons["Open terminal"]
-        for _ in 0..<3 where !terminal.isHittable { app.swipeUp() }
-        terminal.tap()
+        open("open-terminal", in: app)
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 15))
         let command = app.textFields["Command"]
         fill(command, "cd reports\n")
         fill(command, "pwd\n")
         let output = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "/fixture/home/reports")).firstMatch
         XCTAssertTrue(output.waitForExistence(timeout: 10))
-        let shellProof = XCTAttachment(screenshot: app.screenshot())
-        shellProof.name = "Interactive SSH shell"
-        shellProof.lifetime = .keepAlways
-        add(shellProof)
+        capture("Interactive SSH shell")
         app.buttons["Use concealed input"].tap()
         let concealed = app.secureTextFields["Concealed input"]
         XCTAssertTrue(concealed.waitForExistence(timeout: 5))
@@ -114,11 +141,74 @@ final class RangerUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.staticTexts["48.5 °C"].waitForExistence(timeout: 15))
-        app.buttons["Server options"].tap()
-        app.buttons["Remove server"].tap()
-        app.buttons["Remove server"].tap()
+        XCTAssertTrue(temperature.waitForExistence(timeout: 15))
+        removeServer(in: app)
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testContainersOfAServer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        openServerEditor(in: app)
+        let name = "Docker " + UUID().uuidString.prefix(6)
+        fillSSHAccount(in: app, name: name)
+        app.swipeUp()
+        let controls = app.switches["Allow container actions"]
+        controls.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(controls.value as? String, "1")
+        app.buttons["Save"].tap()
+        let review = app.alerts["Verify server identity"]
+        XCTAssertTrue(review.waitForExistence(timeout: 20))
+        review.buttons["Trust and save"].tap()
+        XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
+        // A relaunch drops the "Save Password?" sheet that iOS presents over the app.
+        app.terminate()
+        app.launch()
+
+        app.tabBars.buttons["Containers"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Docker version 29.1.0"].firstMatch.waitForExistence(timeout: 20))
+        capture("Containers tab")
+        open("container-server-" + name, in: app)
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(app.descendants(matching: .any)["stat-Running"].value as? String, "5")
+        capture("Containers of a server")
+        app.buttons["filter-Stopped"].tap()
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForNonExistence(timeout: 5))
+        open("project-media", in: app)
+        XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("Compose project")
+        open("container-forgejo", in: app)
+        XCTAssertTrue(app.staticTexts["Up 5 days"].waitForExistence(timeout: 5))
+        capture("Container")
+        app.buttons["action-stop"].tap()
+        let confirmation = app.alerts["Stop forgejo?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirmation.staticTexts["This changes the container on \(name)."].exists)
+        confirmation.buttons["Stop"].tap()
+        let start = app.buttons["action-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20), app.debugDescription)
+        capture("Stopped container")
+        start.tap()
+        app.alerts["Start forgejo?"].buttons["Start"].tap()
+        XCTAssertTrue(app.buttons["action-stop"].waitForExistence(timeout: 20), app.debugDescription)
+
+        app.tabBars.buttons["Metrics"].tap()
+        open("server-card-" + name, in: app)
+        open("open-containers", in: app)
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForExistence(timeout: 5))
+        let search = app.searchFields["Name, image, or project"]
+        if !search.isHittable { app.swipeDown() }
+        fill(search, "forgejo")
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["project-media"].exists)
+        capture("Container search")
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+        XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
     }
 
     @MainActor
@@ -136,32 +226,21 @@ final class RangerUITests: XCTestCase {
         openServerEditor(in: app)
         app.buttons["Collector"].tap()
         let name = "Test " + UUID().uuidString.prefix(6)
-        let nameField = app.textFields["Name"]
-        nameField.tap()
-        nameField.typeText(name)
-        let endpoint = app.textFields["Monitor URL"]
-        endpoint.tap()
-        endpoint.typeText(origin)
-        let secret = app.secureTextFields["Access token"]
-        secret.tap()
-        secret.typeText(token)
+        fill(app.textFields["Name"], name)
+        fill(app.textFields["Monitor URL"], origin)
+        fill(app.secureTextFields["Access token"], token)
         app.buttons["Save"].tap()
         XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
         app.terminate()
         app.launch()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        let row = app.buttons["server-card-" + name]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         if !row.isHittable { app.swipeUp() }
         row.tap()
-        XCTAssertTrue(app.staticTexts["System metrics"].waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["Temperature at or above 80°C for 2 seconds"].exists)
-        let capture = XCTAttachment(screenshot: app.screenshot())
-        capture.name = "Temperature alert on the test monitor"
-        capture.lifetime = .keepAlways
-        add(capture)
-        app.buttons["Server options"].tap()
-        app.buttons["Remove server"].tap()
-        app.buttons["Remove server"].tap()
+        XCTAssertTrue(app.staticTexts["Temperature at or above 80°C for 2 seconds"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(app.descendants(matching: .any)["ring-CPU"].value as? String, "Unavailable")
+        capture("Temperature alert on the test monitor")
+        removeServer(in: app)
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 }
