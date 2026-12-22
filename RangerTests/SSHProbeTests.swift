@@ -67,6 +67,7 @@ struct SSHProbeTests {
         let output = Self.output.replacingOccurrences(of: "br0", with: "veth12").replacingOccurrences(of: "eth1=", with: "tailscale0=")
         let reading = try SSHProbe.parse(output.replacingOccurrences(of: "physical= eth0 eth1", with: "physical=")).reading
         #expect(reading.network == Throughput(down: 2000, up: 500))
+        #expect(reading.diskIO == nil)
     }
 
     @Test(arguments: [("net.2.eth0", "10 3000"), ("net.2.eth1", "1500 0")])
@@ -126,6 +127,12 @@ struct SSHProbeTests {
     @Test func unknownUsageFromDockerStaysUnknown() throws {
         let container = try #require(try edited(["stats": "\(Self.api) -- -- / --"]).containers.first)
         #expect(container.cpuPercent == nil && container.memoryBytes == nil)
+        let unaccounted = try #require(try edited(["stats": "\(Self.api) 1.50% 0B / 0B"]).containers.first)
+        #expect(unaccounted.cpuPercent == 1.5 && unaccounted.memoryBytes == nil)
+    }
+
+    @Test func anImpossibleUptimeIsUnknown() throws {
+        #expect(try edited(["uptime.2": "1e300"]).system.uptimeSeconds == nil)
     }
 
     @Test func unavailableDockerKeepsTheReading() throws {

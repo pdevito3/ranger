@@ -46,7 +46,7 @@ enum SSHProbe {
         let system = SystemInfo(osID: fields["os.ID"].map(unquoted), osName: fields["os.PRETTY_NAME"].map(unquoted),
                                 cores: number("cores", within: 1...100_000).map { Int($0) },
                                 memoryBytes: number("memorykb").map { $0 * 1024 }, diskBytes: number("diskkb").map { $0 * 1024 },
-                                uptimeSeconds: number("uptime.2"), dockerVersion: fields["dockerversion"].flatMap { $0.isEmpty ? nil : $0 },
+                                uptimeSeconds: number("uptime.2", within: 0...1e11), dockerVersion: fields["dockerversion"].flatMap { $0.isEmpty ? nil : $0 },
                                 imageCount: number("images", within: 0...1_000_000).map { Int($0) })
         return ServerSample(reading: reading, system: system,
                             containers: listed ? rows.map { container($0, usage: usage[$0.ID]) } : [],
@@ -67,13 +67,14 @@ enum SSHProbe {
         let cpuPercent: Double?
         let memoryBytes: Double?
 
-        /// Reads `<id> 1.25% 312.4MiB / 7.6GiB`. Docker prints `--` for a value it does not have.
+        /// Reads `<id> 1.25% 312.4MiB / 7.6GiB`. Docker prints `--` for a value it does not have,
+        /// and `0B / 0B` when the kernel does not account for container memory.
         init?(_ text: String) {
             let words = text.split(separator: " ")
             guard words.count >= 3 else { return nil }
             id = String(words[0])
             cpuPercent = words[1].hasSuffix("%") ? Double(words[1].dropLast()) : nil
-            memoryBytes = Self.bytes(words[2])
+            memoryBytes = words.last == "0B" ? nil : Self.bytes(words[2])
         }
 
         private static func bytes(_ text: Substring) -> Double? {
@@ -130,6 +131,7 @@ enum SSHProbe {
 
     static let script = #"""
     # ranger-sample-v1
+    [ -z "${ZSH_VERSION:-}" ] || emulate sh
     export LC_ALL=C
     [ "$(uname -s)" = Linux ] && [ -r /proc/meminfo ] || exit 1
     counters() {
@@ -174,13 +176,17 @@ enum SSHProbe {
             esac
         done
     } | awk '/^-?[0-9]+$/ && $1>=-50000 && $1<=200000 {if (!seen || $1+0>t) t=$1+0; seen=1} END {if(seen) print "temperature=" t/1000}'
-    if command -v timeout >/dev/null 2>&1; then set -- timeout 5 docker; else set -- docker; fi
-    if "$@" ps -a --no-trunc --format '{{json .}}' 2>/dev/null; then
+    docker_within() {
+        seconds=$1
+        shift
+        if command -v timeout >/dev/null 2>&1; then timeout "$seconds" docker "$@"; else docker "$@"; fi
+    }
+    if docker_within 5 ps -a --no-trunc --format '{{json .}}' 2>/dev/null; then
         echo docker=ok
-        version=$("$@" version --format '{{.Server.Version}}' 2>/dev/null) && printf 'dockerversion=%s\n' "$version"
-        images=$("$@" image ls -q --no-trunc 2>/dev/null) &&
+        version=$(docker_within 2 version --format '{{.Server.Version}}' 2>/dev/null) && printf 'dockerversion=%s\n' "$version"
+        images=$(docker_within 3 image ls -q --no-trunc 2>/dev/null) &&
             printf '%s\n' "$images" | awk 'NF && !seen[$1]++ {count++} END {print "images=" count+0}'
-        "$@" stats --no-stream --no-trunc --format 'stats={{.ID}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null
+        docker_within 5 stats --no-stream --no-trunc --format 'stats={{.ID}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null
     else
         echo docker=unavailable
     fi
@@ -225,7 +231,8 @@ private struct CounterRates {
         let seconds = end - start
         let counted: (String) -> Bool = physicalInterfaces.isEmpty ? { !Self.isVirtual($0) } : physicalInterfaces.contains
         network = Self.rate(before.interfaces.filter { counted($0.key) }, after.interfaces, unit: 1, seconds: seconds)
-        diskIO = Self.rate(before.disks, after.disks, unit: 512, seconds: seconds)
+        let showsHostDisks = physicalInterfaces.isEmpty
+        diskIO = showsHostDisks ? nil : Self.rate(before.disks, after.disks, unit: 512, seconds: seconds)
     }
 
     /// The fields are user, nice, system, idle, iowait, irq, softirq, steal. User time already includes guest time.
