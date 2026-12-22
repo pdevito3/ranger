@@ -150,10 +150,11 @@ struct NoticePanel: View {
     let icon: String
     let severity: Severity
     var details: [String] = []
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 24.0
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(severity.color).accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(severity.color).frame(width: iconWidth).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
                 ForEach(details, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
