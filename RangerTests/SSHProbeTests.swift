@@ -137,4 +137,12 @@ struct SSHProbeTests {
     @Test func outputWithoutATimestampIsRejected() {
         #expect(throws: RangerError.self) { try SSHProbe.parse("Welcome to the NAS") }
     }
+
+    @Test func aServerThatRefusesTheConnectionIsReportedInPlainWords() async throws {
+        let closedPort = try #require(URL(string: "ssh://ranger@127.0.0.1:1"))
+        let error = await #expect(throws: RangerError.self) {
+            try await SSHConnection.run("true", url: closedPort, password: "x", fingerprint: "SHA256:" + String(repeating: "A", count: 43))
+        }
+        #expect(error?.errorDescription?.hasPrefix("Could not reach the server.") == true)
+    }
 }

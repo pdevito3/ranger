@@ -7,6 +7,8 @@ import NIOSSH
 enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
+    private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
+
     static func discoverFingerprint(url: URL) async throws -> String {
         guard url.scheme == "ssh", let address = url.host, !address.isEmpty else {
             throw RangerError("Enter an SSH hostname.")
@@ -37,7 +39,7 @@ enum SSHConnection {
                         if request.finished { channel.close(promise: nil); return }
                         request.channel = channel
                         channel.closeFuture.whenComplete { _ in request.result.fail(RangerError("The server closed before providing its host key.")) }
-                    case .failure(let error): request.result.fail(error)
+                    case .failure: request.result.fail(unreachable)
                     }
                 }
         }
@@ -97,8 +99,8 @@ enum SSHConnection {
             }
             bootstrap.connect(host: host, port: parts.port ?? 22).whenComplete { connection in
                 switch connection {
-                case .failure(let error):
-                    request.result.fail(error)
+                case .failure:
+                    request.result.fail(unreachable)
                 case .success(let channel):
                     guard !request.finished else { channel.close(promise: nil); return }
                     request.channel = channel
