@@ -21,7 +21,9 @@ struct ComposeProjectPage: View {
                     ContainerActions(name: project.name, containers: project.serviceContainers, isWholeProject: true,
                                      host: host, snapshot: snapshot, operation: $operation)
                         .padding(.vertical, 6)
-                    LogsLink(title: project.name, containers: project.serviceContainers, host: host)
+                    if !project.serviceContainers.isEmpty {
+                        LogsLink(title: project.name, containers: project.serviceContainers, host: host)
+                    }
                     LazyVStack(spacing: 10) {
                         ForEach(project.services) { service in
                             InventorySectionHeader(title: service.name, icon: "circle.grid.cross.fill")
@@ -55,7 +57,7 @@ struct ComposeProjectPage: View {
     private func count(_ project: ComposeProject) -> some View {
         HStack(spacing: 10) {
             StatusDot(color: project.severity.color)
-            Text("\(project.runningCount)/\(project.serviceContainers.count) running")
+            Text(project.serviceContainers.isEmpty ? "No service containers" : "\(project.runningCount)/\(project.serviceContainers.count) running")
                 .font(.callout.weight(.medium)).foregroundStyle(project.severity.color)
                 .accessibilityIdentifier("project-running")
         }

@@ -92,6 +92,21 @@ struct LoadingTests {
         #expect(state.value == 1 && state.failure == "Offline")
     }
 
+    @Test func aLateAnswerDoesNotReplaceANewerOne() async {
+        var state = Loading<Int>.loading(last: nil)
+        let binding = Binding { state } set: { state = $0 }
+        await binding.load {
+            await binding.load { 2 }
+            return 1
+        }
+        #expect(state.value == 2)
+        await binding.load {
+            await binding.load { 3 }
+            throw RangerError("Offline")
+        }
+        #expect(state.value == 3 && state.failure == nil)
+    }
+
     @Test func aCancelledAnswerIsIgnored() async {
         var state = Loading<Int>.loaded(1)
         let binding = Binding { state } set: { state = $0 }

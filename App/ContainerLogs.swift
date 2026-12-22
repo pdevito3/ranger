@@ -71,7 +71,8 @@ struct ContainerLogs: Equatable, Sendable {
                         count = split(text, parts, "\\r")
                         while (count > 1 && parts[count] == "") count--
                         text = parts[count]
-                        if (!stamped && text != "") message = text
+                        if (!stamped && text == "") next
+                        if (!stamped) message = text
                         if (length(text) > \(byteLimit)) text = substr(text, 1, \(byteLimit)) "\\342\\200\\246"
                         if (time != "") print time, number, text
                     }

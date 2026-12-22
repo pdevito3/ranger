@@ -50,7 +50,9 @@ final class RangerUITests: XCTestCase {
 
     @MainActor
     private func removeServer(in app: XCUIApplication) {
-        app.buttons["Server options"].tap()
+        let options = app.buttons["Server options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 20), app.debugDescription)
+        options.tap()
         app.buttons["Remove server"].tap()
         app.buttons["Remove server"].tap()
     }
