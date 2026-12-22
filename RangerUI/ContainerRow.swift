@@ -75,13 +75,10 @@ struct PortChips: View {
     var body: some View {
         FlowLayout(spacing: 6) {
             ForEach(ports, id: \.self) { port in
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
-                    Text(port.label).accessibilityLabel("Port " + port.label)
-                }
-                .font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.tint)
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Color.action.opacity(0.14), in: Capsule())
+                Text(port.label).accessibilityLabel("Port " + port.label)
+                    .font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.tint)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.action.opacity(0.14), in: Capsule())
             }
         }
     }

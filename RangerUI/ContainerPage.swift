@@ -76,6 +76,7 @@ struct ContainerPage: View {
     @ViewBuilder
     private func actions(_ container: ManagedContainer, host: Host, snapshot: Snapshot) -> some View {
         if snapshot.controlsEnabled == true {
+            let isUnavailable = executing || fleet.errors[host.id] != nil || snapshot.sample.isStale
             HStack(spacing: 36) {
                 ForEach(container.actions, id: \.self) { action in
                     Button { pending = action } label: { ActionLabel(action: action) }
@@ -83,9 +84,9 @@ struct ContainerPage: View {
                         .accessibilityIdentifier("action-" + action.rawValue)
                 }
             }
-            .opacity(executing ? 0.3 : 1)
+            .opacity(isUnavailable ? 0.3 : 1)
             .overlay { if executing { ProgressView() } }
-            .disabled(executing || fleet.errors[host.id] != nil || snapshot.sample.isStale)
+            .disabled(isUnavailable)
         } else if host.isSSH {
             Text("To start, stop, or restart containers, turn on Allow container actions in Edit server.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
