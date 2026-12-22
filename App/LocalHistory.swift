@@ -14,10 +14,9 @@ struct LocalHistory: Codable {
         return now - (since ?? now) >= 300
     }
 
-    mutating func observe(_ measurement: Reading, containers: [ManagedContainer], containersError: String?,
-                          controlsEnabled: Bool, at now: TimeInterval) {
-        let reading = Reading(timestamp: now, temperature: measurement.temperature, memoryPercent: measurement.memoryPercent,
-                              diskPercent: measurement.diskPercent, load: measurement.load, freshFor: nil)
+    mutating func observe(_ measurement: Reading, system: SystemInfo? = nil, containers: [ManagedContainer],
+                          containersError: String?, controlsEnabled: Bool, at now: TimeInterval) {
+        let reading = measurement.recorded(at: now)
         let previous = snapshot?.sample.timestamp
         var history = recentReadings(at: now)
         if let last = history.last, floor(last.timestamp / 60) == floor(now / 60) { history.removeLast() }
@@ -39,7 +38,7 @@ struct LocalHistory: Codable {
         }
         lastError = nil
         snapshot = Snapshot(sample: reading, history: history, alerts: alerts, containers: containers,
-                            controlsEnabled: controlsEnabled, containersError: containersError)
+                            controlsEnabled: controlsEnabled, containersError: containersError, system: system)
     }
 
     mutating func failed(_ message: String, at now: TimeInterval) {
@@ -54,10 +53,7 @@ struct LocalHistory: Codable {
     }
 
     private mutating func prune(at now: TimeInterval) {
-        guard let latest = snapshot else { return }
-        snapshot = Snapshot(sample: latest.sample, history: recentReadings(at: now), alerts: latest.alerts,
-                            containers: latest.containers, controlsEnabled: latest.controlsEnabled,
-                            containersError: latest.containersError)
+        snapshot = snapshot?.replacingHistory(recentReadings(at: now))
     }
 
     static func read(from file: URL, at now: TimeInterval) throws -> Self {

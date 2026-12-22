@@ -193,9 +193,9 @@ private struct ContainerPanel: View {
     @State private var failure: String?
 
     private struct ContainerRequest: Identifiable {
-        let action: String
+        let action: ContainerAction
         let container: ManagedContainer
-        var id: String { action + container.id }
+        var id: String { action.rawValue + container.id }
     }
 
     var body: some View {
@@ -219,12 +219,7 @@ private struct ContainerPanel: View {
                     Spacer()
                     if snapshot.controlsEnabled == true {
                         Menu {
-                            if container.state.lowercased() == "running" {
-                                actionButton("restart", container)
-                                actionButton("stop", container)
-                            } else {
-                                actionButton("start", container)
-                            }
+                            ForEach(container.actions, id: \.self) { actionButton($0, container) }
                         } label: { Label("Actions for \(container.name)", systemImage: "ellipsis.circle").labelStyle(.iconOnly).padding(6) }
                         .disabled(executing || !reachable || snapshot.containersError != nil)
                     }
@@ -233,9 +228,9 @@ private struct ContainerPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).panel()
         .alert(item: $pending) { request in
-            Alert(title: Text("\(request.action.capitalized) \(request.container.name)?"),
+            Alert(title: Text("\(request.action.rawValue.capitalized) \(request.container.name)?"),
                   message: Text("This changes the container on \(host.name)."),
-                  primaryButton: .default(Text(request.action.capitalized)) {
+                  primaryButton: .default(Text(request.action.rawValue.capitalized)) {
                       executing = true
                       Task {
                           defer { executing = false }
@@ -249,7 +244,7 @@ private struct ContainerPanel: View {
         } message: { Text(failure ?? "") }
     }
 
-    private func actionButton(_ action: String, _ container: ManagedContainer) -> some View {
-        Button(action.capitalized) { pending = ContainerRequest(action: action, container: container) }
+    private func actionButton(_ action: ContainerAction, _ container: ManagedContainer) -> some View {
+        Button(action.rawValue.capitalized) { pending = ContainerRequest(action: action, container: container) }
     }
 }

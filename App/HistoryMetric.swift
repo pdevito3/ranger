@@ -1,0 +1,64 @@
+import Foundation
+
+struct HistoryPoint: Equatable, Sendable {
+    let timestamp: TimeInterval
+    let value: Double
+}
+
+extension [Reading] {
+    /// Splits readings wherever the value is missing or the wait between two readings exceeds `maximumGap`.
+    func segments(maximumGap: TimeInterval, value: (Reading) -> Double?) -> [[HistoryPoint]] {
+        var segments: [[HistoryPoint]] = []
+        var segment: [HistoryPoint] = []
+        for reading in sorted(by: { $0.timestamp < $1.timestamp }) {
+            let point = value(reading).map { HistoryPoint(timestamp: reading.timestamp, value: $0) }
+            let gap = segment.last.map { reading.timestamp - $0.timestamp > maximumGap } ?? false
+            if gap || point == nil, !segment.isEmpty {
+                segments.append(segment)
+                segment = []
+            }
+            if let point { segment.append(point) }
+        }
+        if !segment.isEmpty { segments.append(segment) }
+        return segments
+    }
+}
+
+enum HistoryMetric: String, CaseIterable, Sendable {
+    case cpu = "CPU", memory = "Memory", disk = "Disk", load = "Load"
+    case temperature = "Temperature", network = "Network", io = "I/O"
+
+    struct Line: Sendable {
+        let name: String
+        let value: @Sendable (Reading) -> Double?
+    }
+
+    var lines: [Line] {
+        switch self {
+        case .cpu: [Line(name: rawValue) { $0.cpuPercent }]
+        case .memory: [Line(name: rawValue) { $0.memoryPercent }]
+        case .disk: [Line(name: rawValue) { $0.diskPercent }]
+        case .load: [Line(name: rawValue) { $0.load }]
+        case .temperature: [Line(name: rawValue) { $0.temperature }]
+        case .network: [Line(name: "Received") { $0.network?.down }, Line(name: "Sent") { $0.network?.up }]
+        case .io: [Line(name: "Read") { $0.diskIO?.down }, Line(name: "Written") { $0.diskIO?.up }]
+        }
+    }
+
+    var isPercent: Bool { [.cpu, .memory, .disk].contains(self) }
+
+    func text(_ value: Double) -> String {
+        switch self {
+        case .cpu, .memory, .disk: ReadingText.percent(value)
+        case .load: value.formatted(.number.precision(.fractionLength(2)))
+        case .temperature: ReadingText.temperature(value)
+        case .network, .io: ReadingText.rate(value)
+        }
+    }
+
+    static func available(in history: [Reading]) -> [HistoryMetric] {
+        allCases.filter { metric in
+            history.contains { reading in metric.lines.contains { $0.value(reading) != nil } }
+        }
+    }
+}

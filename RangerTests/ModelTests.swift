@@ -1,0 +1,98 @@
+import Foundation
+import Testing
+@testable import Ranger
+
+struct ModelTests {
+    private func container(_ name: String, state: String = "running", status: String? = nil,
+                           project: String? = nil, service: String? = nil, cpu: Double? = nil) -> ManagedContainer {
+        ManagedContainer(id: name, name: name, image: name + ":1", state: state, status: status,
+                         project: project, service: service, cpuPercent: cpu)
+    }
+
+    @Test func snapshotSavedBeforeTheNewFieldsStillDecodes() throws {
+        let json = """
+        {"sample":{"timestamp":100,"temperature":41,"memoryPercent":24,"diskPercent":31,"load":0.5},
+         "history":[{"timestamp":40,"memoryPercent":20},{"timestamp":100,"temperature":41,"freshFor":300}],
+         "alerts":["Temperature sensor unavailable"],"controlsEnabled":false,
+         "containers":[{"id":"abc","name":"api","image":"api:1","state":"running","status":"Up 1 hour"}]}
+        """
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+        #expect(snapshot.sample.memoryPercent == 24 && snapshot.sample.cpuPercent == nil && snapshot.sample.network == nil)
+        #expect(snapshot.history.count == 2 && snapshot.system == nil)
+        #expect(snapshot.containers.first?.isRunning == true && snapshot.containers.first?.ports == nil)
+    }
+
+    @Test func localHistoryKeepsEveryNewFieldAcrossSaveAndLoad() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "/host.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let system = SystemInfo(osID: "debian", cores: 4, uptimeSeconds: 60)
+        var history = LocalHistory()
+        for minute in 1...2 {
+            let reading = Reading(timestamp: 1, temperature: 40, memoryPercent: 20, diskPercent: 30, load: 1, freshFor: nil,
+                                  cpuPercent: Double(minute), network: Throughput(down: 5, up: 6), diskIO: Throughput(down: 7, up: 8))
+            history.observe(reading, system: system, containers: [], containersError: nil, controlsEnabled: false,
+                            at: Double(minute * 60))
+        }
+        try history.write(to: file)
+        let snapshot = try #require(try LocalHistory.read(from: file, at: 130).snapshot)
+        #expect(snapshot.history.map(\.cpuPercent) == [1, 2])
+        #expect(snapshot.history.first?.network == Throughput(down: 5, up: 6))
+        #expect(snapshot.sample.diskIO == Throughput(down: 7, up: 8))
+        #expect(snapshot.system == system)
+    }
+
+    @Test func severityStartsAtTheAgreedThresholds() {
+        #expect([59.9, 60, 84.9, 85].map(Severity.init(percent:)) == [.normal, .elevated, .elevated, .critical])
+        #expect([49.9, 50, 79.9, 80].map(Severity.init(celsius:)) == [.normal, .elevated, .elevated, .critical])
+    }
+
+    @Test func historySplitsAtGapsAndMissingValues() {
+        let readings = [(0.0, 1.0), (60, 2), (200, 3), (260, nil), (320, 4)].map { time, load in
+            Reading(timestamp: time, temperature: nil, memoryPercent: nil, diskPercent: nil, load: load, freshFor: nil)
+        }
+        let segments = readings.reversed().segments(maximumGap: 120) { $0.load }
+        #expect(segments.map { $0.map(\.value) } == [[1, 2], [3], [4]])
+        #expect(HistoryMetric.available(in: readings) == [.load])
+    }
+
+    @Test func inventoryGroupsComposeProjectsAndCountsFilters() throws {
+        let containers = [container("solo"), container("web", project: "media", service: "web"),
+                          container("db", state: "exited", project: "media", service: "db")]
+        #expect(ContainerFilter.allCases.map(containers.count) == [3, 2, 1])
+        let inventory = ContainerInventory(containers)
+        #expect(inventory.standalone.map(\.name) == ["solo"])
+        let project = try #require(inventory.projects.first)
+        #expect(project.services.map(\.name) == ["db", "web"] && project.runningCount == 1 && project.severity == .elevated)
+
+        let stopped = inventory.matching(.stopped, query: "")
+        #expect(stopped.standalone.isEmpty && stopped.projects.first?.containers.count == 2)
+        #expect(inventory.matching(.all, query: "SOLO").projects.isEmpty)
+        #expect(inventory.matching(.running, query: "db").isEmpty)
+    }
+
+    @Test func composeFilesAreShownByName() {
+        let web = ManagedContainer(id: "1", name: "web", image: "web", state: "running", project: "media",
+                                   composeFile: "/srv/media/compose.yml,/srv/media/override.yml")
+        #expect(ComposeProject(name: "media", containers: [web]).fileNames == "compose.yml, override.yml")
+    }
+
+    @Test func totalUsageIsUnknownOnlyWhenNoContainerReportsIt() {
+        #expect([container("a")].totalCPUPercent == nil)
+        #expect([container("a", cpu: 1.5), container("b"), container("c", cpu: 2)].totalCPUPercent == 3.5)
+    }
+
+    @Test func containerStateDecidesSeverityAndActions() {
+        #expect(container("a", status: "Up 2 hours (unhealthy)").severity == .critical)
+        #expect(container("a", status: "Up 2 seconds (health: starting)").severity == .normal)
+        #expect(container("a", state: "exited").actions == [.start])
+        #expect(container("a").actions == [.restart, .stop])
+        #expect(container("a", state: "paused").actions == [.stop])
+        #expect(container("a", state: "dead").actions.isEmpty)
+    }
+
+    @Test func readingsAreFormattedForTheCard() {
+        #expect([0, 587, 3_640, 999_960, 254_400_000].map(ReadingText.rate) == ["0 B/s", "587 B/s", "3.6 K/s", "1 M/s", "254.4 M/s"])
+        #expect([8_110_000_000, 12_000_000_000_000].map(ReadingText.size) == ["8.1 GB", "12 TB"])
+        #expect([30, 1_140, 35_160, 24_597_660].map(ReadingText.uptime) == ["<1m", "19m", "9h 46m", "284d 16h 41m"])
+    }
+}
