@@ -9,6 +9,13 @@ enum SSHConnection {
 
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
+    private static func inPlainWords(_ error: Error) -> Error {
+        switch error {
+        case is NIOSSHError, is ChannelError, is IOError: RangerError("The connection to the server was lost. Refresh to try again.")
+        default: error
+        }
+    }
+
     static func discoverFingerprint(url: URL) async throws -> String {
         guard url.scheme == "ssh", let address = url.host, !address.isEmpty else {
             throw RangerError("Enter an SSH hostname.")
@@ -44,7 +51,7 @@ enum SSHConnection {
                 }
         }
         return try await withTaskCancellationHandler {
-            try await request.result.futureResult.get()
+            do { return try await request.result.futureResult.get() } catch { throw inPlainWords(error) }
         } onCancel: {
             loop.execute { request.result.fail(CancellationError()) }
         }
@@ -121,7 +128,7 @@ enum SSHConnection {
             }
         }
         return try await withTaskCancellationHandler {
-            try await request.result.futureResult.get()
+            do { return try await request.result.futureResult.get() } catch { throw inPlainWords(error) }
         } onCancel: {
             loop.execute { request.result.fail(CancellationError()) }
         }

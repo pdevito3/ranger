@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import Ranger
 
@@ -143,6 +144,26 @@ struct SSHProbeTests {
 
     @Test func outputWithoutATimestampIsRejected() {
         #expect(throws: RangerError.self) { try SSHProbe.parse("Welcome to the NAS") }
+    }
+
+    @Test func aConnectionThatDropsIsReportedInPlainWords() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { connection in
+            connection.stateUpdateHandler = { if $0 == .ready { connection.cancel() } }
+            connection.start(queue: .global())
+        }
+        let states = AsyncStream { continuation in
+            listener.stateUpdateHandler = { continuation.yield($0) }
+            listener.start(queue: .global())
+        }
+        defer { listener.cancel() }
+        _ = await states.first { $0 == .ready }
+        let port = try #require(listener.port)
+        let url = try #require(URL(string: "ssh://ranger@127.0.0.1:\(port.rawValue)"))
+        let error = await #expect(throws: RangerError.self) {
+            try await SSHConnection.run("true", url: url, password: "x", fingerprint: "SHA256:" + String(repeating: "A", count: 43))
+        }
+        #expect(error?.errorDescription?.hasPrefix("The connection to the server was lost.") == true)
     }
 
     @Test func aServerThatRefusesTheConnectionIsReportedInPlainWords() async throws {
