@@ -31,6 +31,14 @@ enum ReadingText {
 
     static func cores(_ count: Int) -> String { count == 1 ? "1 Core" : "\(count) Cores" }
 
+    static func spokenUsage(_ percentage: Double?, total: String?) -> String {
+        [percentage.map(percent) ?? "Unavailable", total].compactMap(\.self).joined(separator: ", ")
+    }
+
+    static func spokenRates(_ value: Throughput?, verbs: (down: String, up: String)) -> String {
+        value.map { "\(verbs.down) \(rate($0.down)), \(verbs.up) \(rate($0.up))" } ?? "Unavailable"
+    }
+
     private static func scaled(_ amount: Double, units: [String]) -> String {
         var (value, unit) = (amount, 0)
         var smallestShownAs1000: Double { unit == 0 ? 999.5 : 999.95 }

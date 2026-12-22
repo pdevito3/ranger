@@ -71,16 +71,6 @@ private extension WidgetHostSummary.Health {
         case .healthy: .mint
         }
     }
-
-    func label(alertCount: Int) -> String {
-        switch self {
-        case .unknown: "No data"
-        case .stale: "Last seen"
-        case .offline: "Offline"
-        case .alert: alertCount == 1 ? "1 alert" : "\(alertCount) alerts"
-        case .healthy: "Healthy"
-        }
-    }
 }
 
 private struct HostReading: View {

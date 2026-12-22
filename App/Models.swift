@@ -58,11 +58,6 @@ struct Host: Codable, Identifiable, Equatable {
     }
 }
 
-struct Throughput: Codable, Equatable, Sendable {
-    let down: Double
-    let up: Double
-}
-
 struct Reading: Codable, Equatable, Sendable {
     private(set) var timestamp: Double
     let temperature: Double?
@@ -116,20 +111,6 @@ struct Snapshot: Codable, Sendable {
         snapshot.history = readings
         return snapshot
     }
-}
-
-enum Severity: Int, Comparable, Sendable {
-    case normal, elevated, critical
-
-    init(percent: Double) {
-        self = percent >= 85 ? .critical : percent >= 60 ? .elevated : .normal
-    }
-
-    init(celsius: Double) {
-        self = celsius >= 80 ? .critical : celsius >= 50 ? .elevated : .normal
-    }
-
-    static func < (lhs: Severity, rhs: Severity) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 struct AlertDelivery {
