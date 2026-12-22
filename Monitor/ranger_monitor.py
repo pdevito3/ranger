@@ -247,7 +247,9 @@ class Handler(BaseHTTPRequestHandler):
                 body, alerts = db.execute("SELECT body, alerts FROM samples ORDER BY at DESC LIMIT 1").fetchone()
             sample = json.loads(body)
             return self.reply(200, dict(timestamp=sample["timestamp"], temperature=sample["temperature"],
-                                        alertCount=len(json.loads(alerts)), freshFor=sample.get("freshFor", 300)))
+                                        memoryPercent=sample["memoryPercent"], diskPercent=sample["diskPercent"],
+                                        load=sample["load"], alertCount=len(json.loads(alerts)),
+                                        freshFor=sample.get("freshFor", 300)))
         if self.path == "/v1/health":
             with self.server.history.connection() as db:
                 latest = db.execute("SELECT max(at) FROM samples").fetchone()[0]

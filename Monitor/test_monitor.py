@@ -181,9 +181,8 @@ class Endpoint(unittest.TestCase):
         token = status["widgetToken"]
         code, summary = self.fetch("GET", "/v1/summary", token=token)
         self.assertEqual(code, 200)
-        self.assertEqual(summary, dict(timestamp=status["sample"]["timestamp"],
-                                       temperature=status["sample"]["temperature"], alertCount=len(status["alerts"]),
-                                       freshFor=status["sample"]["freshFor"]))
+        self.assertEqual(summary, dict(status["sample"], alertCount=len(status["alerts"])))
+        self.assertIsNotNone(summary["diskPercent"])
         self.assertEqual(self.fetch("GET", "/v1/status", token=token)[0], 401)
         self.assertEqual(self.fetch("POST", "/v1/containers/" + self.container_id + "/stop", token=token)[0], 401)
 
