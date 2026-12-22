@@ -219,7 +219,10 @@ final class FleetStore: ObservableObject {
     private func startDelivery(_ host: Host, alerts: [String], inventoryKnown: Bool) {
         guard deliveries[host.id] == nil else { return }
         deliveries[host.id] = Task {
-            await notify(host, alerts: alerts, inventoryKnown: inventoryKnown)
+            let answered = await completes(within: .seconds(10)) { [self] in
+                await notify(host, alerts: alerts, inventoryKnown: inventoryKnown)
+            }
+            if !answered { record("Notification service did not answer") }
             deliveries[host.id] = nil
         }
     }
@@ -285,4 +288,20 @@ final class FleetStore: ObservableObject {
         try (header + events.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
         return file
     }
+}
+
+@MainActor
+func completes(within limit: Duration, _ work: @escaping @MainActor () async -> Void) async -> Bool {
+    let (outcomes, outcome) = AsyncStream.makeStream(of: Bool.self)
+    Task {
+        await work()
+        outcome.yield(true)
+    }
+    let timeout = Task {
+        try await Task.sleep(for: limit)
+        outcome.yield(false)
+    }
+    defer { timeout.cancel() }
+    for await completed in outcomes { return completed }
+    return false
 }
