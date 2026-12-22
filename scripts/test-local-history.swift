@@ -1,4 +1,4 @@
-// Build with App/{Models,LocalHistory}.swift and Shared/{Health,WidgetCache}.swift.
+// Build with App/{Models,LocalHistory}.swift and Shared/{Health,WidgetHostSummary}.swift.
 import Foundation
 
 @main

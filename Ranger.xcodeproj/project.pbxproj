@@ -18,6 +18,7 @@
 		156AB6A82E9B3A16667D6141 /* DockerResourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */; };
 		165FAC841AEEF24095317124 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F119A55ABF64C943D0D25 /* ModelTests.swift */; };
 		203B5A6934CB2E74099BFD04 /* SSHMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */; };
+		21226BB107655966B60FEEB8 /* WidgetHostSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */; };
 		21A60D0869F12083A9D400E1 /* Loading.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC3A9010672AC846D5C0AAE0 /* Loading.swift */; };
 		2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 158B582CA50AB9AAD0F27376 /* HostDetails.swift */; };
 		2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7226DE61903FE150DA1C5A00 /* Assets.xcassets */; };
@@ -26,6 +27,7 @@
 		37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
 		38172A5A205A26E1D92B66A4 /* ResourceSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63284C868DF74004853EAB8F /* ResourceSections.swift */; };
 		392B493C88EE53E36229D936 /* MetricsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3416360AC93AA05FDF0A9E85 /* MetricsTab.swift */; };
+		41E0193E66F6AA4016F5C33B /* WidgetHostSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */; };
 		431889C6955DA1985A30F1FE /* SSHShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */; };
 		465F800A6CDF9A2B9C231776 /* LogsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15CA87AA9E2F0096D59FE5B4 /* LogsPage.swift */; };
 		4AE422E200A84B46A764128D /* ComposeProjectPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F93C9944E9674F500B71C44 /* ComposeProjectPage.swift */; };
@@ -112,6 +114,7 @@
 		02F1B8E5C589C338D02158B9 /* SFTPChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPChannel.swift; sourceTree = "<group>"; };
 		0423338E47E78957F5EA0E2C /* ServerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerCard.swift; sourceTree = "<group>"; };
 		05BA83B0470B263CDA373F07 /* SSHConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConnection.swift; sourceTree = "<group>"; };
+		06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetHostSummary.swift; sourceTree = "<group>"; };
 		09A140A6AB5FFB17DF3AB73A /* DockerResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerResources.swift; sourceTree = "<group>"; };
 		1384EB9B8A50877FF9308440 /* ServerContainersPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerContainersPage.swift; sourceTree = "<group>"; };
 		158B582CA50AB9AAD0F27376 /* HostDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostDetails.swift; sourceTree = "<group>"; };
@@ -229,6 +232,7 @@
 				02B5D0BF1DD46C4F33AC8558 /* ReadingText.swift */,
 				FA8642E1179772CBBA05E578 /* ReadingViews.swift */,
 				F5D9DB008961DC704CE0E04C /* WidgetCache.swift */,
+				06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -459,6 +463,7 @@
 				705C0B1DE614068D85AE88FE /* ReadingText.swift in Sources */,
 				8954D12780B810F6652550EF /* ReadingViews.swift in Sources */,
 				37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */,
+				41E0193E66F6AA4016F5C33B /* WidgetHostSummary.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -508,6 +513,7 @@
 				B4DCC7BEAE32DCAA448A51CA /* TerminalPanel.swift in Sources */,
 				854CAD7EFDFA0CA547456B8E /* Theme.swift in Sources */,
 				81E67D832BAE7D1092544948 /* WidgetCache.swift in Sources */,
+				21226BB107655966B60FEEB8 /* WidgetHostSummary.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

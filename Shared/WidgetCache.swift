@@ -2,36 +2,6 @@ import Foundation
 import Security
 import WidgetKit
 
-struct WidgetEndpoint: Codable {
-    let url: URL
-    let token: String
-}
-
-struct WidgetHostSummary: Codable {
-    let name: String
-    let observedAt: Date?
-    let isOffline: Bool
-    let temperatureCelsius: Double?
-    let alertCount: Int
-
-    var endpoint: WidgetEndpoint? = nil
-
-    var freshnessWindow: TimeInterval? = nil
-
-    static let freshFor: TimeInterval = 5 * 60
-
-    enum Health {
-        case unknown, stale, offline, alert, healthy
-    }
-
-    func health(at date: Date) -> Health {
-        if isOffline { return .offline }
-        guard let observedAt else { return .unknown }
-        if date >= observedAt.addingTimeInterval(freshnessWindow ?? Self.freshFor) { return .stale }
-        return alertCount > 0 ? .alert : .healthy
-    }
-}
-
 enum WidgetCache {
     static let kind = "RangerHealth"
 

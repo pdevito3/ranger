@@ -132,4 +132,88 @@ struct ModelTests {
         #expect([8_110_000_000, 12_000_000_000_000].map(ReadingText.size) == ["8.1 GB", "12 TB"])
         #expect([30, 1_140, 35_160, 24_597_660].map(ReadingText.uptime) == ["<1m", "19m", "9h 46m", "284d 16h 41m"])
     }
+
+    private func summary(_ name: String, id: UUID? = nil, observedAt: Date? = nil, isOffline: Bool = false) -> WidgetHostSummary {
+        WidgetHostSummary(name: name, observedAt: observedAt, isOffline: isOffline, temperatureCelsius: 41, alertCount: 1, id: id,
+                          cpuPercent: 12, memoryPercent: 34, uptimeSeconds: 60)
+    }
+
+    @Test func widgetCacheSavedBeforeTheNewFieldsStillDecodes() throws {
+        let json = """
+        [{"name":"NAS","observedAt":100,"isOffline":false,"temperatureCelsius":41,"alertCount":2,"freshnessWindow":300,
+          "endpoint":{"url":"https://nas.example","token":"widget-token"}},
+         {"name":"App","isOffline":true,"alertCount":0}]
+        """
+        let hosts = try JSONDecoder().decode([WidgetHostSummary].self, from: Data(json.utf8))
+        let nas = try #require(hosts.first)
+        #expect(nas.temperatureCelsius == 41 && nas.alertCount == 2 && nas.endpoint?.token == "widget-token")
+        #expect(nas.id == nil && nas.cpuPercent == nil && nas.network == nil)
+        #expect(WidgetContent(published: hosts, choice: nil) == .server(nas))
+        #expect(hosts.last?.health(at: .now) == .offline)
+    }
+
+    @Test func widgetShowsTheChosenServerAndNeverAnotherOne() {
+        let nas = summary("Server", id: UUID()), app = summary("Server", id: UUID())
+        #expect(WidgetContent(published: [nas, app], choice: nil) == .server(nas))
+        #expect(WidgetContent(published: [nas, app], choice: app.id) == .server(app))
+        #expect(WidgetContent(published: [nas], choice: app.id) == .removed)
+        #expect(WidgetContent(published: [], choice: nil) == .waiting)
+        #expect(WidgetContent(published: nil, choice: app.id) == .waiting)
+    }
+
+    @Test func widgetReceivesEveryReadingOfTheServer() throws {
+        let host = try Host.ssh(id: UUID(), name: "NAS", address: "nas.example", username: "monitor", port: 22,
+                                fingerprint: "SHA256:" + String(repeating: "A", count: 43), controlsEnabled: false)
+        let sample = Reading(timestamp: 100, temperature: 41, memoryPercent: 34, diskPercent: 17, load: 0.5, freshFor: 90,
+                             cpuPercent: 12, network: Throughput(down: 1, up: 2), diskIO: Throughput(down: 3, up: 4))
+        let snapshot = Snapshot(sample: sample, history: [], alerts: ["Hot"], containers: [], controlsEnabled: false,
+                                containersError: nil, system: SystemInfo(osID: "debian", cores: 4, memoryBytes: 8, diskBytes: 9, uptimeSeconds: 60))
+        let published = WidgetHostSummary(host: host, snapshot: snapshot, isOffline: false, endpoint: nil)
+        let received = try JSONDecoder().decode(WidgetHostSummary.self, from: JSONEncoder().encode(published))
+        #expect(received == WidgetHostSummary(
+            name: "NAS", observedAt: Date(timeIntervalSince1970: 100), isOffline: false, temperatureCelsius: 41, alertCount: 1,
+            freshnessWindow: 90, id: host.id, osID: "debian", cpuPercent: 12, memoryPercent: 34, diskPercent: 17, cores: 4,
+            memoryBytes: 8, diskBytes: 9, uptimeSeconds: 60, load: 0.5,
+            network: Throughput(down: 1, up: 2), diskIO: Throughput(down: 3, up: 4)))
+
+        let unread = WidgetHostSummary(host: host, snapshot: nil, isOffline: false, endpoint: nil)
+        #expect(unread.health(at: .now) == .unknown && unread.cpuPercent == nil && unread.temperatureCelsius == nil)
+    }
+
+    @Test func collectorReadingDropsValuesThatTheCollectorDidNotSend() throws {
+        let old = summary("NAS", id: UUID(), observedAt: Date(timeIntervalSince1970: 100), isOffline: true)
+        let earlier = try JSONDecoder().decode(CollectorSummary.self, from: Data(#"{"timestamp":200,"temperature":44,"alertCount":0,"freshFor":300}"#.utf8))
+        let reading = old.replacingReading(with: earlier)
+        #expect(reading.id == old.id && reading.observedAt == Date(timeIntervalSince1970: 200) && !reading.isOffline)
+        #expect(reading.temperatureCelsius == 44 && reading.memoryPercent == nil && reading.uptimeSeconds == nil)
+
+        let current = try JSONDecoder().decode(CollectorSummary.self, from: Data(
+            #"{"timestamp":200,"temperature":null,"alertCount":0,"freshFor":300,"memoryPercent":50,"diskPercent":60,"load":0.7}"#.utf8))
+        let full = old.replacingReading(with: current)
+        #expect(full.memoryPercent == 50 && full.diskPercent == 60 && full.load == 0.7 && full.temperatureCelsius == nil)
+    }
+
+    @Test func offlineServerKeepsItsLastReadingAndTime() {
+        let host = summary("NAS", observedAt: Date(timeIntervalSince1970: 100))
+        #expect(host.offline().health(at: Date(timeIntervalSince1970: 101)) == .offline)
+        #expect(host.offline().memoryPercent == 34 && host.offline().observedAt == host.observedAt)
+    }
+
+    @Test func widgetChangesWhenAReadingBecomesStaleAndWhenItsDayEnds() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let hour = 3_600.0, now = Date(timeIntervalSince1970: 22 * hour)
+        let host = summary("NAS", observedAt: now)
+        let stale = now.addingTimeInterval(300), midnight = Date(timeIntervalSince1970: 24 * hour)
+        #expect(host.changes(after: now, calendar: calendar) == [stale, midnight])
+        #expect(host.changes(after: stale, calendar: calendar) == [midnight])
+        #expect(host.offline().changes(after: now, calendar: calendar) == [midnight])
+        #expect(host.health(at: now) == .alert && host.health(at: stale) == .stale)
+        #expect(ReadingText.observed(now, at: stale, calendar: calendar).contains(":"))
+        #expect(!ReadingText.observed(now, at: midnight, calendar: calendar).contains(":"))
+    }
+
+    @Test func shortUptimeKeepsTheLargestUnit() {
+        #expect([30, 1_140, 35_160, 24_597_660].map(ReadingText.shortUptime) == ["<1m", "19m", "9h", "284d"])
+    }
 }
