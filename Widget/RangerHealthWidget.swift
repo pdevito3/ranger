@@ -19,7 +19,7 @@ private struct HealthProvider: AppIntentTimelineProvider {
         if case .server(let host) = content {
             let latest = await refresh(host)
             content = .server(latest)
-            changes = latest.changes(after: .now)
+            changes = latest.displayChanges(after: .now)
         }
         let now = Date()
         return Timeline(entries: ([now] + changes).map { HealthEntry(date: $0, content: content) },
@@ -27,7 +27,7 @@ private struct HealthProvider: AppIntentTimelineProvider {
     }
 
     private func content(for configuration: ChooseServer) -> WidgetContent {
-        WidgetContent(published: try? WidgetCache.read(), choice: configuration.server?.id)
+        WidgetContent(cache: Result { try WidgetCache.read() }, choice: configuration.server?.id)
     }
 
     private func refresh(_ host: WidgetHostSummary) async -> WidgetHostSummary {
@@ -37,11 +37,16 @@ private struct HealthProvider: AppIntentTimelineProvider {
         do {
             let (data, response) = try await MonitorTransport.session.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            return host.replacingReading(with: try JSONDecoder().decode(CollectorSummary.self, from: data))
+            let sample = try JSONDecoder().decode(CollectorSummary.self, from: data)
+            UserDefaults.standard.set(data, forKey: lastReadKey(endpoint))
+            return host.replacingReading(with: sample)
         } catch {
-            return host.offline()
+            let saved = UserDefaults.standard.data(forKey: lastReadKey(endpoint))
+            return host.offline(lastRead: saved.flatMap { try? JSONDecoder().decode(CollectorSummary.self, from: $0) })
         }
     }
+
+    private func lastReadKey(_ endpoint: WidgetEndpoint) -> String { "lastRead." + endpoint.url.absoluteString }
 }
 
 private extension WidgetHostSummary {

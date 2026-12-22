@@ -27,7 +27,7 @@ struct ServerWidgetView: View {
         case .waiting:
             WidgetMessage(title: "Waiting for data", detail: "Open Ranger to sync your servers.")
         case .removed:
-            WidgetMessage(title: "Server removed", detail: "Edit this widget to choose another server.")
+            WidgetMessage(title: "Server removed", detail: "Edit this widget to choose a server.")
         case .server(let host):
             let reading = ServerReading(host: host, date: entry.date)
             switch (family, isLargeText) {
@@ -66,7 +66,7 @@ private struct ServerReading {
     init(host: WidgetHostSummary, date: Date) {
         self.host = host
         health = host.health(at: date)
-        observed = host.observedAt.map { ReadingText.observed($0, at: date) }
+        observed = host.observedAt.map { ReadingText.timeOrDay($0, at: date) }
     }
 
     var usages: [Usage] {

@@ -41,19 +41,20 @@ struct WidgetHostSummary: Codable, Equatable {
         return alertCount > 0 ? .alert : .healthy
     }
 
-    /// The times after `now` when the same reading must look different: it becomes stale, or its day ends.
-    func changes(after now: Date, calendar: Calendar = .current) -> [Date] {
+    func displayChanges(after now: Date, calendar: Calendar = .current) -> [Date] {
         let dayEnds = observedAt.flatMap { calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0)) }
         return Set([isOffline ? nil : staleAt, dayEnds].compactMap(\.self)).filter { $0 > now }.sorted()
     }
 
-    func offline() -> WidgetHostSummary {
+    func offline(lastRead sample: CollectorSummary? = nil) -> WidgetHostSummary {
         var summary = self
+        if let sample, observedAt.map({ $0.timeIntervalSince1970 < sample.timestamp }) ?? true {
+            summary = replacingReading(with: sample)
+        }
         summary.isOffline = true
         return summary
     }
 
-    /// Keeps only what identifies the server, because a collector sends no other values and an old value must not get a new time.
     func replacingReading(with sample: CollectorSummary) -> WidgetHostSummary {
         WidgetHostSummary(name: name, observedAt: Date(timeIntervalSince1970: sample.timestamp), isOffline: false,
                           temperatureCelsius: sample.temperature, alertCount: sample.alertCount, endpoint: endpoint,
@@ -62,7 +63,7 @@ struct WidgetHostSummary: Codable, Equatable {
     }
 }
 
-struct CollectorSummary: Decodable {
+struct CollectorSummary: Codable {
     let timestamp: Double
     let temperature: Double?
     let alertCount: Int
@@ -76,16 +77,15 @@ enum WidgetContent: Equatable {
     case waiting, removed
     case server(WidgetHostSummary)
 
-    /// `published` is nil when the shared cache cannot be read, so a locked phone does not report a removed server.
-    init(published: [WidgetHostSummary]?, choice: UUID?) {
-        guard let published, let first = published.first else {
+    init(cache: Result<[WidgetHostSummary], Error>, choice: UUID?) {
+        guard case .success(let published) = cache else {
             self = .waiting
             return
         }
-        guard let choice else {
-            self = .server(first)
-            return
+        if let choice {
+            self = published.first { $0.id == choice }.map(Self.server) ?? .removed
+        } else {
+            self = published.first.map(Self.server) ?? .waiting
         }
-        self = published.first { $0.id == choice }.map(Self.server) ?? .removed
     }
 }

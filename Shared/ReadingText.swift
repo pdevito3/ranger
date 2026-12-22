@@ -35,8 +35,7 @@ enum ReadingText {
 
     static func load(_ average: Double) -> String { average.formatted(.number.precision(.fractionLength(2))) }
 
-    /// A time alone reads as today, so an older reading shows its day.
-    static func observed(_ date: Date, at now: Date, calendar: Calendar = .current) -> String {
+    static func timeOrDay(_ date: Date, at now: Date, calendar: Calendar = .current) -> String {
         calendar.isDate(date, inSameDayAs: now) ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(.dateTime.month(.abbreviated).day())
     }

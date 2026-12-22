@@ -148,17 +148,18 @@ struct ModelTests {
         let nas = try #require(hosts.first)
         #expect(nas.temperatureCelsius == 41 && nas.alertCount == 2 && nas.endpoint?.token == "widget-token")
         #expect(nas.id == nil && nas.cpuPercent == nil && nas.network == nil)
-        #expect(WidgetContent(published: hosts, choice: nil) == .server(nas))
+        #expect(WidgetContent(cache: .success(hosts), choice: nil) == .server(nas))
         #expect(hosts.last?.health(at: .now) == .offline)
     }
 
     @Test func widgetShowsTheChosenServerAndNeverAnotherOne() {
         let nas = summary("Server", id: UUID()), app = summary("Server", id: UUID())
-        #expect(WidgetContent(published: [nas, app], choice: nil) == .server(nas))
-        #expect(WidgetContent(published: [nas, app], choice: app.id) == .server(app))
-        #expect(WidgetContent(published: [nas], choice: app.id) == .removed)
-        #expect(WidgetContent(published: [], choice: nil) == .waiting)
-        #expect(WidgetContent(published: nil, choice: app.id) == .waiting)
+        #expect(WidgetContent(cache: .success([nas, app]), choice: nil) == .server(nas))
+        #expect(WidgetContent(cache: .success([nas, app]), choice: app.id) == .server(app))
+        #expect(WidgetContent(cache: .success([nas]), choice: app.id) == .removed)
+        #expect(WidgetContent(cache: .success([]), choice: app.id) == .removed)
+        #expect(WidgetContent(cache: .success([]), choice: nil) == .waiting)
+        #expect(WidgetContent(cache: .failure(CocoaError(.fileReadUnknown)), choice: app.id) == .waiting)
     }
 
     @Test func widgetReceivesEveryReadingOfTheServer() throws {
@@ -199,18 +200,28 @@ struct ModelTests {
         #expect(host.offline().memoryPercent == 34 && host.offline().observedAt == host.observedAt)
     }
 
+    @Test func offlineCollectorShowsTheNewestReadingThatTheWidgetHas() throws {
+        let published = summary("NAS", observedAt: Date(timeIntervalSince1970: 100))
+        func read(at time: Int) throws -> CollectorSummary {
+            try JSONDecoder().decode(CollectorSummary.self, from: Data(#"{"timestamp":\#(time),"alertCount":0,"memoryPercent":80}"#.utf8))
+        }
+        let newer = published.offline(lastRead: try read(at: 200)), older = published.offline(lastRead: try read(at: 50))
+        #expect(newer.isOffline && newer.memoryPercent == 80 && newer.observedAt == Date(timeIntervalSince1970: 200))
+        #expect(older.isOffline && older.memoryPercent == 34 && older.observedAt == published.observedAt)
+    }
+
     @Test func widgetChangesWhenAReadingBecomesStaleAndWhenItsDayEnds() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
         let hour = 3_600.0, now = Date(timeIntervalSince1970: 22 * hour)
         let host = summary("NAS", observedAt: now)
         let stale = now.addingTimeInterval(300), midnight = Date(timeIntervalSince1970: 24 * hour)
-        #expect(host.changes(after: now, calendar: calendar) == [stale, midnight])
-        #expect(host.changes(after: stale, calendar: calendar) == [midnight])
-        #expect(host.offline().changes(after: now, calendar: calendar) == [midnight])
+        #expect(host.displayChanges(after: now, calendar: calendar) == [stale, midnight])
+        #expect(host.displayChanges(after: stale, calendar: calendar) == [midnight])
+        #expect(host.offline().displayChanges(after: now, calendar: calendar) == [midnight])
         #expect(host.health(at: now) == .alert && host.health(at: stale) == .stale)
-        #expect(ReadingText.observed(now, at: stale, calendar: calendar).contains(":"))
-        #expect(!ReadingText.observed(now, at: midnight, calendar: calendar).contains(":"))
+        #expect(ReadingText.timeOrDay(now, at: stale, calendar: calendar).contains(":"))
+        #expect(!ReadingText.timeOrDay(now, at: midnight, calendar: calendar).contains(":"))
     }
 
     @Test func shortUptimeKeepsTheLargestUnit() {
