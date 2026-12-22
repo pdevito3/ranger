@@ -245,7 +245,7 @@ final class FleetStore: ObservableObject {
         content.sound = .default
         let center = UNUserNotificationCenter.current()
         let permission = await center.notificationSettings().authorizationStatus
-        guard [.authorized, .provisional, .ephemeral].contains(permission) else { return }
+        guard !Task.isCancelled, hosts.contains(host), [.authorized, .provisional, .ephemeral].contains(permission) else { return }
         do {
             try await center.add(.init(identifier: key, content: content, trigger: nil))
             if hosts.contains(host) {
@@ -293,7 +293,7 @@ final class FleetStore: ObservableObject {
 @MainActor
 func completes(within limit: Duration, _ work: @escaping @MainActor () async -> Void) async -> Bool {
     let (outcomes, outcome) = AsyncStream.makeStream(of: Bool.self)
-    Task {
+    let job = Task {
         await work()
         outcome.yield(true)
     }
@@ -301,7 +301,10 @@ func completes(within limit: Duration, _ work: @escaping @MainActor () async -> 
         try await Task.sleep(for: limit)
         outcome.yield(false)
     }
-    defer { timeout.cancel() }
+    defer {
+        timeout.cancel()
+        job.cancel()
+    }
     for await completed in outcomes { return completed }
     return false
 }
