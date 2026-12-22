@@ -22,6 +22,7 @@ struct ContainerPage: View {
                         StatTile(title: "CPU", icon: "cpu", color: .action, value: container.cpuPercent.map(ReadingText.usage))
                         StatTile(title: "Memory", icon: "memorychip", color: .purple, value: container.memoryBytes.map(ReadingText.size))
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     details(container, host: host)
                 } else {
                     ContentUnavailableView("Container unavailable", systemImage: "shippingbox",
@@ -94,7 +95,8 @@ struct ContainerPage: View {
     private func details(_ container: ManagedContainer, host: Host) -> some View {
         VStack(spacing: 0) {
             DetailRow("State", container.state.capitalized)
-            DetailRow("Health", container.health?.rawValue.capitalized ?? ReadingText.missing)
+            DetailRow("Health", container.health?.rawValue.capitalized
+                      ?? (container.isRunning && container.status != nil ? "No health check" : ReadingText.missing))
             if let ports = container.ports, !ports.isEmpty {
                 DetailRow("Ports") { PortChips(ports: ports) }
             } else {

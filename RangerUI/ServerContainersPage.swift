@@ -94,6 +94,7 @@ struct StatTile: View {
         }
         .lineLimit(1)
         .padding(.horizontal, 10).padding(.vertical, 11)
+        .frame(maxHeight: .infinity, alignment: .top)
         .panel(radius: 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

@@ -62,23 +62,25 @@ private struct ContainerServerCard: View {
     }
 
     private func header(_ snapshot: Snapshot?, health: WidgetHostSummary.Health) -> some View {
-        HStack(spacing: 10) {
+        let version = HStack(spacing: 5) {
+            Image(systemName: "shippingbox.fill").foregroundStyle(.tint).accessibilityHidden(true)
+            Text(snapshot?.system?.dockerVersion ?? ReadingText.missing).foregroundStyle(.secondary)
+                .accessibilityLabel("Docker version " + (snapshot?.system?.dockerVersion ?? "unavailable"))
+        }
+        .scaledFont(12.5, relativeTo: .caption).lineLimit(1)
+        return HStack(spacing: 10) {
             ServerIcon(tint: (snapshot?.system).tint)
             VStack(alignment: .leading, spacing: 4) {
                 Text(host.name).scaledFont(16, .semibold, relativeTo: .headline).lineLimit(2)
-                HStack(spacing: 5) {
-                    Circle().fill(health.severity?.color ?? .secondary).frame(width: 6, height: 6).accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    HealthDot(color: health.severity?.color ?? .secondary)
                     Text("\(Text(health.label(alertCount: snapshot?.alerts.count ?? 0)).foregroundStyle(health.severity?.color ?? .secondary)) · \(snapshot?.containersError == nil ? "Docker" : "Docker unavailable")")
                         .scaledFont(12.5, relativeTo: .caption).foregroundStyle(.secondary)
                 }
+                if typeSize.isAccessibilitySize { version }
             }
             Spacer(minLength: 4)
-            HStack(spacing: 5) {
-                Image(systemName: "shippingbox.fill").foregroundStyle(.tint).accessibilityHidden(true)
-                Text(snapshot?.system?.dockerVersion ?? ReadingText.missing).foregroundStyle(.secondary)
-                    .accessibilityLabel("Docker version " + (snapshot?.system?.dockerVersion ?? "unavailable"))
-            }
-            .scaledFont(12.5, relativeTo: .caption).lineLimit(1)
+            if !typeSize.isAccessibilitySize { version }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
     }

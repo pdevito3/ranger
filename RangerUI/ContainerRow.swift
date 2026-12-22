@@ -35,6 +35,8 @@ struct HealthMark: View {
 struct ContainerLink: View {
     let hostID: UUID
     let container: ManagedContainer
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric private var dot: CGFloat = 16
 
     var body: some View {
         NavigationLink {
@@ -48,11 +50,12 @@ struct ContainerLink: View {
                         if let health = container.health { HealthMark(health: health).font(.caption) }
                     }
                     Group {
-                        Text(container.image).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(container.image).foregroundStyle(.secondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).truncationMode(.middle)
                         ContainerStatus(container: container)
                         if let ports = container.ports, !ports.isEmpty { PortChips(ports: ports) }
                     }
-                    .scaledFont(12.5, relativeTo: .footnote).padding(.leading, 26)
+                    .scaledFont(12.5, relativeTo: .footnote).padding(.leading, dot + 10)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)

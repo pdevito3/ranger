@@ -26,13 +26,10 @@ struct ServerCard: View {
             UsageRing(title: "Memory", percent: sample?.memoryPercent, total: system?.memoryBytes.map(ReadingText.size))
             UsageRing(title: "Disk", percent: sample?.diskPercent, total: system?.diskBytes.map(ReadingText.size))
         }
-        let gap = host.isSSH ? LocalHistory.maximumGap : sample?.freshnessWindow ?? 0
-        let recent = snapshot.map { $0.history.suffix(30) } ?? []
+        let recent = snapshot?.history.suffix(20) ?? []
         let rates = Group {
-            ThroughputTile(title: "Network", verbs: ("Received", "Sent"), value: sample?.network,
-                           recent: Array(recent), maximumGap: gap) { $0.network }
-            ThroughputTile(title: "I/O", verbs: ("Read", "Written"), value: sample?.diskIO,
-                           recent: Array(recent), maximumGap: gap) { $0.diskIO }
+            ThroughputTile(title: "Network", verbs: ("Received", "Sent"), value: sample?.network, recent: recent.compactMap(\.network))
+            ThroughputTile(title: "I/O", verbs: ("Read", "Written"), value: sample?.diskIO, recent: recent.compactMap(\.diskIO))
         }
         if typeSize.isAccessibilitySize {
             VStack(spacing: 8) { rings; rates }
@@ -87,8 +84,8 @@ private struct ServerCardHeader: View {
     private var status: some View {
         let color = health.severity?.color ?? .secondary
         let system = snapshot?.system?.shortName ?? host.url.host ?? host.url.absoluteString
-        return HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 6, height: 6).accessibilityHidden(true)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HealthDot(color: color)
             Group {
                 if health == .healthy {
                     Text(system).accessibilityLabel("Online, " + system)
@@ -125,7 +122,7 @@ private struct ServerCardHeader: View {
                 Text("Uptime " + (snapshot?.system?.uptimeSeconds.map(ReadingText.uptime) ?? ReadingText.missing))
             }
         }
-        .scaledFont(10.5, .medium).foregroundStyle(.secondary).lineLimit(1)
+        .scaledFont(10.5, .medium).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
     }
 }
 
@@ -177,7 +174,7 @@ private struct UsageRing: View {
             .overlay {
                 Text(percent.map(ReadingText.percent) ?? ReadingText.missing)
                     .scaledFont(13, .semibold).foregroundStyle(color)
-                    .lineLimit(1).minimumScaleFactor(0.6).padding(8)
+                    .lineLimit(1).minimumScaleFactor(0.6).padding(typeSize.isAccessibilitySize ? 16 : 8)
             }
     }
 }
@@ -200,9 +197,7 @@ private struct ThroughputTile: View {
     let title: String
     let verbs: (down: String, up: String)
     let value: Throughput?
-    let recent: [Reading]
-    let maximumGap: TimeInterval
-    let throughput: (Reading) -> Throughput?
+    let recent: [Throughput]
 
     var body: some View {
         HStack(spacing: 4) {
@@ -213,7 +208,7 @@ private struct ThroughputTile: View {
             }
             .fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 0)
-            Sparkline(down: latest { throughput($0)?.down }, up: latest { throughput($0)?.up })
+            Sparkline(readings: recent)
                 .frame(minWidth: 24, maxWidth: 46, maxHeight: 30)
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -234,38 +229,33 @@ private struct ThroughputTile: View {
         }
         .scaledFont(8.5, .semibold).lineLimit(1)
     }
-
-    private func latest(_ value: (Reading) -> Double?) -> [HistoryPoint] {
-        recent.segments(maximumGap: maximumGap, value: value).last ?? []
-    }
 }
 
+/// Shows the shape of the latest readings, evenly spaced. The history chart shows their times and gaps.
 private struct Sparkline: View {
-    let down: [HistoryPoint]
-    let up: [HistoryPoint]
+    let readings: [Throughput]
 
     var body: some View {
-        let times = (down + up).map(\.timestamp), end = times.max() ?? 0
         Chart {
-            line(down, name: "down", color: .incoming)
-            line(up, name: "up", color: .outgoing)
+            line(readings.map(\.down), name: "down", color: .incoming)
+            line(readings.map(\.up), name: "up", color: .outgoing)
         }
         .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
-        .chartXScale(domain: min(times.min() ?? 0, end - 60)...end)
-        .chartYScale(domain: 0...max((down + up).map(\.value).max() ?? 0, 1))
+        .chartXScale(domain: -max(readings.count - 1, 1)...0)
+        .chartYScale(domain: 0...max(readings.map { max($0.down, $0.up) }.max() ?? 0, 1))
         .accessibilityHidden(true)
     }
 
     @ChartContentBuilder
-    private func line(_ points: [HistoryPoint], name: String, color: Color) -> some ChartContent {
-        ForEach(points, id: \.timestamp) { point in
-            LineMark(x: .value("Time", point.timestamp), y: .value("Rate", point.value), series: .value("Direction", name))
+    private func line(_ values: [Double], name: String, color: Color) -> some ChartContent {
+        ForEach(values.indices, id: \.self) { index in
+            LineMark(x: .value("Reading", index - values.count + 1), y: .value("Rate", values[index]), series: .value("Direction", name))
                 .interpolationMethod(.monotone)
                 .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .foregroundStyle(color)
         }
-        if let last = points.last {
-            PointMark(x: .value("Time", last.timestamp), y: .value("Rate", last.value))
+        if let last = values.last {
+            PointMark(x: .value("Reading", 0), y: .value("Rate", last))
                 .symbolSize(12).foregroundStyle(color)
         }
     }

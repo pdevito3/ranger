@@ -5,10 +5,10 @@ struct RangerHome: View {
 
     var body: some View {
         TabView {
-            MetricsTab().tabItem { Label("Metrics", systemImage: "cpu") }
-            ContainersTab().tabItem { Label("Containers", systemImage: "shippingbox") }
+            MetricsTab().tabItem { Label("Metrics", systemImage: "cpu").environment(\.symbolVariants, .none) }
+            ContainersTab().tabItem { Label("Containers", systemImage: "shippingbox").environment(\.symbolVariants, .none) }
             NavigationStack { RangerSettings() }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tabItem { Label("Settings", systemImage: "gearshape").environment(\.symbolVariants, .none) }
         }
         .tint(.action)
         .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)

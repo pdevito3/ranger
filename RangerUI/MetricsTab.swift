@@ -18,7 +18,7 @@ struct MetricsTab: View {
                         .accessibilityIdentifier("server-card-" + host.name)
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .padding(.horizontal, 16).padding(.bottom, 8)
             }
             .background(Color.page)
             .overlay {

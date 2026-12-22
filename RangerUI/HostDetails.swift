@@ -8,7 +8,8 @@ struct HostDetails: View {
     @State private var browsingFiles = false
     @State private var showingTerminal = false
     @State private var deleting = false
-    
+    @ScaledMetric private var iconSize: CGFloat = 32
+
     var body: some View {
         Group {
             if let host = fleet.hosts.first(where: { $0.id == hostID }) {
@@ -24,7 +25,7 @@ struct HostDetails: View {
                             if let osName = fleet.snapshots[host.id]?.system?.osName { Text(osName) }
                             Text(host.url.host ?? host.url.absoluteString).monospaced().textSelection(.enabled)
                         }
-                        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.vertical, 8)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 8)
                 }
@@ -82,13 +83,13 @@ struct HostDetails: View {
                                detail: fleet.snapshots[host.id]?.inventory.map { "\($0.count(.running)) running" })
             }
             .accessibilityIdentifier("open-containers")
-            Divider().padding(.leading, 58)
+            Divider().padding(.leading, 26 + iconSize)
             if host.isSSH {
                 Button { browsingFiles = true } label: {
                     DestinationRow(title: "Browse files", icon: "folder.fill", color: .cyan)
                 }
                 .accessibilityIdentifier("browse-files")
-                Divider().padding(.leading, 58)
+                Divider().padding(.leading, 26 + iconSize)
             }
             Button { showingTerminal = true } label: {
                 DestinationRow(title: "Open terminal", icon: "apple.terminal.fill", color: .indigo)
@@ -105,17 +106,20 @@ private struct DestinationRow: View {
     let icon: String
     let color: Color
     var detail: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric private var size: CGFloat = 32
 
     var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: size * 0.45)).foregroundStyle(color)
                 .frame(width: size, height: size)
                 .background(color.opacity(0.18), in: Circle())
-            Text(title).font(.callout)
-            Spacer(minLength: 8)
-            if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+            layout {
+                Text(title).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+            }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)

@@ -6,6 +6,7 @@ struct HistoryPanel: View {
     let maximumGap: TimeInterval
     @State private var selected: HistoryMetric?
     @State private var hours = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Segment: Identifiable {
         let id: String
@@ -75,7 +76,7 @@ struct HistoryPanel: View {
         .chartXScale(domain: Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: end))
         .chartYScale(domain: .automatic(includesZero: metric != .temperature))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in
                 AxisGridLine()
                 AxisValueLabel(format: .dateTime.hour().minute())
             }
@@ -87,6 +88,7 @@ struct HistoryPanel: View {
             }
         }
         .frame(height: 168)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel(metric.rawValue + " history")
         .accessibilityIdentifier("history-chart")
     }

@@ -99,7 +99,7 @@ struct SystemInfo: Codable, Equatable, Sendable {
 
     /// "Debian GNU/Linux 12 (bookworm)" is too long for a card, so this gives "Debian 12".
     var shortName: String? {
-        osName?.replacing(" GNU/Linux", with: "").replacing(" LTS", with: "").replacing(/\ \(.*\)$/, with: "")
+        osName?.replacing(" GNU/Linux", with: "").replacing(" LTS", with: "").replacing(#/ \(.*\)$/#, with: "")
     }
 }
 

@@ -133,6 +133,18 @@ struct ServerIcon: View {
     }
 }
 
+/// Sits at the middle of the first line of text beside it.
+struct HealthDot: View {
+    let color: Color
+    @ScaledMetric(relativeTo: .caption2) private var size: CGFloat = 6
+
+    var body: some View {
+        Circle().fill(color).frame(width: size, height: size)
+            .alignmentGuide(.firstTextBaseline) { $0[.bottom] + size / 6 }
+            .accessibilityHidden(true)
+    }
+}
+
 struct NoticePanel: View {
     let title: String
     let icon: String
