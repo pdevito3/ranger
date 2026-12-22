@@ -19,6 +19,7 @@ final class FleetStore: ObservableObject {
     private var generations: [UUID: UUID] = [:]
     private var events: [String]
     private var lastAlerts: [String: [String]]
+    private var deliveries: [UUID: Task<Void, Never>] = [:]
 
     init() {
         let saved = UserDefaults.standard
@@ -155,7 +156,7 @@ final class FleetStore: ObservableObject {
             record("Received monitor status")
             var alerts = status.alerts
             if status.sample.isStale { alerts.append("Monitor samples are stale.") }
-            await notify(host, alerts: alerts, inventoryKnown: status.containersError == nil)
+            deliver(host, alerts: alerts, inventoryKnown: status.containersError == nil)
         } catch {
             guard generations[host.id] == generation, !Task.isCancelled else { return }
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
@@ -169,7 +170,7 @@ final class FleetStore: ObservableObject {
             errors[host.id] = message
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
-            await notify(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
+            deliver(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
         }
     }
 
@@ -215,7 +216,21 @@ final class FleetStore: ObservableObject {
         } catch { record("Notification authorization failed") }
     }
 
+    /// Polling must continue when the notification service is slow or does not answer, so a refresh does not wait for this.
+    private func deliver(_ host: Host, alerts: [String], inventoryKnown: Bool) {
+        guard deliveries[host.id] == nil else { return }
+        deliveries[host.id] = Task {
+            await notify(host, alerts: alerts, inventoryKnown: inventoryKnown)
+            deliveries[host.id] = nil
+        }
+    }
+
+    func finishDeliveries() async {
+        for delivery in deliveries.values { await delivery.value }
+    }
+
     private func notify(_ host: Host, alerts: [String], inventoryKnown: Bool) async {
+        guard hosts.contains(host) else { return }
         let key = host.id.uuidString
         let delivery = AlertDelivery(previous: lastAlerts[key] ?? [], active: alerts, inventoryKnown: inventoryKnown)
         lastAlerts[key] = delivery.retained
