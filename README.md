@@ -35,7 +35,7 @@ Settings includes System, Light and Dark appearances, Forest and Ember icons, an
 
 ## Existing collector connections
 
-Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
 
 ## Development
 

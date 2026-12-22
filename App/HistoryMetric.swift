@@ -53,6 +53,16 @@ enum HistoryMetric: String, CaseIterable, Sendable {
         }
     }
 
+    /// A chart whose readings are all equal has no axis, so each chart covers at least this range.
+    func smallestAxis(around values: [Double]) -> [Double] {
+        switch self {
+        case .cpu, .memory, .disk: [0, 1]
+        case .load: [0, 0.1]
+        case .temperature: values.min().flatMap { low in values.max().map { [low - 1, $0 + 1] } } ?? []
+        case .network, .io: [0, 100]
+        }
+    }
+
     func latestText(_ reading: Reading) -> String {
         lines.map { line in
             let value = line.value(reading).map(text) ?? ReadingText.missing

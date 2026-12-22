@@ -107,6 +107,20 @@ struct ModelTests {
         #expect(await !completes(within: .milliseconds(50)) { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } })
     }
 
+    @Test @MainActor func workThatPassesItsTimeLimitIsCancelled() async {
+        let (results, result) = AsyncStream.makeStream(of: Bool.self)
+        #expect(await !completes(within: .milliseconds(50)) {
+            try? await Task.sleep(for: .seconds(60))
+            result.yield(Task.isCancelled)
+        })
+        #expect(await results.first { _ in true } == true)
+    }
+
+    @Test func equalReadingsStillGiveTheChartAnAxis() {
+        #expect(HistoryMetric.temperature.smallestAxis(around: [45, 45]) == [44, 46])
+        #expect(HistoryMetric.network.smallestAxis(around: [0]) == [0, 100])
+    }
+
     @Test func readingsAreFormattedForTheCard() {
         #expect([0, 587, 3_640, 999_960, 254_400_000].map(ReadingText.rate) == ["0 B/s", "587 B/s", "3.6 K/s", "1 M/s", "254.4 M/s"])
         #expect([8_110_000_000, 12_000_000_000_000].map(ReadingText.size) == ["8.1 GB", "12 TB"])

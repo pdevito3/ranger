@@ -63,9 +63,10 @@ struct HistoryPanel: View {
     private var title: some View { Text("History").font(.headline) }
 
     private func latest(_ metric: HistoryMetric) -> some View {
-        Text(metric.latestText(snapshot.sample))
+        let text = metric.latestText(snapshot.sample)
+        return Text(text)
             .font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
-            .accessibilityLabel("Latest \(metric.rawValue) \(metric.latestText(snapshot.sample))")
+            .accessibilityLabel("Latest \(metric.rawValue) \(text.replacing(ReadingText.missing, with: "unavailable"))")
             .accessibilityIdentifier("history-latest")
     }
 
@@ -87,7 +88,9 @@ struct HistoryPanel: View {
         .chartForegroundStyleScale(domain: metric.lines.map(\.name), range: metric.lines.count == 1 ? [Color.outgoing] : [.incoming, .outgoing])
         .chartLegend(metric.lines.count == 1 ? .hidden : .visible)
         .chartXScale(domain: Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: end))
-        .chartYScale(domain: .automatic(includesZero: metric != .temperature))
+        .chartYScale(domain: .automatic(includesZero: metric != .temperature, dataType: Double.self) { domain in
+            domain += metric.smallestAxis(around: domain)
+        })
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in
                 AxisGridLine()

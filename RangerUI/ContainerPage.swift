@@ -24,6 +24,8 @@ struct ContainerPage: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     details(container, host: host)
+                } else if host == nil {
+                    ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
                 } else {
                     ContentUnavailableView("Container unavailable", systemImage: "shippingbox",
                                            description: Text(snapshot?.containersError ?? "Docker no longer lists this container."))

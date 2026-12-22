@@ -13,7 +13,9 @@ struct ComposeProjectPage: View {
         ScrollView {
             VStack(spacing: 10) {
                 if let host { ConnectionNotice(host: host) }
-                if let project {
+                if host == nil {
+                    ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
+                } else if let project {
                     header(project)
                     LazyVStack(spacing: 10) {
                         ForEach(project.services) { service in

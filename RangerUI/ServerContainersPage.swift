@@ -16,7 +16,7 @@ struct ServerContainersPage: View {
                     if let containers = fleet.snapshots[hostID]?.inventory {
                         summary(containers)
                         filters(containers)
-                        inventory(ContainerInventory(containers).matching(filter, query: query), isEmpty: containers.isEmpty)
+                        inventory(ContainerInventory(containers).matching(filter, query: query), of: containers)
                     } else {
                         ContentUnavailableView("Containers unavailable", systemImage: "shippingbox",
                                                description: Text(fleet.snapshots[hostID]?.containersError ?? "Waiting for the first reading."))
@@ -24,6 +24,8 @@ struct ServerContainersPage: View {
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
+            } else {
+                ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
             }
         }
         .background(Color.page)
@@ -56,14 +58,15 @@ struct ServerContainersPage: View {
     }
 
     @ViewBuilder
-    private func inventory(_ shown: ContainerInventory, isEmpty: Bool) -> some View {
+    private func inventory(_ shown: ContainerInventory, of containers: [ManagedContainer]) -> some View {
+        let includesProjectData = containers.contains { $0.ports != nil }
         if shown.isEmpty {
-            Text(isEmpty ? "This server has no containers." : "No containers match.")
+            Text(containers.isEmpty ? "This server has no containers." : "No containers match.")
                 .font(.subheadline).foregroundStyle(.secondary).padding(.top, 40)
         }
         LazyVStack(spacing: 10) {
             if !shown.standalone.isEmpty {
-                InventorySectionHeader(title: "Standalone", icon: "shippingbox", count: shown.standalone.count)
+                InventorySectionHeader(title: includesProjectData ? "Standalone" : "Containers", icon: "shippingbox", count: shown.standalone.count)
                 ForEach(shown.standalone) { ContainerLink(hostID: hostID, container: $0) }
             }
             if !shown.projects.isEmpty {
