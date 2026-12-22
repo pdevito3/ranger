@@ -60,6 +60,47 @@ CONTAINERS = [
 ]
 
 
+IMAGES = [
+    # repository, tag, size, age, containers
+    ("codeberg.org/forgejo/forgejo", "16", "194MB", "2 weeks ago", [3]),
+    ("codeberg.org/forgejo/forgejo", "<none>", "193MB", "3 months ago", []),
+    ("ghcr.io/paperless-ngx/paperless-ngx", "latest", "1.42GB", "9 days ago", [4]),
+    ("jellyfin/jellyfin", "10.11", "1.21GB", "4 weeks ago", [2]),
+    ("portainer/agent", "2.33.5", "172MB", "5 weeks ago", [1]),
+    ("postgres", "17-alpine", "279MB", "6 weeks ago", [5]),
+    ("restic/restic", "0.18.1", "58.6MB", "4 months ago", [6]),
+    ("<none>", "<none>", "612MB", "7 weeks ago", []),
+]
+VOLUMES = [("media_library", [2]), ("media_postgres", [5, 6]), ("d4" * 32, [4]), ("old_downloads", [])]
+NETWORKS = [("bridge", "bridge", "172.17.0.0/16", [1]), ("host", "host", "", []), ("none", "null", "", []),
+            ("media_default", "bridge", "172.20.0.0/16", [2, 3, 4, 5, 6]), ("old_frontend", "bridge", "172.21.0.0/16", [])]
+
+
+def listing(command):
+    uses = {container.id: [] for container in CONTAINERS}
+
+    def use(name, numbers):
+        for number in numbers:
+            uses[CONTAINERS[number - 1].id].append(name)
+
+    rows = []
+    if "docker_within 5 image ls" in command:
+        for number, (repository, tag, size, age, containers) in enumerate(IMAGES):
+            row = {"ID": f"sha256:{number + 10:02x}" + f"{number:x}7c1" * 15 + "ab", "Repository": repository, "Tag": tag,
+                   "Size": size, "CreatedSince": age}
+            use(row["ID"], containers)
+            rows += [row] * (2 if repository == "<none>" else 1)
+    elif "docker_within 5 volume ls" in command:
+        for name, containers in VOLUMES:
+            use(name, containers)
+            rows.append({"Name": name, "Driver": "local"})
+    else:
+        for name, driver, subnet, containers in NETWORKS:
+            use(name, containers)
+            rows.append({"ID": name.encode().hex(), "Name": name, "Driver": driver, "Subnets": [{"Subnet": subnet}] if subnet else None})
+    return "\n".join([json.dumps(row) for row in rows] + ["uses=" + " ".join(names) for names in uses.values()] + ["docker=ok"]) + "\n"
+
+
 def control(action, ids):
     for container in (container for id in ids for container in CONTAINERS if container.id == id):
         if action == "start" and container.name == "nightly-backup":
@@ -120,6 +161,9 @@ async def handle(process):
     action = re.fullmatch(r"docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1; exit 0", process.command)
     if action:
         process.stdout.write("\n".join(control(action[1], action[2].split())) + "\n")
+        process.exit(0)
+    elif "# ranger-docker-list-v1" in process.command:
+        process.stdout.write(listing(process.command))
         process.exit(0)
     elif "# ranger-sample-v1" in process.command:
         process.stdout.write(sample(process.get_extra_info("username")))

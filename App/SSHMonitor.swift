@@ -5,6 +5,18 @@ enum SSHMonitor {
         try SSHProbe.parse(await SSHConnection.run(SSHProbe.script, url: url, password: password, fingerprint: fingerprint))
     }
 
+    static func images(on host: Host) async throws -> [DockerImage] {
+        try DockerImage.list(from: await run(DockerImage.script, on: host))
+    }
+
+    static func volumes(on host: Host) async throws -> [DockerVolume] {
+        try DockerVolume.list(from: await run(DockerVolume.script, on: host))
+    }
+
+    static func networks(on host: Host) async throws -> [DockerNetwork] {
+        try DockerNetwork.list(from: await run(DockerNetwork.script, on: host))
+    }
+
     static func perform(_ action: ContainerAction, on containers: [ManagedContainer], host: Host) async throws {
         let command = try "docker \(action.rawValue) \(SSHProbe.arguments(containers.map(\.id))) 2>&1; exit 0"
         // `docker restart` waits for each container in turn, by default up to 10 seconds.

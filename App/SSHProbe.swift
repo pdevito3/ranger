@@ -62,6 +62,14 @@ enum SSHProbe {
         return containerIDs.joined(separator: " ")
     }
 
+    static func bytes(_ text: some StringProtocol) -> Double? {
+        let unit = text.drop { $0.isNumber || $0 == "." }
+        let scales = ["B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12,
+                      "KiB": 1024, "MiB": 1_048_576, "GiB": 1_073_741_824, "TiB": 1_099_511_627_776]
+        guard let scale = scales[String(unit)], let value = Double(text.dropLast(unit.count)) else { return nil }
+        return value * scale
+    }
+
     private struct DockerRow: Decodable {
         let ID, Names, Image, State: String
         let Status, Ports, Labels: String?
@@ -79,15 +87,7 @@ enum SSHProbe {
             guard words.count >= 3 else { return nil }
             id = String(words[0])
             cpuPercent = words[1].hasSuffix("%") ? Double(words[1].dropLast()) : nil
-            memoryBytes = words.last == "0B" ? nil : Self.bytes(words[2])
-        }
-
-        private static func bytes(_ text: Substring) -> Double? {
-            let unit = text.drop { $0.isNumber || $0 == "." }
-            let scales: [Substring: Double] = ["B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12,
-                                               "KiB": 1024, "MiB": 1_048_576, "GiB": 1_073_741_824, "TiB": 1_099_511_627_776]
-            guard let scale = scales[unit], let value = Double(text.dropLast(unit.count)) else { return nil }
-            return value * scale
+            memoryBytes = words.last == "0B" ? nil : SSHProbe.bytes(words[2])
         }
     }
 
@@ -134,10 +134,19 @@ enum SSHProbe {
         return String(text.dropFirst().dropLast())
     }
 
-    static let script = #"""
-    # ranger-sample-v1
+    static let shell = #"""
     [ -z "${ZSH_VERSION:-}" ] || emulate sh
     export LC_ALL=C
+    docker_within() {
+        seconds=$1
+        shift
+        if command -v timeout >/dev/null 2>&1; then timeout "$seconds" docker "$@"; else docker "$@"; fi
+    }
+    """#
+
+    static let script = #"""
+    # ranger-sample-v1
+    \#(shell)
     [ "$(uname -s)" = Linux ] && [ -r /proc/meminfo ] || exit 1
     counters() {
         awk -v pass="$1" '{print "uptime." pass "=" $1}' /proc/uptime
@@ -181,15 +190,11 @@ enum SSHProbe {
             esac
         done
     } | awk '/^-?[0-9]+$/ && $1>=-50000 && $1<=200000 {if (!seen || $1+0>t) t=$1+0; seen=1} END {if(seen) print "temperature=" t/1000}'
-    docker_within() {
-        seconds=$1
-        shift
-        if command -v timeout >/dev/null 2>&1; then timeout "$seconds" docker "$@"; else docker "$@"; fi
-    }
     if docker_within 5 ps -a --no-trunc --format '{{json .}}' 2>/dev/null; then
         echo docker=ok
         version=$(docker_within 2 version --format '{{.Server.Version}}' 2>/dev/null) && printf 'dockerversion=%s\n' "$version"
-        images=$(docker_within 3 image ls -q --no-trunc 2>/dev/null) &&
+        # Docker 29 lists untagged images only on request.
+        images=$(docker_within 3 image ls -q --no-trunc 2>/dev/null && docker_within 3 image ls -q --no-trunc --filter dangling=true 2>/dev/null) &&
             printf '%s\n' "$images" | awk 'NF && !seen[$1]++ {count++} END {print "images=" count+0}'
         docker_within 5 stats --no-stream --no-trunc --format 'stats={{.ID}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null
     else

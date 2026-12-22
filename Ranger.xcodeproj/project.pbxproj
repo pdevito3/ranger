@@ -13,18 +13,22 @@
 		09E263807D563B20800084E4 /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F01F3E05408073BE299691 /* Credentials.swift */; };
 		0F03F3D94764AE93F0C64D5C /* RangerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C2711A3566BD314C792AA62 /* RangerUITests.swift */; };
 		1013DC82FB4D00B907744F87 /* SSHConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05BA83B0470B263CDA373F07 /* SSHConnection.swift */; };
+		156AB6A82E9B3A16667D6141 /* DockerResourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */; };
 		165FAC841AEEF24095317124 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F119A55ABF64C943D0D25 /* ModelTests.swift */; };
 		203B5A6934CB2E74099BFD04 /* SSHMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */; };
+		21A60D0869F12083A9D400E1 /* Loading.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC3A9010672AC846D5C0AAE0 /* Loading.swift */; };
 		2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 158B582CA50AB9AAD0F27376 /* HostDetails.swift */; };
 		2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7226DE61903FE150DA1C5A00 /* Assets.xcassets */; };
 		33E50CB230D8993CB23A7357 /* ServerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0423338E47E78957F5EA0E2C /* ServerCard.swift */; };
 		34EA5DBD6459E9300540C927 /* ContainerActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB53C4268647C2194C184AD3 /* ContainerActions.swift */; };
 		37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
+		38172A5A205A26E1D92B66A4 /* ResourceSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63284C868DF74004853EAB8F /* ResourceSections.swift */; };
 		392B493C88EE53E36229D936 /* MetricsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3416360AC93AA05FDF0A9E85 /* MetricsTab.swift */; };
 		3DA953FBFDC9A735CCBBB681 /* ReadingText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0DEB9C58007BF55C27A44A /* ReadingText.swift */; };
 		431889C6955DA1985A30F1FE /* SSHShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */; };
 		4AE422E200A84B46A764128D /* ComposeProjectPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F93C9944E9674F500B71C44 /* ComposeProjectPage.swift */; };
 		580C6D3F431E5BE6D5AF72D6 /* ContainerCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917921DB99E2BD45B4C02066 /* ContainerCommandTests.swift */; };
+		5B12F2895BC24A672ED28139 /* LoadingContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */; };
 		5FB86D999DCFBD8183A9429F /* SFTPBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2342EFE7C15B290FAE6AE8A6 /* SFTPBrowser.swift */; };
 		62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 376C26DC2F561ABC28137551 /* RangerSettings.swift */; };
 		68F0CDEFCF1CC26D2E29CAA3 /* ContainerPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E1F5148AEBEE18CFB1AE45 /* ContainerPage.swift */; };
@@ -39,6 +43,7 @@
 		91A641DFEE35DABA97A0E80D /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 3371D9237AF05AEBC50531BF /* NIOPosix */; };
 		91AB407AD966DBF115EF9EB0 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2706EB0E75CBA0AB2F12A2A3 /* Models.swift */; };
 		A8F361DFA6A9157AEC1F032F /* MonitorTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA5390370E364F452CBED47 /* MonitorTransport.swift */; };
+		AA504D197D549569955E3E60 /* DockerResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09A140A6AB5FFB17DF3AB73A /* DockerResources.swift */; };
 		ADDD38F791AEAD413E4374CC /* SFTPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48479596BF1B217C308164C8 /* SFTPTests.swift */; };
 		B08B2270791290E8B5592A06 /* SFTPFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B2ECCDE94B523AD36C894CE /* SFTPFiles.swift */; };
 		B4DCC7BEAE32DCAA448A51CA /* TerminalPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16723E1F53431ABE84AD0285 /* TerminalPanel.swift */; };
@@ -98,6 +103,7 @@
 		02F1B8E5C589C338D02158B9 /* SFTPChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPChannel.swift; sourceTree = "<group>"; };
 		0423338E47E78957F5EA0E2C /* ServerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerCard.swift; sourceTree = "<group>"; };
 		05BA83B0470B263CDA373F07 /* SSHConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConnection.swift; sourceTree = "<group>"; };
+		09A140A6AB5FFB17DF3AB73A /* DockerResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerResources.swift; sourceTree = "<group>"; };
 		1384EB9B8A50877FF9308440 /* ServerContainersPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerContainersPage.swift; sourceTree = "<group>"; };
 		158B582CA50AB9AAD0F27376 /* HostDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostDetails.swift; sourceTree = "<group>"; };
 		16723E1F53431ABE84AD0285 /* TerminalPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPanel.swift; sourceTree = "<group>"; };
@@ -108,13 +114,16 @@
 		2B0DEB9C58007BF55C27A44A /* ReadingText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingText.swift; sourceTree = "<group>"; };
 		3416360AC93AA05FDF0A9E85 /* MetricsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricsTab.swift; sourceTree = "<group>"; };
 		376C26DC2F561ABC28137551 /* RangerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerSettings.swift; sourceTree = "<group>"; };
+		438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingContent.swift; sourceTree = "<group>"; };
 		46055038E80A90A1D5E9F16A /* ContainerCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerCommand.swift; sourceTree = "<group>"; };
 		48479596BF1B217C308164C8 /* SFTPTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTests.swift; sourceTree = "<group>"; };
 		5B2ECCDE94B523AD36C894CE /* SFTPFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPFiles.swift; sourceTree = "<group>"; };
 		5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHProbeTests.swift; sourceTree = "<group>"; };
 		5C405259D97717102C1EF719 /* ContainerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerRow.swift; sourceTree = "<group>"; };
 		5D9F119A55ABF64C943D0D25 /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
+		63284C868DF74004853EAB8F /* ResourceSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceSections.swift; sourceTree = "<group>"; };
 		68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHMonitor.swift; sourceTree = "<group>"; };
+		6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerResourceTests.swift; sourceTree = "<group>"; };
 		6F93C9944E9674F500B71C44 /* ComposeProjectPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeProjectPage.swift; sourceTree = "<group>"; };
 		7226DE61903FE150DA1C5A00 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		78FFA54FC5DE1B05D24438CF /* FleetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetStore.swift; sourceTree = "<group>"; };
@@ -138,6 +147,7 @@
 		DB53C4268647C2194C184AD3 /* ContainerActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerActions.swift; sourceTree = "<group>"; };
 		ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RangerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F5D9DB008961DC704CE0E04C /* WidgetCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCache.swift; sourceTree = "<group>"; };
+		FC3A9010672AC846D5C0AAE0 /* Loading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Loading.swift; sourceTree = "<group>"; };
 		FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Ranger.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHShell.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -181,6 +191,7 @@
 			isa = PBXGroup;
 			children = (
 				917921DB99E2BD45B4C02066 /* ContainerCommandTests.swift */,
+				6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */,
 				5D9F119A55ABF64C943D0D25 /* ModelTests.swift */,
 				48479596BF1B217C308164C8 /* SFTPTests.swift */,
 				5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */,
@@ -212,8 +223,10 @@
 				46055038E80A90A1D5E9F16A /* ContainerCommand.swift */,
 				D291E615A02AE8EE2315333D /* ContainerInventory.swift */,
 				27F01F3E05408073BE299691 /* Credentials.swift */,
+				09A140A6AB5FFB17DF3AB73A /* DockerResources.swift */,
 				78FFA54FC5DE1B05D24438CF /* FleetStore.swift */,
 				B4CB81FFC036C4F735F4CDAA /* HistoryMetric.swift */,
+				FC3A9010672AC846D5C0AAE0 /* Loading.swift */,
 				B5068B86042F58DAEDA39FEA /* LocalHistory.swift */,
 				2706EB0E75CBA0AB2F12A2A3 /* Models.swift */,
 				7947FC87F69A9C61DE6E765B /* MonitorClient.swift */,
@@ -252,9 +265,11 @@
 				CE62B2600E47D439998D77B3 /* ContainersTab.swift */,
 				8646716987FCE7D87435E051 /* HistoryPanel.swift */,
 				158B582CA50AB9AAD0F27376 /* HostDetails.swift */,
+				438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */,
 				3416360AC93AA05FDF0A9E85 /* MetricsTab.swift */,
 				90A3B4A7EEDA583860ED4176 /* RangerHome.swift */,
 				376C26DC2F561ABC28137551 /* RangerSettings.swift */,
+				63284C868DF74004853EAB8F /* ResourceSections.swift */,
 				0423338E47E78957F5EA0E2C /* ServerCard.swift */,
 				1384EB9B8A50877FF9308440 /* ServerContainersPage.swift */,
 				2342EFE7C15B290FAE6AE8A6 /* SFTPBrowser.swift */,
@@ -400,6 +415,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				580C6D3F431E5BE6D5AF72D6 /* ContainerCommandTests.swift in Sources */,
+				156AB6A82E9B3A16667D6141 /* DockerResourceTests.swift in Sources */,
 				165FAC841AEEF24095317124 /* ModelTests.swift in Sources */,
 				ADDD38F791AEAD413E4374CC /* SFTPTests.swift in Sources */,
 				DAB7895AF4C7177A6E2DF942 /* SSHProbeTests.swift in Sources */,
@@ -437,10 +453,13 @@
 				81F9AAF466D57ADDB26A2838 /* ContainerRow.swift in Sources */,
 				6E0F0123DFEB989F6E6B86B9 /* ContainersTab.swift in Sources */,
 				09E263807D563B20800084E4 /* Credentials.swift in Sources */,
+				AA504D197D549569955E3E60 /* DockerResources.swift in Sources */,
 				05B6F7C27DB1545A3EEC09DE /* FleetStore.swift in Sources */,
 				C76809765564FD27C32BDA3D /* HistoryMetric.swift in Sources */,
 				E4C92542834B7CBD73158464 /* HistoryPanel.swift in Sources */,
 				2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */,
+				21A60D0869F12083A9D400E1 /* Loading.swift in Sources */,
+				5B12F2895BC24A672ED28139 /* LoadingContent.swift in Sources */,
 				003A81DB70251962DDC4516A /* LocalHistory.swift in Sources */,
 				392B493C88EE53E36229D936 /* MetricsTab.swift in Sources */,
 				91AB407AD966DBF115EF9EB0 /* Models.swift in Sources */,
@@ -450,6 +469,7 @@
 				BC73729242DCF94255DD7CFF /* RangerHome.swift in Sources */,
 				62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */,
 				3DA953FBFDC9A735CCBBB681 /* ReadingText.swift in Sources */,
+				38172A5A205A26E1D92B66A4 /* ResourceSections.swift in Sources */,
 				5FB86D999DCFBD8183A9429F /* SFTPBrowser.swift in Sources */,
 				6AD8CD80FED440077811FF23 /* SFTPChannel.swift in Sources */,
 				B08B2270791290E8B5592A06 /* SFTPFiles.swift in Sources */,
