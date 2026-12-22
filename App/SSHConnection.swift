@@ -261,10 +261,10 @@ private final class SSHOutput: ChannelInboundHandler {
     }
 
     func channelInactive(context: ChannelHandlerContext) {
-        guard exitStatus == 0, let text = String(data: output, encoding: .utf8) else {
+        guard exitStatus == 0 else {
             result.fail(RangerError("The SSH server did not confirm the command completed successfully."))
             return
         }
-        result.succeed(text)
+        result.succeed(String(decoding: output, as: UTF8.self))
     }
 }

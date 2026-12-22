@@ -17,6 +17,10 @@ enum SSHMonitor {
         try DockerNetwork.list(from: await run(DockerNetwork.script, on: host))
     }
 
+    static func logs(of containers: [ManagedContainer], on host: Host) async throws -> ContainerLogs {
+        try ContainerLogs(await run(ContainerLogs.script(ids: containers.map(\.id)), on: host), names: containers.map(\.name))
+    }
+
     static func perform(_ action: ContainerAction, on containers: [ManagedContainer], host: Host) async throws {
         let command = try "docker \(action.rawValue) \(SSHProbe.arguments(containers.map(\.id))) 2>&1; exit 0"
         // `docker restart` waits for each container in turn, by default up to 10 seconds.

@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 : "${RANGER_SIMULATOR:?Set RANGER_SIMULATOR to an available iPhone simulator UDID}"
 work=$(mktemp -d)
 printf '84000\n' > "$work/temperature"
-RANGER_SENSOR="$work/temperature" RANGER_DB="$work/history.sqlite3" RANGER_PORT=18765 \
+# The monitor must not read the containers of this Mac, because test results keep what the app shows.
+DOCKER_HOST="unix://$work/no-docker.sock" RANGER_SENSOR="$work/temperature" RANGER_DB="$work/history.sqlite3" RANGER_PORT=18765 \
     RANGER_INTERVAL=1 RANGER_HOT_SECONDS=2 RANGER_TOKEN=ranger-simulator-integration-token-only \
     python3 Monitor/ranger_monitor.py >"$work/collector.log" 2>&1 &
 collector=$!

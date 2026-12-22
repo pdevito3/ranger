@@ -5,6 +5,7 @@
 """Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
+import itertools
 import json
 from pathlib import Path
 import random
@@ -101,6 +102,22 @@ def listing(command):
     return "\n".join([json.dumps(row) for row in rows] + ["uses=" + " ".join(names) for names in uses.values()] + ["docker=ok"]) + "\n"
 
 
+LOG_READS = itertools.count(1)
+
+
+def logs(ids):
+    read = next(LOG_READS)
+    containers = [next(container for container in CONTAINERS if container.id == id) for id in ids]
+    lines = []
+    for step in range(200 // len(containers)):
+        for number, container in enumerate(containers):
+            text = f"{container.name} request {step + 1} completed in {step * 7 % 90 + 3} ms"
+            if step == 3:
+                text = f"\x1b[33mWARN\x1b[0m {container.name} retried a slow query, read {read}"
+            lines.append(f"2026-01-01T00:{step // 60:02}:{step % 60:02}.{number:09}Z {number} {text}")
+    return "\n".join(lines) + " \udcff\n"
+
+
 def control(action, ids):
     for container in (container for id in ids for container in CONTAINERS if container.id == id):
         if action == "start" and container.name == "nightly-backup":
@@ -159,11 +176,15 @@ async def handle(process):
         process.exit(0)
         return
     action = re.fullmatch(r"docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1; exit 0", process.command)
+    logged = re.search(r"^for id in((?: [0-9a-f]{64})+); do$", process.command, re.MULTILINE)
     if action:
         process.stdout.write("\n".join(control(action[1], action[2].split())) + "\n")
         process.exit(0)
     elif "# ranger-docker-list-v1" in process.command:
         process.stdout.write(listing(process.command))
+        process.exit(0)
+    elif "# ranger-logs-v1" in process.command and logged:
+        process.stdout.write(logs(logged[1].split()))
         process.exit(0)
     elif "# ranger-sample-v1" in process.command:
         process.stdout.write(sample(process.get_extra_info("username")))
@@ -179,7 +200,7 @@ async def main():
     (root / "device-notes.txt").write_text("fixture notes")
     (root / "reports").mkdir()
     async with await asyncssh.create_server(
-        SimulatorServer, "127.0.0.1", 18766, server_host_keys=[key], process_factory=handle,
+        SimulatorServer, "127.0.0.1", 18766, server_host_keys=[key], process_factory=handle, errors="surrogateescape",
         sftp_factory=lambda channel: asyncssh.SFTPServer(channel, chroot=str(root))
     ):
         Path(sys.argv[1]).write_text(key.get_fingerprint("sha256"))

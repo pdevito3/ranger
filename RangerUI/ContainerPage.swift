@@ -22,6 +22,7 @@ struct ContainerPage: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     details(container, host: host)
+                    LogsLink(title: container.name, containers: [container], host: host)
                 } else if host == nil {
                     ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
                 } else {

@@ -21,6 +21,7 @@ struct ComposeProjectPage: View {
                     ContainerActions(name: project.name, containers: project.containers, isWholeProject: true,
                                      host: host, snapshot: snapshot, operation: $operation)
                         .padding(.vertical, 6)
+                    LogsLink(title: project.name, containers: project.containers, host: host)
                     LazyVStack(spacing: 10) {
                         ForEach(project.services) { service in
                             InventorySectionHeader(title: service.name, icon: "circle.grid.cross.fill")

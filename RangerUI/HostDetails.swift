@@ -101,7 +101,7 @@ struct HostDetails: View {
     }
 }
 
-private struct DestinationRow: View {
+struct DestinationRow: View {
     let title: String
     let icon: String
     let color: Color

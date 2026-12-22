@@ -17,6 +17,8 @@ The **Containers** tab groups each server's containers into standalone container
 
 On an SSH host, the page of a server also lists its Docker images, volumes and networks. A container counts as a user of an image, volume or network even when it is stopped. **Size** adds the sizes of all images, so layers that images share count more than once.
 
+Tap **Logs** on a container or a Compose project to read its last 200 log lines. Ranger cuts lines longer than 2,000 bytes. Logs and Docker lists stay in memory and are never saved on the phone.
+
 ## Local history, alerts and widgets
 
 Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The SSH widget displays the most recent phone observation and marks old readings as stale. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
@@ -37,7 +39,7 @@ Settings includes System, Light and Dark appearances, Forest and Ember icons, an
 
 ## Existing collector connections
 
-Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes and networks need an SSH host. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks and logs need an SSH host. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
 
 ## Development
 
