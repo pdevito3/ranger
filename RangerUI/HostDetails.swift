@@ -116,11 +116,12 @@ private struct DestinationRow: View {
                 .font(.system(size: size * 0.45)).foregroundStyle(color)
                 .frame(width: size, height: size)
                 .background(color.opacity(0.18), in: Circle())
+                .accessibilityHidden(true)
             layout {
                 Text(title).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
                 if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
             }
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .contentShape(Rectangle())

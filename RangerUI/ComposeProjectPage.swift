@@ -23,7 +23,7 @@ struct ComposeProjectPage: View {
                     }
                 } else {
                     ContentUnavailableView("Project unavailable", systemImage: "square.3.layers.3d",
-                                           description: Text("Docker no longer lists this project."))
+                                           description: Text(fleet.snapshots[hostID]?.containersError ?? "Docker no longer lists this project."))
                         .padding(.top, 60)
                 }
             }

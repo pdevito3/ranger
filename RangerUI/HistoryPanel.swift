@@ -25,7 +25,11 @@ struct HistoryPanel: View {
             }
         }
         VStack(alignment: .leading, spacing: 14) {
-            Text("History").font(.headline).padding(.horizontal, 16)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) { title; Spacer(minLength: 12); latest(metric) }
+                VStack(alignment: .leading, spacing: 4) { title; latest(metric) }
+            }
+            .padding(.horizontal, 16)
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(metrics, id: \.self) { item in
@@ -48,12 +52,21 @@ struct HistoryPanel: View {
                 } else {
                     chart(segments, of: metric, from: start, to: end)
                 }
-                Text("Gaps mean Ranger was not sampling.").font(.caption).foregroundStyle(.secondary)
+                Text("Gaps mean Ranger has no reading.").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 16)
         .panel()
+    }
+
+    private var title: some View { Text("History").font(.headline) }
+
+    private func latest(_ metric: HistoryMetric) -> some View {
+        Text(metric.latestText(snapshot.sample))
+            .font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
+            .accessibilityLabel("Latest \(metric.rawValue) \(metric.latestText(snapshot.sample))")
+            .accessibilityIdentifier("history-latest")
     }
 
     private func chart(_ segments: [Segment], of metric: HistoryMetric, from start: Double, to end: Double) -> some View {

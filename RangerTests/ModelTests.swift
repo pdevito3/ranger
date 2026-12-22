@@ -90,6 +90,23 @@ struct ModelTests {
         #expect(container("a", state: "dead").actions.isEmpty)
     }
 
+    @Test func smallPercentagesStayDistinctOnTheChartAxis() {
+        #expect([0, 0.5, 1, 1.5].map(HistoryMetric.cpu.text) == ["0%", "0.5%", "1%", "1.5%"])
+    }
+
+    @Test func latestTextNamesEachLineAndMarksUnknownValues() {
+        let reading = Reading(timestamp: 1, temperature: nil, memoryPercent: nil, diskPercent: nil, load: 0.42, freshFor: nil,
+                              network: Throughput(down: 3_640, up: 587))
+        #expect(HistoryMetric.load.latestText(reading) == "0.42")
+        #expect(HistoryMetric.cpu.latestText(reading) == "--")
+        #expect(HistoryMetric.network.latestText(reading) == "Received 3.6 K/s · Sent 587 B/s")
+    }
+
+    @Test @MainActor func workThatNeverAnswersStopsAtItsTimeLimit() async {
+        #expect(await completes(within: .seconds(30)) {})
+        #expect(await !completes(within: .milliseconds(50)) { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } })
+    }
+
     @Test func readingsAreFormattedForTheCard() {
         #expect([0, 587, 3_640, 999_960, 254_400_000].map(ReadingText.rate) == ["0 B/s", "587 B/s", "3.6 K/s", "1 M/s", "254.4 M/s"])
         #expect([8_110_000_000, 12_000_000_000_000].map(ReadingText.size) == ["8.1 GB", "12 TB"])

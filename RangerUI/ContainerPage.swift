@@ -123,6 +123,7 @@ private struct ActionLabel: View {
                 .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(action.color)
                 .frame(width: size, height: size)
                 .background(action.color.opacity(0.16), in: Circle())
+                .accessibilityHidden(true)
             Text(action.title).font(.caption.weight(.medium))
         }
         .frame(minWidth: 60)

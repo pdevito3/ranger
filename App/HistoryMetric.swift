@@ -46,11 +46,19 @@ enum HistoryMetric: String, CaseIterable, Sendable {
 
     func text(_ value: Double) -> String {
         switch self {
-        case .cpu, .memory, .disk: ReadingText.percent(value)
+        case .cpu, .memory, .disk: value.formatted(.number.precision(.fractionLength(0...2))) + "%"
         case .load: value.formatted(.number.precision(.fractionLength(2)))
         case .temperature: ReadingText.temperature(value)
         case .network, .io: ReadingText.rate(value)
         }
+    }
+
+    func latestText(_ reading: Reading) -> String {
+        lines.map { line in
+            let value = line.value(reading).map(text) ?? ReadingText.missing
+            return lines.count == 1 ? value : line.name + " " + value
+        }
+        .joined(separator: " · ")
     }
 
     static func available(in history: [Reading]) -> [HistoryMetric] {
