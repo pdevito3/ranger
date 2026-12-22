@@ -21,21 +21,8 @@ struct LoadingContent<Value, Content: View>: View {
 }
 
 extension View {
-    /// SwiftUI cancels the task of `refreshable` when the load changes the state of the page, so the page owns the task.
-    func pullToRefresh(_ load: @escaping @MainActor () async -> Void) -> some View { modifier(PullToRefresh(load: load)) }
-}
-
-private struct PullToRefresh: ViewModifier {
-    let load: @MainActor () async -> Void
-    @State private var refresh: Task<Void, Never>?
-
-    func body(content: Content) -> some View {
-        content
-            .refreshable {
-                let task = Task { await load() }
-                refresh = task
-                await task.value
-            }
-            .onDisappear { refresh?.cancel() }
+    /// SwiftUI cancels the task of `refreshable` when the load changes the state of the page, so the load has its own task.
+    func pullToRefresh(_ load: @escaping @MainActor () async -> Void) -> some View {
+        refreshable { await Task { await load() }.value }
     }
 }

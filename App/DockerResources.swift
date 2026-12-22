@@ -152,8 +152,6 @@ extension [DockerNetwork] {
     var emptyCount: Int { count { !$0.isBuiltIn && $0.containerCount == 0 } }
 }
 
-/// Docker's own usage counts skip stopped containers or are not available, so each listing also asks
-/// every container, in any state, which resources it uses.
 private struct DockerListing<Row: Decodable> {
     let rows: [Row]
     private let containers: [Set<String>]
@@ -189,7 +187,9 @@ private func listingScript(resources: String, uses: String) -> String {
         ids=$(docker_within 5 ps -aq --no-trunc) || return 1
         [ -z "$ids" ] || docker_within 5 container inspect --format 'uses=\(uses)' $ids
     }
+    started=$(date +%s)
     for attempt in 1 2 3; do
+        [ $(($(date +%s) - started)) -lt 5 ] || break
         output=$(listing 2>/dev/null) || continue
         printf '%s\\ndocker=ok\\n' "$output"
         exit 0

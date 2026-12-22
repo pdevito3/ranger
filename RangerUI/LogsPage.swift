@@ -41,6 +41,7 @@ struct LogsPage: View {
 private struct HostLogs: View {
     let host: Host
     let containers: [ManagedContainer]
+    @Environment(\.scenePhase) private var scenePhase
     @State private var logs = Loading<ContainerLogs>.loading(last: nil)
     @State private var reload = 0
     @State private var query = ""
@@ -64,6 +65,10 @@ private struct HostLogs: View {
             .defaultScrollAnchor(.bottom)
         }
         .background(Color.page)
+        .overlay {
+            // iOS saves an image of the screen for the app switcher, and logs can hold secrets.
+            if scenePhase != .active { Color.page.ignoresSafeArea() }
+        }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter logs")
         .autocorrectionDisabled().textInputAutocapitalization(.never)
         .pullToRefresh { await load() }

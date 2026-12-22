@@ -31,6 +31,11 @@ struct ContainerLogTests {
         #expect(throws: RangerError.self) { try self.logs("failed 0 ", names: ["web"]) }
     }
 
+    @Test func aLogThatRangerDidNotReadSaysWhy() throws {
+        #expect(try logs("2026-01-01T00:00:00.000000001Z 0 ready", "failed 1 The other logs took too long.").failures
+            == ["db: The other logs took too long."])
+    }
+
     @Test func commandsAcceptOnlyFullContainerIDs() throws {
         #expect(try ContainerLogs.script(ids: [String(repeating: "a", count: 64)]).contains("for id in aaaa"))
         for ids in [[], ["web"], [String(repeating: "a", count: 64), "b; reboot"], [String(repeating: "A", count: 64)]] {

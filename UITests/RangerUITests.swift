@@ -228,6 +228,13 @@ final class RangerUITests: XCTestCase {
         start.tap()
         app.alerts["Start forgejo?"].buttons["Start"].tap()
         XCTAssertTrue(app.buttons["action-stop"].waitForExistence(timeout: 20), app.debugDescription)
+        let status = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Up [0-9]+ seconds'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5), app.debugDescription)
+        let firstStatus = status.label
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 400)))
+        let isReadAgain = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", firstStatus), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [isReadAgain], timeout: 15), .completed, "A pull must read the server again")
 
         app.tabBars.buttons["Metrics"].tap()
         open("server-card-" + name, in: app)

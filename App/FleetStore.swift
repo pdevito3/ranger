@@ -194,6 +194,10 @@ final class FleetStore: ObservableObject {
               }) else {
             throw RangerError("This container action is unavailable.")
         }
+        let ids = Set(containers.map(\.id))
+        guard status.containers.filter({ ids.contains($0.id) }).accepting(action).count == ids.count else {
+            throw RangerError("A container changed after you opened this action. Ranger did not send the command. Try again.")
+        }
         do {
             if host.isSSH {
                 guard host.sshControlsEnabled == true else { throw RangerError("Container controls are disabled.") }

@@ -12,6 +12,7 @@ import random
 import re
 import sys
 import time
+from typing import NamedTuple
 
 import asyncssh
 
@@ -23,16 +24,21 @@ SYSTEMS = {
 
 
 class Container:
-    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory=""):
+    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory="", run_of=""):
         self.id = f"{number:x}" * 64
         self.name, self.image, self.ports, self.project = name, image, ports, project
         self.up, self.health, self.cpu, self.memory = up, health, cpu, memory
+        self.run_of, self.seconds = run_of, 0
         self.running, self.exited = bool(up), "Exited (0) 2 days ago"
 
     def row(self):
+        if self.seconds:
+            self.up = f"Up {self.seconds} seconds"
+            self.seconds += 2
         labels = {"org.opencontainers.image.title": self.name}
         if self.project:
-            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.name,
+            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.run_of or self.name,
+                       "com.docker.compose.oneoff": str(bool(self.run_of)),
                        "com.docker.compose.project.config_files": f"/srv/{self.project}/docker-compose.yml"}
         status = self.up + (f" ({self.health})" if self.health else "") if self.running else self.exited
         ports = ", ".join(f"0.0.0.0:{port}/tcp, [::]:{port}/tcp" for port in self.ports.split())
@@ -45,7 +51,7 @@ class Container:
     def command(self, action):
         self.running = action != "stop"
         if self.running:
-            self.up = "Up 2 seconds"
+            self.seconds = 2
         else:
             self.exited = "Exited (0) 1 second ago"
 
@@ -58,19 +64,27 @@ CONTAINERS = [
               health="unhealthy", cpu=1.27, memory="486.3MiB"),
     Container(5, "postgres", "postgres:17-alpine", "", "media", health="healthy", cpu=0.33, memory="96.7MiB"),
     Container(6, "nightly-backup", "restic/restic:0.18.1", project="media", up=""),
+    Container(7, "media-paperless-run-1", "ghcr.io/paperless-ngx/paperless-ngx:latest", project="media", up="", run_of="paperless"),
 ]
 
 
+class Image(NamedTuple):
+    repository: str
+    tag: str
+    size: str
+    age: str
+    containers: list
+
+
 IMAGES = [
-    # repository, tag, size, age, containers
-    ("codeberg.org/forgejo/forgejo", "16", "194MB", "2 weeks ago", [3]),
-    ("codeberg.org/forgejo/forgejo", "<none>", "193MB", "3 months ago", []),
-    ("ghcr.io/paperless-ngx/paperless-ngx", "latest", "1.42GB", "9 days ago", [4]),
-    ("jellyfin/jellyfin", "10.11", "1.21GB", "4 weeks ago", [2]),
-    ("portainer/agent", "2.33.5", "172MB", "5 weeks ago", [1]),
-    ("postgres", "17-alpine", "279MB", "6 weeks ago", [5]),
-    ("restic/restic", "0.18.1", "58.6MB", "4 months ago", [6]),
-    ("<none>", "<none>", "612MB", "7 weeks ago", []),
+    Image("codeberg.org/forgejo/forgejo", "16", "194MB", "2 weeks ago", [3]),
+    Image("codeberg.org/forgejo/forgejo", "<none>", "193MB", "3 months ago", []),
+    Image("ghcr.io/paperless-ngx/paperless-ngx", "latest", "1.42GB", "9 days ago", [4, 7]),
+    Image("jellyfin/jellyfin", "10.11", "1.21GB", "4 weeks ago", [2]),
+    Image("portainer/agent", "2.33.5", "172MB", "5 weeks ago", [1]),
+    Image("postgres", "17-alpine", "279MB", "6 weeks ago", [5]),
+    Image("restic/restic", "0.18.1", "58.6MB", "4 months ago", [6]),
+    Image("<none>", "<none>", "612MB", "7 weeks ago", []),
 ]
 VOLUMES = [("media_library", [2]), ("media_postgres", [5, 6]), ("d4" * 32, [4]), ("old_downloads", [])]
 NETWORKS = [("bridge", "bridge", "172.17.0.0/16", [1]), ("host", "host", "", []), ("none", "null", "", []),
@@ -86,11 +100,11 @@ def listing(command):
 
     rows = []
     if "docker_within 5 image ls" in command:
-        for number, (repository, tag, size, age, containers) in enumerate(IMAGES):
-            row = {"ID": f"sha256:{number + 10:02x}" + f"{number:x}7c1" * 15 + "ab", "Repository": repository, "Tag": tag,
-                   "Size": size, "CreatedSince": age}
-            use(row["ID"], containers)
-            rows += [row] * (2 if repository == "<none>" else 1)
+        for number, image in enumerate(IMAGES):
+            row = {"ID": f"sha256:{number + 10:02x}" + f"{number:x}7c1" * 15 + "ab", "Repository": image.repository, "Tag": image.tag,
+                   "Size": image.size, "CreatedSince": image.age}
+            use(row["ID"], image.containers)
+            rows += [row] * (2 if image.repository == "<none>" else 1)
     elif "docker_within 5 volume ls" in command:
         for name, containers in VOLUMES:
             use(name, containers)

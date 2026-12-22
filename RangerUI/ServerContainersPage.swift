@@ -226,12 +226,12 @@ private struct ProjectLink: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 7) {
                         Text(project.name).font(.callout.weight(.semibold))
-                        Text("\(project.runningCount)/\(project.containers.count)")
+                        Text("\(project.runningCount)/\(project.serviceContainers.count)")
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(project.severity.color)
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(project.severity.color.opacity(0.18), in: Capsule())
-                            .accessibilityLabel("\(project.runningCount) of \(project.containers.count) running")
+                            .accessibilityLabel("\(project.runningCount) of \(project.serviceContainers.count) running")
                     }
                     HStack(spacing: 4) {
                         ForEach(project.containers.prefix(12)) { container in

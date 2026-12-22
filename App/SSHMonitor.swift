@@ -24,7 +24,12 @@ enum SSHMonitor {
     static func perform(_ action: ContainerAction, on containers: [ManagedContainer], host: Host) async throws {
         let command = try "docker \(action.rawValue) \(SSHProbe.arguments(containers.map(\.id))) 2>&1; exit 0"
         // `docker restart` waits for each container in turn, by default up to 10 seconds.
-        let output = try await run(command, on: host, seconds: 60 + 15 * Int64(containers.count))
+        let output: String
+        do {
+            output = try await run(command, on: host, seconds: 60 + 15 * Int64(containers.count))
+        } catch let error as RangerError where error == SSHConnection.timedOut {
+            throw RangerError("Docker did not finish in time. Some containers can be unchanged. Refresh to see their state.")
+        }
         if let failure = action.failure(in: output, for: containers) { throw RangerError(failure) }
     }
 

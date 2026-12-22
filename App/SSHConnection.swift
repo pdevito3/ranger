@@ -7,6 +7,7 @@ import NIOSSH
 enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
+    static let timedOut = RangerError("The SSH request timed out.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
     private static func inPlainWords(_ error: Error) -> Error {
@@ -87,7 +88,7 @@ enum SSHConnection {
             }
             let deadline = timeout.map { duration in
                 loop.scheduleTask(in: duration) {
-                    request.result.fail(RangerError("The SSH request timed out."))
+                    request.result.fail(timedOut)
                 }
             }
             request.result.futureResult.whenComplete { _ in

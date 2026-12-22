@@ -37,7 +37,7 @@ struct SSHProbeTests {
     temperature=48.5
     {"ID":"\(api)","Names":"api","Image":"api:1","State":"running","Status":"Up 3 days (healthy)",\
     "Ports":"0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 53:53/udp, 0.0.0.0:53->53/udp, 9000/tcp",\
-    "Labels":"maintainer=Ada, Grace,com.docker.compose.project=media,com.docker.compose.service=web,\
+    "Labels":"maintainer=Ada, Grace,com.docker.compose.project=media,com.docker.compose.service=web,com.docker.compose.oneoff=True,\
     com.docker.compose.project.config_files=/srv/compose.yml,/srv/override.yml,com.docker.compose.version=2"}
     {"ID":"\(job)","Names":"job","Image":"job:1","State":"exited","Status":"Exited (0) 2 days ago","Ports":"","Labels":""}
     docker=ok
@@ -108,6 +108,7 @@ struct SSHProbeTests {
         let api = try #require(containers.first)
         #expect(api.ports?.map(\.label) == ["53:53/udp", "8080:80"])
         #expect(api.project == "media" && api.service == "web")
+        #expect(api.isOneOff == true)
         #expect(api.composeFile == "/srv/compose.yml,/srv/override.yml")
         #expect(api.cpuPercent == 142.5)
         #expect(api.memoryBytes == 327_680_000)

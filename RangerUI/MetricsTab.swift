@@ -34,7 +34,7 @@ struct MetricsTab: View {
                     }
                 }
             }
-            .refreshable { await fleet.refresh() }
+            .pullToRefresh { await fleet.refresh() }
             .navigationTitle("Metrics")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

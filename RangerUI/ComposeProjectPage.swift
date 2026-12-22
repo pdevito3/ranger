@@ -18,10 +18,10 @@ struct ComposeProjectPage: View {
                     ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
                 } else if let host, let snapshot = fleet.snapshots[hostID], let project {
                     header(project)
-                    ContainerActions(name: project.name, containers: project.containers, isWholeProject: true,
+                    ContainerActions(name: project.name, containers: project.serviceContainers, isWholeProject: true,
                                      host: host, snapshot: snapshot, operation: $operation)
                         .padding(.vertical, 6)
-                    LogsLink(title: project.name, containers: project.containers, host: host)
+                    LogsLink(title: project.name, containers: project.serviceContainers, host: host)
                     LazyVStack(spacing: 10) {
                         ForEach(project.services) { service in
                             InventorySectionHeader(title: service.name, icon: "circle.grid.cross.fill")
@@ -39,7 +39,7 @@ struct ComposeProjectPage: View {
         .background(Color.page)
         .navigationTitle(projectName)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { if let host { await fleet.refresh(host) } }
+        .pullToRefresh { if let host { await fleet.refresh(host) } }
         .confirms($operation)
     }
 
@@ -55,7 +55,7 @@ struct ComposeProjectPage: View {
     private func count(_ project: ComposeProject) -> some View {
         HStack(spacing: 10) {
             StatusDot(color: project.severity.color)
-            Text("\(project.runningCount)/\(project.containers.count) running")
+            Text("\(project.runningCount)/\(project.serviceContainers.count) running")
                 .font(.callout.weight(.medium)).foregroundStyle(project.severity.color)
                 .accessibilityIdentifier("project-running")
         }

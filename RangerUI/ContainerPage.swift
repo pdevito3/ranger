@@ -36,7 +36,7 @@ struct ContainerPage: View {
         .background(Color.page)
         .navigationTitle(container?.name ?? "Container")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { if let host { await fleet.refresh(host) } }
+        .pullToRefresh { if let host { await fleet.refresh(host) } }
         .confirms($operation)
     }
 

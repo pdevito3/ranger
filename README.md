@@ -17,7 +17,7 @@ The **Containers** tab groups each server's containers into standalone container
 
 On an SSH host, the page of a server also lists its Docker images, volumes and networks. A container counts as a user of an image, volume or network even when it is stopped. **Size** adds the sizes of all images, so layers that images share count more than once.
 
-Tap **Logs** on a container or a Compose project to read its last 200 log lines. Ranger cuts lines longer than 2,000 bytes. Logs and Docker lists stay in memory and are never saved on the phone.
+Tap **Logs** on a container or a Compose project to read its last 200 log lines. Project actions, project logs and the running count leave out containers that `docker compose run` made. Ranger cuts lines longer than 2,000 bytes. Logs and Docker lists stay in memory and are never saved on the phone. Ranger hides the logs when you leave the app.
 
 ## Local history, alerts and widgets
 

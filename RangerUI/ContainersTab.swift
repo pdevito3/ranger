@@ -26,7 +26,7 @@ struct ContainersTab: View {
                                            description: Text("Add a server in Metrics to see its containers."))
                 }
             }
-            .refreshable { await fleet.refresh() }
+            .pullToRefresh { await fleet.refresh() }
             .navigationTitle("Containers")
         }
     }

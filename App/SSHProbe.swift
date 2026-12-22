@@ -95,7 +95,8 @@ enum SSHProbe {
         let labels = composeLabels(row.Labels ?? "")
         return ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status,
                                 ports: publishedPorts(row.Ports ?? ""), project: labels["project"], service: labels["service"],
-                                composeFile: labels["project.config_files"], cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes)
+                                composeFile: labels["project.config_files"], isOneOff: labels["oneoff"].map { $0 == "True" },
+                                cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes)
     }
 
     /// Docker joins labels with commas and does not escape commas inside a value,

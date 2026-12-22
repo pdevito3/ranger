@@ -70,7 +70,6 @@ struct ContainerActions: View {
 }
 
 extension View {
-    /// Belongs on the page and not on the buttons, because a refresh can remove the buttons before the action ends.
     func confirms(_ operation: Binding<ContainerOperation>) -> some View { modifier(OperationAlerts(operation: operation)) }
 }
 
