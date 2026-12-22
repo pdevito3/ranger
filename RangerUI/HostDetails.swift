@@ -18,7 +18,6 @@ struct HostDetails: View {
                         notices(host)
                         if let snapshot = fleet.snapshots[host.id] {
                             HistoryPanel(snapshot: snapshot, maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow)
-                            ContainerPanel(host: host, snapshot: snapshot, reachable: fleet.errors[host.id] == nil && !snapshot.sample.isStale)
                         }
                         destinations(host)
                         VStack(spacing: 4) {
@@ -67,31 +66,29 @@ struct HostDetails: View {
 
     @ViewBuilder
     private func notices(_ host: Host) -> some View {
-        if let failure = fleet.errors[host.id] {
-            NoticePanel(title: "Offline", icon: "wifi.exclamationmark", severity: .critical, details: [failure])
-        }
+        ConnectionNotice(host: host)
         if let warning = fleet.historyWarnings[host.id] {
             NoticePanel(title: "History", icon: "externaldrive.badge.exclamationmark", severity: .elevated, details: [warning])
         }
-        if let snapshot = fleet.snapshots[host.id] {
-            if snapshot.sample.isStale, fleet.errors[host.id] == nil {
-                NoticePanel(title: "Stale readings", icon: "clock.badge.exclamationmark", severity: .elevated,
-                            details: ["Refresh to check the server."])
-            }
-            if !snapshot.alerts.isEmpty {
-                NoticePanel(title: "Alerts", icon: "bell.badge.fill", severity: .elevated, details: snapshot.alerts)
-            }
+        if let alerts = fleet.snapshots[host.id]?.alerts, !alerts.isEmpty {
+            NoticePanel(title: "Alerts", icon: "bell.badge.fill", severity: .elevated, details: alerts)
         }
     }
 
     private func destinations(_ host: Host) -> some View {
         VStack(spacing: 0) {
+            NavigationLink { ServerContainersPage(hostID: host.id) } label: {
+                DestinationRow(title: "Containers", icon: "shippingbox.fill", color: .action,
+                               detail: fleet.snapshots[host.id]?.inventory.map { "\($0.count(.running)) running" })
+            }
+            .accessibilityIdentifier("open-containers")
+            Divider().padding(.leading, 58)
             if host.isSSH {
                 Button { browsingFiles = true } label: {
                     DestinationRow(title: "Browse files", icon: "folder.fill", color: .cyan)
                 }
                 .accessibilityIdentifier("browse-files")
-                Divider().padding(.leading, 60)
+                Divider().padding(.leading, 58)
             }
             Button { showingTerminal = true } label: {
                 DestinationRow(title: "Open terminal", icon: "apple.terminal.fill", color: .indigo)
@@ -123,71 +120,5 @@ private struct DestinationRow: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .contentShape(Rectangle())
-    }
-}
-
-private struct ContainerPanel: View {
-    @EnvironmentObject var fleet: FleetStore
-    let host: Host
-    let snapshot: Snapshot
-    let reachable: Bool
-    @State private var pending: ContainerRequest?
-    @State private var executing = false
-    @State private var failure: String?
-
-    private struct ContainerRequest: Identifiable {
-        let action: ContainerAction
-        let container: ManagedContainer
-        var id: String { action.rawValue + container.id }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Containers", systemImage: "shippingbox").font(.headline)
-            if let error = snapshot.containersError {
-                Text(error).font(.footnote).foregroundStyle(.secondary)
-            } else if snapshot.containers.isEmpty {
-                Text("No containers reported.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            ForEach(snapshot.containers, id: \.id) { container in
-                Divider()
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(container.name).font(.subheadline.bold())
-                        Text(container.image).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        Text(container.status ?? container.state.capitalized)
-                            .font(.caption)
-                            .foregroundStyle(container.alert == nil ? Color.secondary : .orange)
-                    }
-                    Spacer()
-                    if snapshot.controlsEnabled == true {
-                        Menu {
-                            ForEach(container.actions, id: \.self) { actionButton($0, container) }
-                        } label: { Label("Actions for \(container.name)", systemImage: "ellipsis.circle").labelStyle(.iconOnly).padding(6) }
-                        .disabled(executing || !reachable || snapshot.containersError != nil)
-                    }
-                }
-            }
-        }
-        .padding(16).panel()
-        .alert(item: $pending) { request in
-            Alert(title: Text("\(request.action.rawValue.capitalized) \(request.container.name)?"),
-                  message: Text("This changes the container on \(host.name)."),
-                  primaryButton: .default(Text(request.action.rawValue.capitalized)) {
-                      executing = true
-                      Task {
-                          defer { executing = false }
-                          do { try await fleet.command(request.action, container: request.container, host: host) }
-                          catch { failure = error.localizedDescription }
-                      }
-                  }, secondaryButton: .cancel())
-        }
-        .alert("Container action failed", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK") { failure = nil }
-        } message: { Text(failure ?? "") }
-    }
-
-    private func actionButton(_ action: ContainerAction, _ container: ManagedContainer) -> some View {
-        Button(action.rawValue.capitalized) { pending = ContainerRequest(action: action, container: container) }
     }
 }

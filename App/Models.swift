@@ -112,6 +112,9 @@ struct Snapshot: Codable, Sendable {
     let containersError: String?
     private(set) var system: SystemInfo? = nil
 
+    /// Nil when Docker could not be read. An empty list means that the server has no containers.
+    var inventory: [ManagedContainer]? { containersError == nil ? containers : nil }
+
     func replacingHistory(_ readings: [Reading]) -> Snapshot {
         var snapshot = self
         snapshot.history = readings

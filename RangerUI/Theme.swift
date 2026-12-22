@@ -11,6 +11,7 @@ extension Color {
 
     static let page = Color(uiColor: .systemGroupedBackground)
     static let panel = Color(uiColor: .secondarySystemGroupedBackground)
+    static let action = Color(light: 0x1F66D6, dark: 0x3F82F7)
     static let incoming = Color(light: 0x0B7A75, dark: 0x5CC8BE)
     static let outgoing = Color(light: 0x1F66D6, dark: 0x5292F2)
 }
@@ -105,7 +106,7 @@ extension View {
             .overlay { shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
     }
 
-    func panel(radius: CGFloat = 22) -> some View {
+    func panel(radius: CGFloat = 24) -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.panel, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }

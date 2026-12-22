@@ -97,7 +97,7 @@ private struct ServerCardHeader: View {
                 }
             }
             .scaledFont(11.5, .medium).foregroundStyle(.secondary)
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.85)
         }
         .accessibilityIdentifier("server-status")
     }
