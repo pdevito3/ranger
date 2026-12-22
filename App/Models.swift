@@ -59,9 +59,7 @@ struct Host: Codable, Identifiable, Equatable {
 }
 
 struct Throughput: Codable, Equatable, Sendable {
-    /// Bytes per second received or read.
     let down: Double
-    /// Bytes per second sent or written.
     let up: Double
 }
 
@@ -97,7 +95,6 @@ struct SystemInfo: Codable, Equatable, Sendable {
     private(set) var dockerVersion: String? = nil
     private(set) var imageCount: Int? = nil
 
-    /// "Debian GNU/Linux 12 (bookworm)" is too long for a card, so this gives "Debian 12".
     var shortName: String? {
         osName?.replacing(" GNU/Linux", with: "").replacing(" LTS", with: "").replacing(#/ \(.*\)$/#, with: "")
     }
@@ -112,7 +109,6 @@ struct Snapshot: Codable, Sendable {
     let containersError: String?
     private(set) var system: SystemInfo? = nil
 
-    /// Nil when Docker could not be read. An empty list means that the server has no containers.
     var inventory: [ManagedContainer]? { containersError == nil ? containers : nil }
 
     func replacingHistory(_ readings: [Reading]) -> Snapshot {

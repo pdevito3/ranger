@@ -179,7 +179,7 @@ private struct UsageRing: View {
     }
 }
 
-/// An arc that starts at the top and fills counterclockwise. Its width follows the diameter.
+/// An arc that starts at the top and fills counterclockwise.
 private struct RingShape: Shape {
     let fraction: Double
 
@@ -231,7 +231,6 @@ private struct ThroughputTile: View {
     }
 }
 
-/// Shows the shape of the latest readings, evenly spaced. The history chart shows their times and gaps.
 private struct Sparkline: View {
     let readings: [Throughput]
 

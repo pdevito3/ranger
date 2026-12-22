@@ -156,7 +156,7 @@ final class FleetStore: ObservableObject {
             record("Received monitor status")
             var alerts = status.alerts
             if status.sample.isStale { alerts.append("Monitor samples are stale.") }
-            deliver(host, alerts: alerts, inventoryKnown: status.containersError == nil)
+            startDelivery(host, alerts: alerts, inventoryKnown: status.containersError == nil)
         } catch {
             guard generations[host.id] == generation, !Task.isCancelled else { return }
             let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
@@ -170,7 +170,7 @@ final class FleetStore: ObservableObject {
             errors[host.id] = message
             publishWidget()
             record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
-            deliver(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
+            startDelivery(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
         }
     }
 
@@ -216,8 +216,7 @@ final class FleetStore: ObservableObject {
         } catch { record("Notification authorization failed") }
     }
 
-    /// Polling must continue when the notification service is slow or does not answer, so a refresh does not wait for this.
-    private func deliver(_ host: Host, alerts: [String], inventoryKnown: Bool) {
+    private func startDelivery(_ host: Host, alerts: [String], inventoryKnown: Bool) {
         guard deliveries[host.id] == nil else { return }
         deliveries[host.id] = Task {
             await notify(host, alerts: alerts, inventoryKnown: inventoryKnown)

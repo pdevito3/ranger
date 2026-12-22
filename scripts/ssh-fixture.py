@@ -2,10 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["asyncssh==2.25.0"]
 # ///
-"""Loopback SSH server for the simulator. Returns synthetic Linux readings.
-
-The account "ranger" logs in to a Debian host with Docker, and "ubuntu" to an Ubuntu host with the same containers.
-"""
+"""Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
 import json
@@ -64,13 +61,12 @@ CONTAINERS = [
 
 
 def sample(system):
-    """Counters move by a rate that changes every minute, so each history point differs."""
     os_id, os_name, uptime = SYSTEMS[system]
-    minute = random.Random(f"{system} {int(time.time()) // 60}")
+    noise = random.Random(f"{system} {int(time.time()) // 60}")
     uptime += time.monotonic()
-    busy = minute.randint(8, 60)
-    received, sent = minute.randint(2_000, 24_000), minute.randint(1_000, 18_000)
-    read, written = minute.choice([0, 0, 0, 36, 480]), minute.choice([20, 90, 500, 1900])
+    busy = noise.randint(8, 60)
+    received, sent = noise.randint(2_000, 24_000), noise.randint(1_000, 18_000)
+    read, written = noise.choice([0, 0, 0, 36, 480]), noise.choice([20, 90, 500, 1900])
     lines = [f"timestamp={int(time.time())}", "physical= eth0"]
     for step in (0, 1):
         lines += [
@@ -82,8 +78,8 @@ def sample(system):
         ]
     lines += [
         f'os.PRETTY_NAME="{os_name}"', f"os.ID={os_id}", "cores=4", "memorykb=7910156",
-        f"memory={minute.uniform(64, 68):.2f}", "diskkb=11718750000", "disk=17.20",
-        f"load={minute.uniform(0.1, 0.9):.2f}", f"temperature={minute.uniform(42, 47):.1f}",
+        f"memory={noise.uniform(64, 68):.2f}", "diskkb=11718750000", "disk=17.20",
+        f"load={noise.uniform(0.1, 0.9):.2f}", f"temperature={noise.uniform(42, 47):.1f}",
         *(container.row() for container in CONTAINERS), "docker=ok", "dockerversion=29.1.0", "images=30",
         *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / 7.544GiB" for container in CONTAINERS if container.running),
     ]

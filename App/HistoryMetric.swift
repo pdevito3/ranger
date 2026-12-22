@@ -6,7 +6,6 @@ struct HistoryPoint: Equatable, Sendable {
 }
 
 extension [Reading] {
-    /// Splits readings wherever the value is missing or the wait between two readings exceeds `maximumGap`.
     func segments(maximumGap: TimeInterval, value: (Reading) -> Double?) -> [[HistoryPoint]] {
         var segments: [[HistoryPoint]] = []
         var segment: [HistoryPoint] = []

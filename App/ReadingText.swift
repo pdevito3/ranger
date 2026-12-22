@@ -33,8 +33,8 @@ enum ReadingText {
 
     private static func scaled(_ amount: Double, units: [String]) -> String {
         var (value, unit) = (amount, 0)
-        // 999.95 would print as "1,000", so step up to the next unit first.
-        while value >= (unit == 0 ? 999.5 : 999.95), unit < units.count - 1 {
+        var smallestShownAs1000: Double { unit == 0 ? 999.5 : 999.95 }
+        while value >= smallestShownAs1000, unit < units.count - 1 {
             value /= 1000
             unit += 1
         }

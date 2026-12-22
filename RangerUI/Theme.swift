@@ -36,7 +36,6 @@ extension WidgetHostSummary.Health {
         }
     }
 
-    /// Offline and stale servers keep their last readings on screen, dimmed.
     var isCurrent: Bool { self == .healthy || self == .alert }
 
     func label(alertCount: Int) -> String {
@@ -133,7 +132,6 @@ struct ServerIcon: View {
     }
 }
 
-/// Sits at the middle of the first line of text beside it.
 struct HealthDot: View {
     let color: Color
     @ScaledMetric(relativeTo: .caption2) private var size: CGFloat = 6

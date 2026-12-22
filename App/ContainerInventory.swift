@@ -15,7 +15,6 @@ enum ContainerFilter: String, CaseIterable, Sendable {
 extension [ManagedContainer] {
     func count(_ filter: ContainerFilter) -> Int { count(where: filter.includes) }
 
-    /// Nil when Docker reported no usage at all, so an unknown total never reads as zero.
     var totalCPUPercent: Double? { total(\.cpuPercent) }
     var totalMemoryBytes: Double? { total(\.memoryBytes) }
 
@@ -75,7 +74,6 @@ struct ContainerInventory: Equatable, Sendable {
 
     var isEmpty: Bool { standalone.isEmpty && projects.isEmpty }
 
-    /// A project stays whole when one of its containers matches, so its running count keeps its meaning.
     func matching(_ filter: ContainerFilter, query: String) -> ContainerInventory {
         let text = query.trimmingCharacters(in: .whitespaces)
         func matches(_ container: ManagedContainer) -> Bool {
