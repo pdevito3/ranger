@@ -57,6 +57,11 @@ enum SSHProbe {
         id.utf8.count == 64 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
+    static func arguments(_ containerIDs: [String]) throws -> String {
+        guard !containerIDs.isEmpty, containerIDs.allSatisfy(isContainerID) else { throw RangerError("Invalid container ID.") }
+        return containerIDs.joined(separator: " ")
+    }
+
     private struct DockerRow: Decodable {
         let ID, Names, Image, State: String
         let Status, Ports, Labels: String?

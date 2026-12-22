@@ -4,6 +4,7 @@ struct ComposeProjectPage: View {
     @EnvironmentObject private var fleet: FleetStore
     let hostID: UUID
     let projectName: String
+    @State private var operation = ContainerOperation.idle
 
     var body: some View {
         let host = fleet.hosts.first { $0.id == hostID }
@@ -15,8 +16,11 @@ struct ComposeProjectPage: View {
                 if let host { ConnectionNotice(host: host) }
                 if host == nil {
                     ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
-                } else if let project {
+                } else if let host, let snapshot = fleet.snapshots[hostID], let project {
                     header(project)
+                    ContainerActions(name: project.name, containers: project.containers, isWholeProject: true,
+                                     host: host, snapshot: snapshot, operation: $operation)
+                        .padding(.vertical, 6)
                     LazyVStack(spacing: 10) {
                         ForEach(project.services) { service in
                             InventorySectionHeader(title: service.name, icon: "circle.grid.cross.fill")
@@ -35,6 +39,7 @@ struct ComposeProjectPage: View {
         .navigationTitle(projectName)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { if let host { await fleet.refresh(host) } }
+        .confirms($operation)
     }
 
     private func header(_ project: ComposeProject) -> some View {

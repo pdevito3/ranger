@@ -4,9 +4,7 @@ struct ContainerPage: View {
     @EnvironmentObject private var fleet: FleetStore
     let hostID: UUID
     let containerID: String
-    @State private var pending: ContainerAction?
-    @State private var executing = false
-    @State private var failure: String?
+    @State private var operation = ContainerOperation.idle
 
     var body: some View {
         let host = fleet.hosts.first { $0.id == hostID }
@@ -17,7 +15,7 @@ struct ContainerPage: View {
                 if let host { ConnectionNotice(host: host) }
                 if let host, let snapshot, let container {
                     header(container)
-                    actions(container, host: host, snapshot: snapshot)
+                    ContainerActions(name: container.name, containers: [container], host: host, snapshot: snapshot, operation: $operation)
                     HStack(spacing: 8) {
                         StatTile(title: "CPU", icon: "cpu", color: .action, value: container.cpuPercent.map(ReadingText.usage))
                         StatTile(title: "Memory", icon: "memorychip", color: .purple, value: container.memoryBytes.map(ReadingText.size))
@@ -38,25 +36,7 @@ struct ContainerPage: View {
         .navigationTitle(container?.name ?? "Container")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { if let host { await fleet.refresh(host) } }
-        .alert(item: $pending) { action in
-            Alert(title: Text("\(action.title) \(container?.name ?? "container")?"),
-                  message: Text("This changes the container on \(host?.name ?? "the server")."),
-                  primaryButton: .default(Text(action.title)) {
-                      if let host, let container { perform(action, on: container, host: host) }
-                  }, secondaryButton: .cancel())
-        }
-        .alert("Container action failed", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK") { failure = nil }
-        } message: { Text(failure ?? "") }
-    }
-
-    private func perform(_ action: ContainerAction, on container: ManagedContainer, host: Host) {
-        executing = true
-        Task {
-            defer { executing = false }
-            do { try await fleet.command(action, container: container, host: host) }
-            catch { failure = error.localizedDescription }
-        }
+        .confirms($operation)
     }
 
     private func header(_ container: ManagedContainer) -> some View {
@@ -73,26 +53,6 @@ struct ContainerPage: View {
         }
         .padding(18)
         .panel()
-    }
-
-    @ViewBuilder
-    private func actions(_ container: ManagedContainer, host: Host, snapshot: Snapshot) -> some View {
-        if snapshot.controlsEnabled == true {
-            let isUnavailable = executing || fleet.errors[host.id] != nil || snapshot.sample.isStale
-            HStack(spacing: 36) {
-                ForEach(container.actions, id: \.self) { action in
-                    Button { pending = action } label: { ActionLabel(action: action) }
-                        .buttonStyle(CardButtonStyle())
-                        .accessibilityIdentifier("action-" + action.rawValue)
-                }
-            }
-            .opacity(isUnavailable ? 0.3 : 1)
-            .overlay { if executing { ProgressView() } }
-            .disabled(isUnavailable)
-        } else if host.isSSH {
-            Text("To start, stop, or restart containers, turn on Allow container actions in Edit server.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
     }
 
     private func details(_ container: ManagedContainer, host: Host) -> some View {
@@ -112,48 +72,6 @@ struct ContainerPage: View {
             DetailRow("ID", String(container.id.prefix(12)), isLast: true)
         }
         .panel()
-    }
-}
-
-private struct ActionLabel: View {
-    let action: ContainerAction
-    @ScaledMetric private var size: CGFloat = 44
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: action.icon)
-                .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(action.color)
-                .frame(width: size, height: size)
-                .background(action.color.opacity(0.16), in: Circle())
-                .accessibilityHidden(true)
-            Text(action.title).font(.caption.weight(.medium))
-        }
-        .frame(minWidth: 60)
-        .contentShape(Rectangle())
-    }
-}
-
-extension ContainerAction: Identifiable {
-    var id: Self { self }
-}
-
-private extension ContainerAction {
-    var title: String { rawValue.capitalized }
-
-    var icon: String {
-        switch self {
-        case .start: "play.fill"
-        case .stop: "stop.fill"
-        case .restart: "arrow.clockwise"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .start: Severity.normal.color
-        case .stop: Severity.elevated.color
-        case .restart: .action
-        }
     }
 }
 

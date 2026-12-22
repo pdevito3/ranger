@@ -44,7 +44,7 @@ class Container:
     def command(self, action):
         self.running = action != "stop"
         if self.running:
-            self.up, self.health = "Up 2 seconds", ""
+            self.up = "Up 2 seconds"
         else:
             self.exited = "Exited (0) 1 second ago"
 
@@ -58,6 +58,15 @@ CONTAINERS = [
     Container(5, "postgres", "postgres:17-alpine", "", "media", health="healthy", cpu=0.33, memory="96.7MiB"),
     Container(6, "nightly-backup", "restic/restic:0.18.1", project="media", up=""),
 ]
+
+
+def control(action, ids):
+    for container in (container for id in ids for container in CONTAINERS if container.id == id):
+        if action == "start" and container.name == "nightly-backup":
+            yield "Error response from daemon: error while mounting volume: no such device"
+        else:
+            container.command(action)
+            yield container.id
 
 
 def sample(system):
@@ -108,11 +117,9 @@ async def handle(process):
                 break
         process.exit(0)
         return
-    action = re.fullmatch(r"docker (start|stop|restart) ([0-9a-f]{64})", process.command)
-    target = next((container for container in CONTAINERS if action and container.id == action[2]), None)
-    if target:
-        target.command(action[1])
-        process.stdout.write(target.id + "\n")
+    action = re.fullmatch(r"docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1; exit 0", process.command)
+    if action:
+        process.stdout.write("\n".join(control(action[1], action[2].split())) + "\n")
         process.exit(0)
     elif "# ranger-sample-v1" in process.command:
         process.stdout.write(sample(process.get_extra_info("username")))

@@ -57,8 +57,8 @@ enum SSHConnection {
         }
     }
 
-    static func run(_ command: String, url: URL, password: String, fingerprint: String) async throws -> String {
-        try await withSession(url: url, password: password, fingerprint: fingerprint) { child, result in
+    static func run(_ command: String, url: URL, password: String, fingerprint: String, timeout: TimeAmount = .seconds(30)) async throws -> String {
+        try await withSession(url: url, password: password, fingerprint: fingerprint, timeout: timeout) { child, result in
             child.eventLoop.makeCompletedFuture {
                 try child.pipeline.syncOperations.addHandler(SSHOutput(command: command, result: result))
             }
