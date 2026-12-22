@@ -96,6 +96,11 @@ struct SSHProbeTests {
             diskBytes: 1_024_000, uptimeSeconds: 1002, dockerVersion: "29.1.0", imageCount: 12))
     }
 
+    @Test(arguments: [("Debian GNU/Linux 12 (bookworm)", "Debian 12"), ("Ubuntu 24.04.1 LTS", "Ubuntu 24.04.1")])
+    func shortensTheSystemName(name: String, short: String) {
+        #expect(SystemInfo(osName: name).shortName == short)
+    }
+
     @Test func readsContainersWithPortsComposeLabelsAndUsage() throws {
         let containers = try SSHProbe.parse(Self.output).containers
         let api = try #require(containers.first)

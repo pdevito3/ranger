@@ -96,6 +96,11 @@ struct SystemInfo: Codable, Equatable, Sendable {
     private(set) var uptimeSeconds: Double? = nil
     private(set) var dockerVersion: String? = nil
     private(set) var imageCount: Int? = nil
+
+    /// "Debian GNU/Linux 12 (bookworm)" is too long for a card, so this gives "Debian 12".
+    var shortName: String? {
+        osName?.replacing(" GNU/Linux", with: "").replacing(" LTS", with: "").replacing(/\ \(.*\)$/, with: "")
+    }
 }
 
 struct Snapshot: Codable, Sendable {

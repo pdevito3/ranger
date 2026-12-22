@@ -1,6 +1,8 @@
 import Foundation
 
 struct LocalHistory: Codable {
+    static let maximumGap: TimeInterval = 120
+
     private(set) var snapshot: Snapshot?
     private(set) var lastError: String?
     private var hotSince: TimeInterval?
@@ -10,7 +12,7 @@ struct LocalHistory: Codable {
     private static func sustained(_ active: Bool, since: inout TimeInterval?, previous: TimeInterval?, now: TimeInterval) -> Bool {
         guard active else { since = nil; return false }
         let interval = now - (previous ?? now)
-        if since == nil || interval <= 0 || interval > 120 { since = now }
+        if since == nil || interval <= 0 || interval > maximumGap { since = now }
         return now - (since ?? now) >= 300
     }
 

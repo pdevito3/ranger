@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct HostDetails: View {
@@ -9,71 +8,30 @@ struct HostDetails: View {
     @State private var browsingFiles = false
     @State private var showingTerminal = false
     @State private var deleting = false
-    @State private var hours = 24
-
+    
     var body: some View {
         Group {
             if let host = fleet.hosts.first(where: { $0.id == hostID }) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Label(host.url.host ?? host.url.absoluteString, systemImage: "network")
-                            .font(.subheadline.monospaced()).foregroundStyle(.secondary)
-                        if host.isSSH {
-                            Text("This device records SSH readings while Ranger is open and when iOS allows a background refresh. History has gaps while the device is offline or sampling is paused.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if let warning = fleet.historyWarnings[host.id] {
-                            Label(warning, systemImage: "externaldrive.badge.exclamationmark")
-                                .font(.callout).foregroundStyle(.orange).panel()
-                        }
-                        if let failure = fleet.errors[host.id] {
-                            Label(failure, systemImage: "wifi.exclamationmark")
-                                .font(.callout).foregroundStyle(.orange).panel()
-                        }
+                    VStack(spacing: 12) {
+                        ServerCard(host: host)
+                        notices(host)
                         if let snapshot = fleet.snapshots[host.id] {
-                            if snapshot.sample.isStale {
-                                Label("Readings are stale. Refresh to check the server.", systemImage: "clock.badge.exclamationmark")
-                                    .font(.callout).foregroundStyle(.orange).panel()
-                            }
-                            if !snapshot.alerts.isEmpty {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Label("Alerts", systemImage: "bell.badge.fill")
-                                        .font(.headline).foregroundStyle(.orange)
-                                    ForEach(Array(snapshot.alerts.enumerated()), id: \.offset) { _, alert in
-                                        Text(alert).font(.callout)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading).panel()
-                            }
-                            TemperaturePanel(snapshot: snapshot, maximumGap: host.isSSH ? 120 : snapshot.sample.freshnessWindow, hours: $hours)
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text("System metrics").font(.headline)
-                                meter("Memory", snapshot.sample.memoryPercent)
-                                meter("Disk", snapshot.sample.diskPercent)
-                                LabeledContent("Load average", value: snapshot.sample.load?.formatted(.number.precision(.fractionLength(2))) ?? "Unavailable")
-                                    .font(.subheadline)
-                            }.panel()
+                            HistoryPanel(snapshot: snapshot, maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow)
                             ContainerPanel(host: host, snapshot: snapshot, reachable: fleet.errors[host.id] == nil && !snapshot.sample.isStale)
-                        } else {
-                            ContentUnavailableView("Awaiting readings", systemImage: "waveform.path.ecg", description: Text("Refresh to retrieve the latest sample from this server."))
-                                .panel()
                         }
-                        if host.isSSH {
-                            Button { browsingFiles = true } label: {
-                                Label("Browse files", systemImage: "folder")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered).controlSize(.large)
+                        destinations(host)
+                        VStack(spacing: 4) {
+                            if let osName = fleet.snapshots[host.id]?.system?.osName { Text(osName) }
+                            Text(host.url.host ?? host.url.absoluteString).monospaced().textSelection(.enabled)
                         }
-                        Button { showingTerminal = true } label: {
-                            Label("Open terminal", systemImage: "apple.terminal")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered).controlSize(.large)
-                    }.padding(.horizontal, 20).padding(.vertical, 12)
+                        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
                 }
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(Color.page)
                 .navigationTitle(host.name)
+                .navigationBarTitleDisplayMode(.inline)
                 .refreshable { await fleet.refresh(host) }
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -107,80 +65,65 @@ struct HostDetails: View {
         }
     }
 
-    private func meter(_ title: String, _ value: Double?) -> some View {
-        VStack(spacing: 7) {
-            LabeledContent(title, value: value.map { $0.formatted(.number.precision(.fractionLength(0...1))) + "%" } ?? "Unavailable")
-                .font(.subheadline)
-            if let value { ProgressView(value: min(max(value, 0), 100), total: 100).tint(.rangerGreen) }
+    @ViewBuilder
+    private func notices(_ host: Host) -> some View {
+        if let failure = fleet.errors[host.id] {
+            NoticePanel(title: "Offline", icon: "wifi.exclamationmark", severity: .critical, details: [failure])
         }
+        if let warning = fleet.historyWarnings[host.id] {
+            NoticePanel(title: "History", icon: "externaldrive.badge.exclamationmark", severity: .elevated, details: [warning])
+        }
+        if let snapshot = fleet.snapshots[host.id] {
+            if snapshot.sample.isStale, fleet.errors[host.id] == nil {
+                NoticePanel(title: "Stale readings", icon: "clock.badge.exclamationmark", severity: .elevated,
+                            details: ["Refresh to check the server."])
+            }
+            if !snapshot.alerts.isEmpty {
+                NoticePanel(title: "Alerts", icon: "bell.badge.fill", severity: .elevated, details: snapshot.alerts)
+            }
+        }
+    }
+
+    private func destinations(_ host: Host) -> some View {
+        VStack(spacing: 0) {
+            if host.isSSH {
+                Button { browsingFiles = true } label: {
+                    DestinationRow(title: "Browse files", icon: "folder.fill", color: .cyan)
+                }
+                .accessibilityIdentifier("browse-files")
+                Divider().padding(.leading, 60)
+            }
+            Button { showingTerminal = true } label: {
+                DestinationRow(title: "Open terminal", icon: "apple.terminal.fill", color: .indigo)
+            }
+            .accessibilityIdentifier("open-terminal")
+        }
+        .buttonStyle(CardButtonStyle())
+        .cardSurface(tint: (fleet.snapshots[host.id]?.system).tint)
     }
 }
 
-private struct TemperaturePanel: View {
-    let snapshot: Snapshot
-    let maximumGap: TimeInterval
-    @Binding var hours: Int
+private struct DestinationRow: View {
+    let title: String
+    let icon: String
+    let color: Color
+    var detail: String?
+    @ScaledMetric private var size: CGFloat = 32
 
     var body: some View {
-        let start = snapshot.sample.timestamp - Double(hours * 3600)
-        let series = temperatureSeries(since: start)
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Temperature", systemImage: "thermometer.medium")
-                .font(.headline).foregroundStyle(Color.rangerGreen)
-            Text(snapshot.sample.temperature.map(temperatureString) ?? "Unavailable")
-                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-            Text("Sampled \(Date(timeIntervalSince1970: snapshot.sample.timestamp), style: .relative) ago")
-                .font(.caption).foregroundStyle(.secondary)
-            Picker("History range", selection: $hours) {
-                ForEach([1, 6, 24], id: \.self) { Text("\($0)h").tag($0) }
-            }.pickerStyle(.segmented)
-            if series.isEmpty {
-                Text("No temperature samples in this interval.")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.vertical)
-            } else {
-                Chart {
-                    ForEach(series.indices, id: \.self) { index in
-                        let segment = series[index]
-                        ForEach(segment, id: \.timestamp) { reading in
-                            if let temperature = reading.temperature, let first = segment.first {
-                                let time = Date(timeIntervalSince1970: reading.timestamp)
-                                if segment.count == 1 {
-                                    PointMark(x: .value("Time", time), y: .value("Celsius", temperature))
-                                } else {
-                                    LineMark(x: .value("Time", time), y: .value("Celsius", temperature),
-                                             series: .value("Segment", first.timestamp))
-                                }
-                            }
-                        }
-                    }
-                }
-                .foregroundStyle(Color.rangerGreen)
-                .chartXScale(domain: Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: snapshot.sample.timestamp))
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine()
-                    AxisValueLabel(format: .dateTime.hour().minute())
-                }}
-                .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) }
-                .frame(height: 136)
-                .accessibilityLabel("Temperature history in Celsius")
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).panel()
-    }
-    private func temperatureSeries(since start: Double) -> [[Reading]] {
-        var series: [[Reading]] = []
-        var segment: [Reading] = []
-        for reading in snapshot.history.sorted(by: { $0.timestamp < $1.timestamp }) where reading.timestamp >= start {
-            let gap = segment.last.map { reading.timestamp - $0.timestamp > maximumGap } ?? false
-            if (gap || reading.temperature == nil) && !segment.isEmpty {
-                series.append(segment)
-                segment = []
-            }
-            if reading.temperature != nil { segment.append(reading) }
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: size * 0.45)).foregroundStyle(color)
+                .frame(width: size, height: size)
+                .background(color.opacity(0.18), in: Circle())
+            Text(title).font(.callout)
+            Spacer(minLength: 8)
+            if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        if !segment.isEmpty { series.append(segment) }
-        return series
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
-
 }
 
 private struct ContainerPanel: View {
@@ -226,7 +169,7 @@ private struct ContainerPanel: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).panel()
+        .padding(16).panel()
         .alert(item: $pending) { request in
             Alert(title: Text("\(request.action.rawValue.capitalized) \(request.container.name)?"),
                   message: Text("This changes the container on \(host.name)."),

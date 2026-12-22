@@ -45,8 +45,6 @@ enum HistoryMetric: String, CaseIterable, Sendable {
         }
     }
 
-    var isPercent: Bool { [.cpu, .memory, .disk].contains(self) }
-
     func text(_ value: Double) -> String {
         switch self {
         case .cpu, .memory, .disk: ReadingText.percent(value)
