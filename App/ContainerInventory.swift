@@ -42,7 +42,7 @@ struct ComposeProject: Identifiable, Equatable, Sendable {
     /// Without the containers of `docker compose run`: a start would run their command again.
     var serviceContainers: [ManagedContainer] { containers.filter { $0.isOneOff != true } }
     var runningCount: Int { serviceContainers.count(.running) }
-    var severity: Severity { serviceContainers.map(\.severity).max() ?? .normal }
+    var severity: Severity? { serviceContainers.map(\.severity).max() }
 
     var fileNames: String? {
         containers.lazy.compactMap(\.composeFile).first.map { paths in

@@ -56,9 +56,9 @@ struct ComposeProjectPage: View {
 
     private func count(_ project: ComposeProject) -> some View {
         HStack(spacing: 10) {
-            StatusDot(color: project.severity.color)
+            StatusDot(color: project.color)
             Text(project.serviceContainers.isEmpty ? "No service containers" : "\(project.runningCount)/\(project.serviceContainers.count) running")
-                .font(.callout.weight(.medium)).foregroundStyle(project.severity.color)
+                .font(.callout.weight(.medium)).foregroundStyle(project.color)
                 .accessibilityIdentifier("project-running")
         }
     }
@@ -68,4 +68,8 @@ struct ComposeProjectPage: View {
             .font(.footnote.monospaced()).foregroundStyle(.secondary)
             .accessibilityLabel("Compose file " + (project.fileNames ?? "unavailable"))
     }
+}
+
+extension ComposeProject {
+    var color: Color { severity?.color ?? .secondary }
 }

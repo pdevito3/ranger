@@ -18,7 +18,7 @@ enum ContainerOperation {
 
     case idle
     case confirming(Request)
-    case executing
+    case executing(ContainerAction)
     case failed(String)
 
     var request: Request? {
@@ -29,8 +29,8 @@ enum ContainerOperation {
         if case .failed(let message) = self { message } else { nil }
     }
 
-    var isExecuting: Bool {
-        if case .executing = self { true } else { false }
+    var executing: ContainerAction? {
+        if case .executing(let action) = self { action } else { nil }
     }
 }
 
@@ -45,22 +45,21 @@ struct ContainerActions: View {
 
     var body: some View {
         if snapshot.controlsEnabled == true {
-            let isUnavailable = operation.isExecuting || fleet.errors[host.id] != nil || snapshot.sample.isStale
+            let isUnavailable = operation.executing != nil || fleet.errors[host.id] != nil || snapshot.sample.isStale
             HStack(spacing: 36) {
                 ForEach([ContainerAction.start, .restart, .stop], id: \.self) { action in
                     let targets = containers.accepting(action)
-                    if !targets.isEmpty {
+                    if !targets.isEmpty || operation.executing == action {
                         Button {
                             operation = .confirming(.init(action: action, name: name, containers: targets,
                                                           isWholeProject: isWholeProject, host: host))
-                        } label: { ActionLabel(action: action) }
+                        } label: { ActionLabel(action: action, isExecuting: operation.executing == action) }
                             .buttonStyle(CardButtonStyle())
+                            .opacity(isUnavailable && operation.executing != action ? 0.3 : 1)
                             .accessibilityIdentifier("action-" + action.rawValue)
                     }
                 }
             }
-            .opacity(isUnavailable ? 0.3 : 1)
-            .overlay { if operation.isExecuting { ProgressView() } }
             .disabled(isUnavailable)
         } else if host.isSSH {
             Text("To start, stop, or restart containers, turn on Allow container actions in Edit server.")
@@ -79,21 +78,17 @@ private struct OperationAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(operation.request?.title ?? "", isPresented: Binding { operation.request != nil } set: { isShown in
-                if !isShown, operation.request != nil { operation = .idle }
-            }, presenting: operation.request) { request in
+            .alert(operation.request?.title ?? "", isPresented: .constant(operation.request != nil), presenting: operation.request) { request in
                 Button(request.action.title) { perform(request) }
-                Button("Cancel", role: .cancel) {}
+                Button("Cancel", role: .cancel) { operation = .idle }
             } message: { Text($0.message) }
-            .alert("Container action failed", isPresented: Binding { operation.failure != nil } set: { isShown in
-                if !isShown, operation.failure != nil { operation = .idle }
-            }, presenting: operation.failure) { _ in
-                Button("OK") {}
+            .alert("Container action failed", isPresented: .constant(operation.failure != nil), presenting: operation.failure) { _ in
+                Button("OK") { operation = .idle }
             } message: { Text($0) }
     }
 
     private func perform(_ request: ContainerOperation.Request) {
-        operation = .executing
+        operation = .executing(request.action)
         Task {
             do {
                 try await fleet.command(request.action, containers: request.containers, host: request.host)
@@ -107,12 +102,15 @@ private struct OperationAlerts: ViewModifier {
 
 private struct ActionLabel: View {
     let action: ContainerAction
+    let isExecuting: Bool
     @ScaledMetric private var size: CGFloat = 44
 
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: action.icon)
                 .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(action.color)
+                .opacity(isExecuting ? 0 : 1)
+                .overlay { if isExecuting { ProgressView() } }
                 .frame(width: size, height: size)
                 .background(action.color.opacity(0.16), in: Circle())
                 .accessibilityHidden(true)

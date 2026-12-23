@@ -192,6 +192,8 @@ async def handle(process):
     action = re.fullmatch(r"docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1; exit 0", process.command)
     logged = re.search(r"^for id in((?: [0-9a-f]{64})+); do$", process.command, re.MULTILINE)
     if action:
+        if action[1] == "restart":
+            await asyncio.sleep(8)
         process.stdout.write("\n".join(control(action[1], action[2].split())) + "\n")
         process.exit(0)
     elif "# ranger-docker-list-v1" in process.command:

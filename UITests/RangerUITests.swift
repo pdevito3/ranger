@@ -49,6 +49,18 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func restartAndExpectNoSecondAction(on name: String, in app: XCUIApplication) {
+        let stop = app.buttons["action-stop"]
+        app.buttons["action-restart"].tap()
+        app.alerts["Restart \(name)?"].buttons["Restart"].tap()
+        let isDisabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: stop)
+        XCTAssertEqual(XCTWaiter.wait(for: [isDisabled], timeout: 6), .completed, "The actions must wait for the restart")
+        capture("Restart of " + name)
+        let isEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: stop)
+        XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 30), .completed, app.debugDescription)
+    }
+
+    @MainActor
     private func removeServer(in app: XCUIApplication) {
         let options = app.buttons["Server options"]
         XCTAssertTrue(options.waitForExistence(timeout: 20), app.debugDescription)
@@ -203,6 +215,7 @@ final class RangerUITests: XCTestCase {
         capture("Containers of a server")
         app.buttons["filter-Running"].tap()
         open("container-portainer_agent", in: app)
+        restartAndExpectNoSecondAction(on: "portainer_agent", in: app)
         app.buttons["action-stop"].tap()
         app.alerts["Stop portainer_agent?"].buttons["Stop"].tap()
         XCTAssertTrue(app.buttons["action-start"].waitForExistence(timeout: 20), app.debugDescription)
@@ -328,6 +341,7 @@ final class RangerUITests: XCTestCase {
         open("project-media", in: app)
         XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 5))
         capture("Compose project actions")
+        restartAndExpectNoSecondAction(on: "media", in: app)
         app.buttons["action-stop"].tap()
         let confirmation = app.alerts["Stop media?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))

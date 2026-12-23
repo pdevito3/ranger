@@ -228,9 +228,9 @@ private struct ProjectLink: View {
                         Text(project.name).font(.callout.weight(.semibold))
                         Text("\(project.runningCount)/\(project.serviceContainers.count)")
                             .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(project.severity.color)
+                            .foregroundStyle(project.color)
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(project.severity.color.opacity(0.18), in: Capsule())
+                            .background(project.color.opacity(0.18), in: Capsule())
                             .accessibilityLabel("\(project.runningCount) of \(project.serviceContainers.count) running")
                     }
                     HStack(spacing: 4) {
