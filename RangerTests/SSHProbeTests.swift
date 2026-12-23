@@ -32,6 +32,7 @@ struct SSHProbeTests {
     memorykb=8000000
     memory=66.25
     diskkb=1000
+    rootdisk=11
     disk=17
     load=0.42
     temperature=48.5
@@ -62,6 +63,7 @@ struct SSHProbeTests {
         #expect(reading.diskIO == Throughput(down: 2048, up: 9216))
         #expect(reading.temperature == 48.5)
         #expect(reading.memoryPercent == 66.25)
+        #expect(reading.diskPercent == 17 && reading.rootDiskPercent == 11)
     }
 
     @Test func countsUnbridgedInterfacesWhenNoneIsPhysical() throws {

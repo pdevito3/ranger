@@ -35,13 +35,13 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 | RANGER_INTERVAL | 60 | Seconds between samples (1 to 3600) |
 | RANGER_TEMP_C | 80 | High temperature in degrees Celsius |
 | RANGER_HOT_SECONDS | 300 | Continuous seconds at or above the threshold |
-| RANGER_DISK_PATH | / | Path on the filesystem to measure |
+| RANGER_DISK_PATH | / | Path on the filesystem to measure, such as the data volume of a NAS |
 | RANGER_DISK_PERCENT | 90 | Disk fullness threshold, excluding reserved capacity |
 | RANGER_SENSOR | automatic | Absolute path to a sysfs temperature reading in millidegrees Celsius |
 | RANGER_PORT | 8765 | Local listening port |
 | RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd |
 
-Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. Missing temperature readings produce a sensor alert. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM excluding available memory. Load is the one-minute system load average. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
+Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. Missing temperature readings produce a sensor alert. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM in use, without free memory, buffers, the file cache and reclaimable kernel memory. Load is the one-minute system load average. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
 
 For email delivery, add your provider's submission settings. The sender requires STARTTLS and validates the certificate. Configure your iPhone mail notifications for the recipient inbox.
 

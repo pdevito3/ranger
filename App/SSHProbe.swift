@@ -41,7 +41,7 @@ enum SSHProbe {
         let reading = Reading(timestamp: timestamp, temperature: number("temperature", within: -50...200),
                               memoryPercent: number("memory", within: 0...100), diskPercent: number("disk", within: 0...100),
                               load: number("load"), freshFor: nil, cpuPercent: rates.cpuPercent,
-                              network: rates.network, diskIO: rates.diskIO)
+                              network: rates.network, diskIO: rates.diskIO, rootDiskPercent: number("rootdisk", within: 0...100))
         let listed = fields["docker"] == "ok" && !invalidList
         let system = SystemInfo(osID: fields["os.ID"].map(unquoted), osName: fields["os.PRETTY_NAME"].map(unquoted),
                                 cores: number("cores", within: 1...100_000).map { Int($0) },
@@ -174,8 +174,22 @@ enum SSHProbe {
         break
     done
     printf 'cores=%s\n' "$(grep -c '^cpu[0-9]' /proc/stat)"
-    awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; found=1} END {if (t>0) print "memorykb=" t; if (t>0 && found) printf "memory=%.2f\n",100*(1-a/t)}' /proc/meminfo
-    df -Pk / | awk 'NR==2 {if ($2>0) print "diskkb=" $2; if ($3+$4>0) printf "disk=%.2f\n",100*$3/($3+$4)}'
+    awk '{kb[$1]=$2} END {
+        total=kb["MemTotal:"]
+        if (total<=0) exit
+        print "memorykb=" total
+        if (("MemFree:" in kb) && ("Buffers:" in kb) && ("Cached:" in kb))
+            printf "memory=%.2f\n", 100*(total-kb["MemFree:"]-kb["Buffers:"]-kb["Cached:"]-kb["SReclaimable:"]+kb["Shmem:"])/total
+    }' /proc/meminfo
+    # A dead network mount can block df, so df reads only the root and the local file systems.
+    local_mounts=$(awk '($1 ~ "^/dev/" && $1 !~ "^/dev/loop" || $3=="zfs") && $1 $2 !~ /\\/ {print $2}' /proc/mounts)
+    { set -f; df -Pk / $local_mounts 2>/dev/null; } | awk '
+        NR>1 && $3+$4>0 {
+            used=100*$3/($3+$4)
+            if (NR==2) printf "rootdisk=%.2f\n", used
+            if (NR<=3 || $2>size) {size=$2; percent=used}
+        }
+        END {if (size>0) printf "diskkb=%s\ndisk=%.2f\n", size, percent}'
     awk 'NR==1 {print "load=" $1}' /proc/loadavg
     {
         for chip in /sys/class/hwmon/hwmon*; do

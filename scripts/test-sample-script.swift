@@ -64,6 +64,13 @@ enum SampleScriptChecks {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.appending(path: "bin/" + name).path)
         }
 
+        static func sample(in shell: String, memory: String = SampleScriptChecks.memory,
+                           mounts: String = SampleScriptChecks.mounts) throws -> [String: String] {
+            let host = try FakeHost(memory: memory, mounts: mounts)
+            defer { try? FileManager.default.removeItem(at: host.root) }
+            return try host.sample(in: shell)
+        }
+
         /// Returns the output up to the end of the first frame, or all of it when the script stops by itself.
         func sample(in shell: String) throws -> [String: String] {
             // The startup files of zsh can replace PATH, so the script sets it.
@@ -103,10 +110,24 @@ enum SampleScriptChecks {
             expect(sample["memorykb"], "16000000", "\(shell) total memory")
             expect(sample["disk"], "16.55", "\(shell) usage of the largest local file system")
             expect(sample["diskkb"], "11718750000", "\(shell) size of the largest local file system")
+            expect(sample["rootdisk"], "11.00", "\(shell) usage of the root file system")
             expect(sample["load"], "0.42", "\(shell) load")
             let paths = try String(contentsOf: host.root.appending(path: "df-paths"), encoding: .utf8)
             expect(paths.contains("/mnt/remote") ? "read" : nil, nil, "\(shell) network mount")
         }
+        func without(_ fields: String...) -> String {
+            memory.split(separator: "\n").filter { line in !fields.contains { line.hasPrefix($0 + ":") } }.joined(separator: "\n")
+        }
+        expect(try FakeHost.sample(in: "/bin/sh", memory: without("SReclaimable", "Shmem"))["memory"], "61.25", "memory of an older kernel")
+        for field in ["MemFree", "Buffers", "Cached"] {
+            expect(try FakeHost.sample(in: "/bin/sh", memory: without(field))["memory"], nil, "memory without \(field)")
+        }
+        let onlyRoot = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0")
+        expect(onlyRoot["disk"], "11.00", "usage without a local file system")
+        expect(onlyRoot["diskkb"], "19800000", "size without a local file system")
+        let pool = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0\ntank/data /volume zfs rw 0 0\n/dev/sda1 /boot ext4 rw 0 0")
+        expect(pool["disk"], "16.55", "usage of a ZFS file system")
+
         guard failures == 0 else { exit(1) }
         print("Sample script checks passed.")
     }

@@ -7,9 +7,9 @@ enum LocalHistoryChecks {
         let file = directory.appending(path: "host.json")
         defer { try? FileManager.default.removeItem(at: directory) }
         var history = try LocalHistory.read(from: file, at: 0)
-        func sample(_ time: Double, _ temperature: Double? = 80, disk: Double? = 50) {
+        func sample(_ time: Double, _ temperature: Double? = 80, disk: Double? = 50, root: Double? = nil) {
             let reading = Reading(timestamp: 1, temperature: temperature, memoryPercent: 42,
-                                  diskPercent: disk, load: 0.5, freshFor: nil)
+                                  diskPercent: disk, load: 0.5, freshFor: nil, rootDiskPercent: root)
             history.observe(reading, containers: [], containersError: nil, controlsEnabled: false, at: time)
         }
         var hot: Bool { history.snapshot!.alerts.contains { $0.contains("for 5 minutes") } }
@@ -45,6 +45,14 @@ enum LocalHistoryChecks {
         try history.write(to: file)
         history = try LocalHistory.read(from: file, at: 200_000)
         precondition(history.snapshot?.history.isEmpty == true)
+
+        for (disk, root, alert) in [(50.0, 90.0, "System disk usage at or above 90%"), (90, 95, "Disk usage at or above 90%")] {
+            history = LocalHistory()
+            sample(0, 40, disk: disk, root: root)
+            precondition(history.snapshot?.alerts == [alert])
+        }
+        sample(60, 40, disk: 50, root: 89.9)
+        precondition(history.snapshot?.alerts == [])
 
         history = LocalHistory()
         func observeMemory(_ time: Double, _ memory: Double?, containers: [ManagedContainer] = [], error: String? = nil) {

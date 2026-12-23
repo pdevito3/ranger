@@ -70,8 +70,9 @@ def temperature(sysfs, sensor):
 def collect(sysfs=Path("/sys"), meminfo=Path("/proc/meminfo")):
     memory = disk = load = None
     try:
-        fields = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+)", read_text(meminfo), re.M))
-        memory = round(100 * (1 - int(fields["MemAvailable"]) / int(fields["MemTotal"])), 2)
+        kb = {name: int(value) for name, value in re.findall(r"^(\w+):\s+(\d+)", read_text(meminfo), re.M)}
+        used = kb["MemTotal"] - kb["MemFree"] - kb["Buffers"] - kb["Cached"] - kb.get("SReclaimable", 0) + kb.get("Shmem", 0)
+        memory = round(100 * used / kb["MemTotal"], 2)
     except (KeyError, ZeroDivisionError):
         pass
     try:

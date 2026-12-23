@@ -35,6 +35,7 @@ struct LocalHistory: Codable {
         if containersError == nil { alerts.append(contentsOf: containers.compactMap(\.alert).sorted()) }
         if let disk = reading.diskPercent {
             if disk >= 90 { alerts.append("Disk usage at or above 90%") }
+            else if let root = reading.rootDiskPercent, root >= 90 { alerts.append("System disk usage at or above 90%") }
         } else {
             alerts.append("Disk usage unavailable")
         }
