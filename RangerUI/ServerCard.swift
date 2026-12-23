@@ -12,7 +12,7 @@ struct ServerCard: View {
         let health = fleet.health(of: host)
         VStack(spacing: 8) {
             ServerCardHeader(host: host, snapshot: snapshot, health: health, isLink: isLink)
-            metrics(snapshot).opacity(health.isCurrent || health == .unknown ? 1 : 0.5)
+            metrics(snapshot).opacity(health.readingOpacity)
         }
         .padding(10)
         .cardSurface(tint: (snapshot?.system).tint)
@@ -100,17 +100,9 @@ private struct ServerCardHeader: View {
     }
 
     private var temperature: some View {
-        let celsius = snapshot?.sample.temperature
-        return HStack(spacing: 3) {
-            Image(systemName: "thermometer.medium")
-            Text(celsius.map(ReadingText.temperature) ?? ReadingText.missing)
-        }
-        .scaledFont(13, .semibold)
-        .foregroundStyle(celsius.map { Severity(celsius: $0).color } ?? .secondary)
-        .opacity(health.isCurrent || health == .unknown ? 1 : 0.5)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Temperature " + (celsius.map(ReadingText.temperature) ?? "unavailable"))
-        .accessibilityIdentifier("server-temperature")
+        TemperatureLabel(celsius: snapshot?.sample.temperature, textSize: 13)
+            .opacity(health.readingOpacity)
+            .accessibilityIdentifier("server-temperature")
     }
 
     private var age: some View {
@@ -150,7 +142,7 @@ private struct UsageRing: View {
         .tile()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue([percent.map(ReadingText.percent) ?? "Unavailable", total].compactMap(\.self).joined(separator: ", "))
+        .accessibilityValue(ReadingText.spokenUsage(percent, total: total))
         .accessibilityIdentifier("ring-" + title)
     }
 
@@ -164,32 +156,7 @@ private struct UsageRing: View {
     }
 
     private var ring: some View {
-        let color = percent.map { Severity(percent: $0).color } ?? .secondary
-        return RingShape(fraction: 1)
-            .fill(color.opacity(0.22))
-            .overlay {
-                if let percent { RingShape(fraction: percent / 100).fill(color) }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                Text(percent.map(ReadingText.percent) ?? ReadingText.missing)
-                    .scaledFont(13, .semibold).foregroundStyle(color)
-                    .lineLimit(1).minimumScaleFactor(0.6).padding(typeSize.isAccessibilitySize ? 16 : 8)
-            }
-    }
-}
-
-/// An arc that starts at the top and fills counterclockwise.
-private struct RingShape: Shape {
-    let fraction: Double
-
-    func path(in rect: CGRect) -> Path {
-        let width = rect.width * 0.095
-        return Path { path in
-            path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: (rect.width - width) / 2,
-                        startAngle: .degrees(-90), endAngle: .degrees(-90 - 360 * min(max(fraction, 0), 1)), clockwise: true)
-        }
-        .strokedPath(StrokeStyle(lineWidth: width, lineCap: .round))
+        PercentRing(percent: percent, textSize: 13, textInset: typeSize.isAccessibilitySize ? 16 : 8)
     }
 }
 
@@ -203,8 +170,7 @@ private struct ThroughputTile: View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).scaledFont(11, .semibold).foregroundStyle(.secondary)
-                rate("arrow.down", value?.down, .incoming)
-                rate("arrow.up", value?.up, .outgoing)
+                RateLines(value: value, textSize: 8.5)
             }
             .fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 0)
@@ -216,18 +182,8 @@ private struct ThroughputTile: View {
         .tile()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(value.map {
-            "\(verbs.down) \(ReadingText.rate($0.down)), \(verbs.up) \(ReadingText.rate($0.up))"
-        } ?? "Unavailable")
+        .accessibilityValue(ReadingText.spokenRates(value, verbs: verbs))
         .accessibilityIdentifier("rate-" + title)
-    }
-
-    private func rate(_ icon: String, _ amount: Double?, _ color: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(color)
-            Text(amount.map(ReadingText.rate) ?? ReadingText.missing)
-        }
-        .scaledFont(8.5, .semibold).lineLimit(1)
     }
 }
 

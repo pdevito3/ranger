@@ -29,7 +29,26 @@ enum ReadingText {
         return rest > 0 ? "\(rest)m" : "<1m"
     }
 
+    static func shortUptime(_ seconds: Double) -> String {
+        String(uptime(seconds).prefix { $0 != " " })
+    }
+
+    static func load(_ average: Double) -> String { average.formatted(.number.precision(.fractionLength(2))) }
+
+    static func timeOrDay(_ date: Date, at now: Date, calendar: Calendar = .current) -> String {
+        calendar.isDate(date, inSameDayAs: now) ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
     static func cores(_ count: Int) -> String { count == 1 ? "1 Core" : "\(count) Cores" }
+
+    static func spokenUsage(_ percentage: Double?, total: String?) -> String {
+        [percentage.map(percent) ?? "Unavailable", total].compactMap(\.self).joined(separator: ", ")
+    }
+
+    static func spokenRates(_ value: Throughput?, verbs: (down: String, up: String)) -> String {
+        value.map { "\(verbs.down) \(rate($0.down)), \(verbs.up) \(rate($0.up))" } ?? "Unavailable"
+    }
 
     private static func scaled(_ amount: Double, units: [String]) -> String {
         var (value, unit) = (amount, 0)

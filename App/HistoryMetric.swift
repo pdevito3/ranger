@@ -47,7 +47,7 @@ enum HistoryMetric: String, CaseIterable, Sendable {
     func text(_ value: Double) -> String {
         switch self {
         case .cpu, .memory, .disk: value.formatted(.number.precision(.fractionLength(0...2))) + "%"
-        case .load: value.formatted(.number.precision(.fractionLength(2)))
+        case .load: ReadingText.load(value)
         case .temperature: ReadingText.temperature(value)
         case .network, .io: ReadingText.rate(value)
         }

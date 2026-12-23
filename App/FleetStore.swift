@@ -283,11 +283,8 @@ final class FleetStore: ObservableObject {
     func health(of host: Host) -> WidgetHostSummary.Health { summary(host).health(at: .now) }
 
     private func summary(_ host: Host) -> WidgetHostSummary {
-        let snapshot = snapshots[host.id]
-        return WidgetHostSummary(name: host.name, observedAt: snapshot.map { Date(timeIntervalSince1970: $0.sample.timestamp) },
-                                 isOffline: errors[host.id] != nil, temperatureCelsius: snapshot?.sample.temperature,
-                                 alertCount: snapshot?.alerts.count ?? 0, endpoint: host.isSSH ? nil : widgetEndpoints[host.url],
-                                 freshnessWindow: snapshot?.sample.freshFor)
+        WidgetHostSummary(host: host, snapshot: snapshots[host.id], isOffline: errors[host.id] != nil,
+                          endpoint: host.isSSH ? nil : widgetEndpoints[host.url])
     }
 
     private func publishWidget() {
@@ -305,6 +302,18 @@ final class FleetStore: ObservableObject {
         let header = "Ranger \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")\nServers: \(hosts.count)\n"
         try (header + events.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
         return file
+    }
+}
+
+extension WidgetHostSummary {
+    init(host: Host, snapshot: Snapshot?, isOffline: Bool, endpoint: WidgetEndpoint?) {
+        let sample = snapshot?.sample, system = snapshot?.system
+        self.init(name: host.name, observedAt: sample.map { Date(timeIntervalSince1970: $0.timestamp) }, isOffline: isOffline,
+                  temperatureCelsius: sample?.temperature, alertCount: snapshot?.alerts.count ?? 0, endpoint: endpoint,
+                  freshnessWindow: sample?.freshFor, id: host.id, osID: system?.osID, cpuPercent: sample?.cpuPercent,
+                  memoryPercent: sample?.memoryPercent, diskPercent: sample?.diskPercent, cores: system?.cores,
+                  memoryBytes: system?.memoryBytes, diskBytes: system?.diskBytes, uptimeSeconds: system?.uptimeSeconds,
+                  load: sample?.load, network: sample?.network, diskIO: sample?.diskIO)
     }
 }
 

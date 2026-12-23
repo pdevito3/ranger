@@ -1,4 +1,3 @@
-// Build with App/{Models,LocalHistory}.swift and Shared/WidgetCache.swift.
 import Foundation
 
 @main
