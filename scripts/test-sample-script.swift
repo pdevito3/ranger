@@ -68,13 +68,13 @@ enum SampleScriptChecks {
                            mounts: String = SampleScriptChecks.mounts) throws -> [String: String] {
             let host = try FakeHost(memory: memory, mounts: mounts)
             defer { try? FileManager.default.removeItem(at: host.root) }
-            return try host.sample(in: shell)
+            return try host.run(in: shell, frames: 1).frames[0]
         }
 
-        /// Returns the output up to the end of the first frame, or all of it when the script stops by itself.
-        func sample(in shell: String) throws -> [String: String] {
+        /// Reads the frames, closes the pipe as a lost connection does, and waits for the script to stop.
+        func run(in shell: String, frames count: Int, setup: String = "") throws -> (frames: [[String: String]], stopped: Bool) {
             // The startup files of zsh can replace PATH, so the script sets it.
-            var script = "PATH='\(root.path)/bin:/usr/bin:/bin'\n" + SSHProbe.script
+            var script = "PATH='\(root.path)/bin:/usr/bin:/bin'\n\(setup)\n" + SSHProbe.script
             for directory in ["/proc/", "/sys/", "/etc/"] {
                 script = script.replacingOccurrences(of: directory, with: root.path + directory)
             }
@@ -84,14 +84,20 @@ enum SampleScriptChecks {
             process.standardOutput = output
             try process.run()
             defer { process.terminate() }
-            var data = Data()
-            while !String(decoding: data, as: UTF8.self).contains("frame=end\n") {
+            var text = ""
+            while text.components(separatedBy: "frame=end\n").count <= count {
                 let next = output.fileHandleForReading.availableData
                 if next.isEmpty { break }
-                data += next
+                text += String(decoding: next, as: UTF8.self)
             }
-            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1) }
-            return Dictionary(lines.filter { $0.count == 2 }.map { (String($0[0]), String($0[1])) }) { first, _ in first }
+            try output.fileHandleForReading.close()
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+            let frames = text.components(separatedBy: "frame=end\n").prefix(count).map { frame in
+                let lines = frame.split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1) }
+                return Dictionary(lines.filter { $0.count == 2 }.map { (String($0[0]), String($0[1])) }) { first, _ in first }
+            }
+            return (frames, !process.isRunning)
         }
     }
 
@@ -105,7 +111,8 @@ enum SampleScriptChecks {
         for shell in ["/bin/sh", "/bin/dash", "/bin/bash", "/bin/zsh"] {
             let host = try FakeHost()
             defer { try? FileManager.default.removeItem(at: host.root) }
-            let sample = try host.sample(in: shell)
+            let (frames, stopped) = try host.run(in: shell, frames: 2)
+            let sample = frames[1]
             expect(sample["memory"], "59.50", "\(shell) memory without buffers, cache and reclaimable slab")
             expect(sample["memorykb"], "16000000", "\(shell) total memory")
             expect(sample["disk"], "16.55", "\(shell) usage of the largest local file system")
@@ -114,7 +121,15 @@ enum SampleScriptChecks {
             expect(sample["load"], "0.42", "\(shell) load")
             let paths = try String(contentsOf: host.root.appending(path: "df-paths"), encoding: .utf8)
             expect(paths.contains("/mnt/remote") ? "read" : nil, nil, "\(shell) network mount")
+            expect(stopped ? nil : "runs", nil, "\(shell) script after the connection ended")
+            let ignoresPipeSignal = try host.run(in: shell, frames: 1, setup: "trap '' PIPE; exec 2>/dev/null")
+            expect(ignoresPipeSignal.stopped ? nil : "runs", nil, "\(shell) script that ignores SIGPIPE after the connection ended")
         }
+        let host = try FakeHost()
+        defer { try? FileManager.default.removeItem(at: host.root) }
+        let withDocker = try host.run(in: "/bin/sh", frames: 7, setup: "sleep() { :; }").frames.map { $0["docker"] ?? "none" }
+        expect(withDocker.joined(separator: " "), "unavailable none none none none unavailable none", "frames with a Docker section")
+
         func without(_ fields: String...) -> String {
             memory.split(separator: "\n").filter { line in !fields.contains { line.hasPrefix($0 + ":") } }.joined(separator: "\n")
         }

@@ -1,8 +1,21 @@
 import Foundation
 
 enum SSHMonitor {
+    /// The SSH connection stays open until the caller stops reading.
+    static func samples(url: URL, password: String, fingerprint: String) -> AsyncThrowingStream<ServerSample, Error> {
+        var frames = SSHConnection.frames(of: SSHProbe.script, url: url, password: password, fingerprint: fingerprint).makeAsyncIterator()
+        var live = LiveSamples()
+        return AsyncThrowingStream {
+            while let frame = try await frames.next() {
+                if let sample = try live.consume(frame) { return sample }
+            }
+            return nil
+        }
+    }
+
     static func sample(url: URL, password: String, fingerprint: String) async throws -> ServerSample {
-        try SSHProbe.parse(await SSHConnection.run(SSHProbe.script, url: url, password: password, fingerprint: fingerprint))
+        for try await sample in samples(url: url, password: password, fingerprint: fingerprint) { return sample }
+        throw CancellationError()
     }
 
     static func images(on host: Host) async throws -> [DockerImage] {

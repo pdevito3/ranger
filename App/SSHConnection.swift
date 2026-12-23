@@ -8,11 +8,14 @@ enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
     static let timedOut = RangerError("The SSH request timed out.")
+    static let tooLarge = RangerError("The SSH response exceeded the size limit.")
+    fileprivate static let lost = RangerError("The connection to the server was lost. Refresh to try again.")
+    fileprivate static let notConfirmed = RangerError("The SSH server did not confirm the command completed successfully.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
     private static func inPlainWords(_ error: Error) -> Error {
         switch error {
-        case is NIOSSHError, is ChannelError, is IOError: RangerError("The connection to the server was lost. Refresh to try again.")
+        case is NIOSSHError, is ChannelError, is IOError: lost
         default: error
         }
     }
@@ -63,6 +66,25 @@ enum SSHConnection {
             child.eventLoop.makeCompletedFuture {
                 try child.pipeline.syncOperations.addHandler(SSHOutput(command: command, result: result))
             }
+        }
+    }
+
+    /// Runs a command that prints frames until the caller stops reading. The stream fails when the connection ends.
+    static func frames(of command: String, url: URL, password: String, fingerprint: String) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let session = Task {
+                do {
+                    try await withSession(url: url, password: password, fingerprint: fingerprint, timeout: nil) { child, result in
+                        child.eventLoop.makeCompletedFuture {
+                            try child.pipeline.syncOperations.addHandler(SSHFrames(command: command, result: result) { continuation.yield($0) })
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in session.cancel() }
         }
     }
 
@@ -246,7 +268,7 @@ private final class SSHOutput: ChannelInboundHandler {
         guard case .byteBuffer(let buffer) = message.data else { return }
         byteCount += buffer.readableBytes
         guard byteCount <= 512 * 1024 else {
-            result.fail(RangerError("The SSH response exceeded the size limit."))
+            result.fail(SSHConnection.tooLarge)
             return
         }
         if message.type == .channel { output.append(contentsOf: buffer.readableBytesView) }
@@ -263,9 +285,83 @@ private final class SSHOutput: ChannelInboundHandler {
 
     func channelInactive(context: ChannelHandlerContext) {
         guard exitStatus == 0 else {
-            result.fail(RangerError("The SSH server did not confirm the command completed successfully."))
+            result.fail(SSHConnection.notConfirmed)
             return
         }
         result.succeed(String(decoding: output, as: UTF8.self))
+    }
+}
+
+struct FrameSplitter {
+    static let largestFrame = 512 * 1024
+    private static let end = Data("\nframe=end\n".utf8)
+    private var pending = Data()
+
+    mutating func append(_ bytes: some Sequence<UInt8>) throws -> [String] {
+        pending.append(contentsOf: bytes)
+        var frames: [String] = []
+        while let end = pending.range(of: Self.end) {
+            frames.append(String(decoding: pending[..<end.lowerBound], as: UTF8.self))
+            pending = Data(pending[end.upperBound...])
+        }
+        guard pending.count <= Self.largestFrame else { throw SSHConnection.tooLarge }
+        return frames
+    }
+}
+
+private final class SSHFrames: ChannelInboundHandler {
+    typealias InboundIn = SSHChannelData
+    /// Docker can use 18 of these seconds before each of its commands reaches its own time limit.
+    private static let longestPause = TimeAmount.seconds(20)
+    private let command: String
+    private let result: EventLoopPromise<Void>
+    private let receive: @Sendable (String) -> Void
+    private var splitter = FrameSplitter()
+    private var idle: Scheduled<Void>?
+    private var exitStatus: Int?
+
+    init(command: String, result: EventLoopPromise<Void>, receive: @escaping @Sendable (String) -> Void) {
+        self.command = command
+        self.result = result
+        self.receive = receive
+    }
+
+    func channelActive(context: ChannelHandlerContext) {
+        waitForFrame(on: context.eventLoop)
+        let exec = SSHChannelRequestEvent.ExecRequest(command: command, wantReply: false)
+        context.triggerUserOutboundEvent(exec).whenFailure { [result] in result.fail($0) }
+    }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        let message = unwrapInboundIn(data)
+        guard message.type == .channel, case .byteBuffer(let buffer) = message.data else { return }
+        do {
+            let frames = try splitter.append(buffer.readableBytesView)
+            if !frames.isEmpty { waitForFrame(on: context.eventLoop) }
+            frames.forEach(receive)
+        } catch {
+            result.fail(error)
+        }
+    }
+
+    private func waitForFrame(on loop: EventLoop) {
+        idle?.cancel()
+        idle = loop.scheduleTask(in: Self.longestPause) { [result] in
+            result.fail(RangerError("The server stopped sending readings."))
+        }
+    }
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if let status = event as? SSHChannelRequestEvent.ExitStatus { exitStatus = status.exitStatus }
+        context.fireUserInboundEventTriggered(event)
+    }
+
+    func errorCaught(context: ChannelHandlerContext, error: Error) {
+        result.fail(error)
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        idle?.cancel()
+        result.fail((exitStatus ?? 0) == 0 ? SSHConnection.lost : SSHConnection.notConfirmed)
     }
 }

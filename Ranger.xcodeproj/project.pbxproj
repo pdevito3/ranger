@@ -20,6 +20,7 @@
 		203B5A6934CB2E74099BFD04 /* SSHMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */; };
 		21226BB107655966B60FEEB8 /* WidgetHostSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */; };
 		21A60D0869F12083A9D400E1 /* Loading.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC3A9010672AC846D5C0AAE0 /* Loading.swift */; };
+		26BE354D116334A14765EF54 /* LiveConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBECA23347BA92ED78937A6 /* LiveConnectionTests.swift */; };
 		2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 158B582CA50AB9AAD0F27376 /* HostDetails.swift */; };
 		2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7226DE61903FE150DA1C5A00 /* Assets.xcassets */; };
 		33E50CB230D8993CB23A7357 /* ServerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0423338E47E78957F5EA0E2C /* ServerCard.swift */; };
@@ -169,6 +170,7 @@
 		FA8642E1179772CBBA05E578 /* ReadingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingViews.swift; sourceTree = "<group>"; };
 		FC3A9010672AC846D5C0AAE0 /* Loading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Loading.swift; sourceTree = "<group>"; };
 		FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Ranger.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FFBECA23347BA92ED78937A6 /* LiveConnectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveConnectionTests.swift; sourceTree = "<group>"; };
 		FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHShell.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -213,6 +215,7 @@
 				917921DB99E2BD45B4C02066 /* ContainerCommandTests.swift */,
 				78BDF64D78A9AFB8F71B43B5 /* ContainerLogTests.swift */,
 				6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */,
+				FFBECA23347BA92ED78937A6 /* LiveConnectionTests.swift */,
 				5D9F119A55ABF64C943D0D25 /* ModelTests.swift */,
 				48479596BF1B217C308164C8 /* SFTPTests.swift */,
 				5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */,
@@ -445,6 +448,7 @@
 				580C6D3F431E5BE6D5AF72D6 /* ContainerCommandTests.swift in Sources */,
 				0A6A6A64CDBDE5D8532B6B49 /* ContainerLogTests.swift in Sources */,
 				156AB6A82E9B3A16667D6141 /* DockerResourceTests.swift in Sources */,
+				26BE354D116334A14765EF54 /* LiveConnectionTests.swift in Sources */,
 				165FAC841AEEF24095317124 /* ModelTests.swift in Sources */,
 				ADDD38F791AEAD413E4374CC /* SFTPTests.swift in Sources */,
 				DAB7895AF4C7177A6E2DF942 /* SSHProbeTests.swift in Sources */,
