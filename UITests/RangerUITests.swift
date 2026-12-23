@@ -218,7 +218,12 @@ final class RangerUITests: XCTestCase {
             let isNew = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", shown), object: network)
             XCTAssertEqual(XCTWaiter.wait(for: [isNew], timeout: 10), .completed, "Change \(change): still \(shown)")
         }
+        let live = app.segmentedControls.buttons["Live"]
+        XCTAssertTrue(live.isSelected, app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["history-chart"].exists)
         capture("Live readings")
+        app.segmentedControls.buttons["1h"].tap()
+        XCTAssertFalse(live.isSelected)
         removeServer(in: app)
     }
 
@@ -445,6 +450,8 @@ final class RangerUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.staticTexts["Temperature at or above 80°C for 2 seconds"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertEqual(app.descendants(matching: .any)["ring-CPU"].value as? String, "Unavailable")
+        XCTAssertFalse(app.segmentedControls.buttons["Live"].exists)
+        XCTAssertTrue(app.segmentedControls.buttons["1h"].isSelected)
         capture("Temperature alert on the test monitor")
         open("open-containers", in: app)
         XCTAssertTrue(app.staticTexts["Containers unavailable"].waitForExistence(timeout: 5), app.debugDescription)

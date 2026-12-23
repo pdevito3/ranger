@@ -18,7 +18,8 @@ struct HostDetails: View {
                         ServerCard(host: host)
                         notices(host)
                         if let snapshot = fleet.snapshots[host.id] {
-                            HistoryPanel(snapshot: snapshot, maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow)
+                            HistoryPanel(snapshot: snapshot, maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow,
+                                         live: host.isSSH ? fleet.liveReadings[host.id]?.readings ?? [] : nil)
                         }
                         destinations(host)
                         VStack(spacing: 4) {

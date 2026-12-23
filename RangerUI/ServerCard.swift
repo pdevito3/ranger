@@ -26,7 +26,8 @@ struct ServerCard: View {
             UsageRing(title: "Memory", percent: sample?.memoryPercent, total: system?.memoryBytes.map(ReadingText.size))
             UsageRing(title: "Disk", percent: sample?.diskPercent, total: system?.diskBytes.map(ReadingText.size))
         }
-        let recent = snapshot?.history.suffix(20) ?? []
+        let live = fleet.liveReadings[host.id]?.readings ?? []
+        let recent = (live.count >= 2 ? live : snapshot?.history ?? []).suffix(20)
         let rates = Group {
             ThroughputTile(title: "Network", verbs: ("Received", "Sent"), value: sample?.network, recent: recent.map(\.network))
             ThroughputTile(title: "I/O", verbs: ("Read", "Written"), value: sample?.diskIO, recent: recent.map(\.diskIO))

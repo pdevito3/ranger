@@ -4,9 +4,29 @@ import SwiftUI
 struct HistoryPanel: View {
     let snapshot: Snapshot
     let maximumGap: TimeInterval
+    /// A collector has no live readings.
+    let live: [Reading]?
     @State private var selected: HistoryMetric?
-    @State private var hours = 1
+    @State private var chosenRange: Range?
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private enum Range: Hashable {
+        case live, hours(Int)
+
+        var title: String {
+            switch self {
+            case .live: "Live"
+            case .hours(let count): "\(count)h"
+            }
+        }
+
+        var seconds: TimeInterval {
+            switch self {
+            case .live: LiveReadings.window
+            case .hours(let count): Double(count) * 3600
+            }
+        }
+    }
 
     private struct Segment: Identifiable {
         let id: String
@@ -17,10 +37,12 @@ struct HistoryPanel: View {
     var body: some View {
         let metrics = HistoryMetric.available(in: snapshot.history)
         let metric = selected ?? metrics.first ?? .cpu
-        let end = snapshot.sample.timestamp, start = end - Double(hours * 3600)
-        let readings = snapshot.history.filter { (start...end).contains($0.timestamp) }
+        let ranges = (live == nil ? [] : [Range.live]) + [1, 6, 24].map(Range.hours)
+        let range = chosenRange ?? ranges[0], isLive = range == .live
+        let end = snapshot.sample.timestamp, start = end - range.seconds
+        let readings = (isLive ? live ?? [] : snapshot.history).filter { (start...end).contains($0.timestamp) }
         let segments = metric.lines.flatMap { line in
-            readings.segments(maximumGap: maximumGap, value: line.value).enumerated().map { index, points in
+            readings.segments(maximumGap: isLive ? LiveReadings.maximumGap : maximumGap, value: line.value).enumerated().map { index, points in
                 Segment(id: "\(line.name) \(index)", line: line.name, points: points)
             }
         }
@@ -38,16 +60,16 @@ struct HistoryPanel: View {
             }
             .contentMargins(.horizontal, 16, for: .scrollContent)
             VStack(alignment: .leading, spacing: 14) {
-                Picker("History range", selection: $hours) {
-                    ForEach([1, 6, 24], id: \.self) { Text("\($0)h").tag($0) }
+                Picker("History range", selection: Binding { range } set: { chosenRange = $0 }) {
+                    ForEach(ranges, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                if segments.isEmpty {
-                    Text("No \(metric.rawValue) readings in this range.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 168)
+                if isLive, readings.count < 2 {
+                    message("Waiting for live readings.")
+                } else if segments.isEmpty {
+                    message("No \(metric.rawValue) readings in this range.")
                 } else {
-                    chart(segments, of: metric, from: start, to: end)
+                    chart(segments, of: metric, from: start, to: end, isLive: isLive)
                 }
                 Text("Gaps mean Ranger has no reading.").font(.caption).foregroundStyle(.secondary)
             }
@@ -59,6 +81,12 @@ struct HistoryPanel: View {
 
     private var title: some View { Text("History").font(.headline) }
 
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 168)
+    }
+
     private func latest(_ metric: HistoryMetric) -> some View {
         let text = metric.latestText(snapshot.sample)
         return Text(text)
@@ -67,7 +95,7 @@ struct HistoryPanel: View {
             .accessibilityIdentifier("history-latest")
     }
 
-    private func chart(_ segments: [Segment], of metric: HistoryMetric, from start: Double, to end: Double) -> some View {
+    private func chart(_ segments: [Segment], of metric: HistoryMetric, from start: Double, to end: Double, isLive: Bool) -> some View {
         Chart(segments) { segment in
             ForEach(segment.points, id: \.timestamp) { point in
                 let time = PlottableValue.value("Time", Date(timeIntervalSince1970: point.timestamp))
@@ -89,9 +117,16 @@ struct HistoryPanel: View {
             domain += metric.smallestAxis(around: domain)
         })
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in
-                AxisGridLine()
-                AxisValueLabel(format: .dateTime.hour().minute())
+            if isLive {
+                AxisMarks(values: [start, (start + end) / 2, end].map(Date.init(timeIntervalSince1970:))) { mark in
+                    AxisGridLine()
+                    AxisValueLabel(anchor: mark.index == 2 ? .topTrailing : .topLeading) { Text(["2 min ago", "1 min ago", "Now"][mark.index]) }
+                }
+            } else {
+                AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in
+                    AxisGridLine()
+                    AxisValueLabel(format: .dateTime.hour().minute())
+                }
             }
         }
         .chartYAxis {

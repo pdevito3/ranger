@@ -65,10 +65,18 @@ enum HistoryMetric: String, CaseIterable, Sendable {
 
     func latestText(_ reading: Reading) -> String {
         lines.map { line in
-            let value = line.value(reading).map(text) ?? ReadingText.missing
+            let value = line.value(reading).map(latestText) ?? ReadingText.missing
             return lines.count == 1 ? value : line.name + " " + value
         }
         .joined(separator: " · ")
+    }
+
+    /// The number of decimals stays the same, so that a live value does not change its width.
+    private func latestText(_ value: Double) -> String {
+        switch self {
+        case .cpu, .memory, .disk: ReadingText.usage(value)
+        default: text(value)
+        }
     }
 
     static func available(in history: [Reading]) -> [HistoryMetric] {
