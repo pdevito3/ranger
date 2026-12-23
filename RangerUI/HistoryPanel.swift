@@ -4,8 +4,8 @@ import SwiftUI
 struct HistoryPanel: View {
     let snapshot: Snapshot
     let maximumGap: TimeInterval
-    /// A collector has no live readings.
     let live: [Reading]?
+    let isOffline: Bool
     @State private var selected: HistoryMetric?
     @State private var chosenRange: Range?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -65,7 +65,7 @@ struct HistoryPanel: View {
                 }
                 .pickerStyle(.segmented)
                 if isLive, readings.count < 2 {
-                    message("Waiting for live readings.")
+                    message(isOffline ? "The server is offline." : "Waiting for live readings.")
                 } else if segments.isEmpty {
                     message("No \(metric.rawValue) readings in this range.")
                 } else {
@@ -120,7 +120,13 @@ struct HistoryPanel: View {
             if isLive {
                 AxisMarks(values: [start, (start + end) / 2, end].map(Date.init(timeIntervalSince1970:))) { mark in
                     AxisGridLine()
-                    AxisValueLabel(anchor: mark.index == 2 ? .topTrailing : .topLeading) { Text(["2 min ago", "1 min ago", "Now"][mark.index]) }
+                    AxisValueLabel(anchor: mark.index == 2 ? .topTrailing : .topLeading) {
+                        if isOffline {
+                            Text(mark.as(Date.self) ?? .now, format: .dateTime.hour().minute())
+                        } else {
+                            Text(["2 min ago", "1 min ago", "Now"][mark.index])
+                        }
+                    }
                 }
             } else {
                 AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in

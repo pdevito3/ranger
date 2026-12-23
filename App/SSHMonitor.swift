@@ -1,15 +1,20 @@
 import Foundation
 
 enum SSHMonitor {
-    /// The SSH connection stays open until the caller stops reading.
     static func samples(url: URL, password: String, fingerprint: String) -> AsyncThrowingStream<ServerSample, Error> {
-        var frames = SSHConnection.frames(of: SSHProbe.script, url: url, password: password, fingerprint: fingerprint).makeAsyncIterator()
-        var live = LiveSamples()
-        return AsyncThrowingStream {
-            while let frame = try await frames.next() {
-                if let sample = try live.consume(frame) { return sample }
+        AsyncThrowingStream { continuation in
+            let reader = Task {
+                var live = LiveSamples()
+                do {
+                    for try await frame in SSHConnection.frames(of: SSHProbe.script, url: url, password: password, fingerprint: fingerprint) {
+                        if let sample = try live.consume(frame) { continuation.yield(sample) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
-            return nil
+            continuation.onTermination = { _ in reader.cancel() }
         }
     }
 

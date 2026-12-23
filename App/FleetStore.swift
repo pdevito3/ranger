@@ -19,7 +19,6 @@ final class FleetStore: ObservableObject {
         URL.applicationSupportDirectory.appending(path: "SSHHistory/\(host.credentialKey.uuidString).json")
     }
 
-    /// A host has at most one feed. A cancelled feed changes nothing.
     private var feeds: [UUID: Task<Void, Never>] = [:]
     private var isLive = false
     private var events: [String]
@@ -143,14 +142,13 @@ final class FleetStore: ObservableObject {
         }
     }
 
-    /// Connects again and returns after the first answer. While the app is open, the feed then continues.
     func refresh(_ host: Host) async {
         guard hosts.contains(host), refreshing.insert(host.id).inserted else { return }
         feeds[host.id]?.cancel()
         let (answers, answer) = AsyncStream.makeStream(of: Void.self)
         feeds[host.id] = Task {
             await follow(host) {
-                refreshing.remove(host.id)
+                if refreshing.contains(host.id) { refreshing.remove(host.id) }
                 answer.finish()
             }
             answer.finish()
@@ -213,7 +211,7 @@ final class FleetStore: ObservableObject {
     private func show(_ status: Snapshot?, of host: Host, schedule: inout SaveSchedule) {
         guard let status else { return }
         snapshots[host.id] = status
-        errors[host.id] = nil
+        if errors[host.id] != nil { errors[host.id] = nil }
         var alerts = status.alerts
         if status.sample.isStale { alerts.append("Monitor samples are stale.") }
         guard schedule.isDue(.init(status), at: Date().timeIntervalSince1970) else { return }

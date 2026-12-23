@@ -212,7 +212,6 @@ final class RangerUITests: XCTestCase {
         open("server-card-" + name, in: app)
         let network = app.descendants(matching: .any)["rate-Network"]
         XCTAssertTrue(network.waitForExistence(timeout: 20), app.debugDescription)
-        // The reading that the app takes when it opens can give the first change.
         for change in 1...3 {
             let shown = network.value as? String ?? ""
             let isNew = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", shown), object: network)

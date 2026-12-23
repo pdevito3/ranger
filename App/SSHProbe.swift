@@ -7,7 +7,6 @@ struct ServerSample: Equatable, Sendable {
     let containersError: String?
 }
 
-/// Reads the frames that one run of `SSHProbe.script` prints. A rate needs the counters of the frame before it.
 struct LiveSamples {
     private var counters: Counters?
     private var details = ServerDetails([:], rows: nil, usage: [:])
@@ -60,7 +59,6 @@ struct LiveSamples {
     }
 }
 
-/// The facts that only some frames contain. They stay valid until the next frame that has them.
 private struct ServerDetails {
     let osID, osName, dockerVersion: String?
     let cores, imageCount: Int?
@@ -203,9 +201,17 @@ enum SSHProbe {
         local_mounts=$(awk '($1 ~ "^/dev/" && $1 !~ "^/dev/loop" || $3=="zfs") && $1 $2 !~ /\\/ {print $2}' /proc/mounts)
         { set -f; df -Pk / $local_mounts 2>/dev/null; } | awk '
             NR>1 && $3+$4>0 {
-                used=100*$3/($3+$4)
-                if (NR==2) printf "rootdisk=%.2f\n", used
-                if ($2>size) {size=$2; percent=used}
+                if (NR==2) printf "rootdisk=%.2f\n", 100*$3/($3+$4)
+                if ($2>size) {size=$2; percent=100*$3/($3+$4)}
+            }
+            # The datasets of a ZFS pool share its free space, and df counts that space in each of them.
+            NR>2 && $1 !~ "^/dev/" && !seen[$1]++ {
+                pool=$1
+                sub("/.*", "", pool)
+                used[pool]+=$3
+                if ($4>free[pool]) free[pool]=$4
+                total=used[pool]+free[pool]
+                if (total>size) {size=total; percent=100*used[pool]/total}
             }
             END {if (size>0) printf "diskkb=%s\ndisk=%.2f\n", size, percent}'
         awk 'NR==1 {print "load=" $1}' /proc/loadavg
@@ -242,13 +248,12 @@ enum SSHProbe {
             echo docker=unavailable
         fi
     }
-    # A failed write ends the loop when the phone disconnects.
     tick=0
     while printf 'timestamp=%s\n' "$(date +%s)"; do
         sleep 2 >/dev/null 2>&1 &
         readings
-        [ $((tick % 5)) -ne 0 ] || details
         echo frame=end
+        [ $((tick % 5)) -ne 0 ] || details
         tick=$((tick + 1))
         wait
     done

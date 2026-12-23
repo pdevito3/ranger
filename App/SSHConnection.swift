@@ -14,7 +14,7 @@ enum SSHConnection {
     static let passwordRefused = RangerError("SSH password authentication failed. Check the username and password.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
-    /// Another attempt with the same settings fails too, and a server can block a phone that repeats a refused password.
+    /// A server can block a phone that repeats a refused password.
     static func needsNewSettings(_ error: Error) -> Bool {
         [hostKeyMismatch, passwordRefused].contains(error as? RangerError)
     }
@@ -75,7 +75,6 @@ enum SSHConnection {
         }
     }
 
-    /// Runs a command that prints frames until the caller stops reading. The stream fails when the connection ends.
     static func frames(of command: String, url: URL, password: String, fingerprint: String) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let session = Task {
@@ -317,8 +316,7 @@ struct FrameSplitter {
 
 private final class SSHFrames: ChannelInboundHandler {
     typealias InboundIn = SSHChannelData
-    /// Docker can use 18 of these seconds before each of its commands reaches its own time limit.
-    private static let longestPause = TimeAmount.seconds(20)
+    private static let longestPause = TimeAmount.seconds(30)
     private let command: String
     private let result: EventLoopPromise<Void>
     private let receive: @Sendable (String) -> Void

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Runs the real sample script in each common shell against a synthetic Linux host.
 @main
 enum SampleScriptChecks {
     private static let memory = """
@@ -27,6 +26,9 @@ enum SampleScriptChecks {
     /dev/sda3 11718750000 1939453125 9779296875 /volume
     /dev/loop0 90000000000 90000000000 0 /snap/large
     nas.example:/export 90000000000 1 89999999999 /mnt/remote
+    tank/films 2500000000 2000000000 500000000 /tank/films
+    tank/music 2400000000 1900000000 500000000 /tank/music
+    tank/photos 2400000000 1900000000 500000000 /tank/photos
     """
 
     private struct FakeHost {
@@ -71,7 +73,6 @@ enum SampleScriptChecks {
             return try host.run(in: shell, frames: 1).frames[0]
         }
 
-        /// Reads the frames, closes the pipe as a lost connection does, and waits for the script to stop.
         func run(in shell: String, frames count: Int, setup: String = "") throws -> (frames: [[String: String]], stopped: Bool) {
             // The startup files of zsh can replace PATH, so the script sets it.
             var script = "PATH='\(root.path)/bin:/usr/bin:/bin'\n\(setup)\n" + SSHProbe.script
@@ -128,7 +129,7 @@ enum SampleScriptChecks {
         let host = try FakeHost()
         defer { try? FileManager.default.removeItem(at: host.root) }
         let withDocker = try host.run(in: "/bin/sh", frames: 7, setup: "sleep() { :; }").frames.map { $0["docker"] ?? "none" }
-        expect(withDocker.joined(separator: " "), "unavailable none none none none unavailable none", "frames with a Docker section")
+        expect(withDocker.joined(separator: " "), "none unavailable none none none none unavailable", "frames with a Docker section")
 
         func without(_ fields: String...) -> String {
             memory.split(separator: "\n").filter { line in !fields.contains { line.hasPrefix($0 + ":") } }.joined(separator: "\n")
@@ -144,6 +145,10 @@ enum SampleScriptChecks {
         expect(smallBoot["diskkb"], "19800000", "size of a root file system that is larger than the local ones")
         let pool = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0\ntank/data /volume zfs rw 0 0\n/dev/sda1 /boot ext4 rw 0 0")
         expect(pool["disk"], "16.55", "usage of a ZFS file system")
+        let datasets = ["films", "music", "photos", "films"].map { "tank/\($0) /tank/\($0) zfs rw 0 0" }
+        let sharedPool = try FakeHost.sample(in: "/bin/sh", mounts: datasets.joined(separator: "\n"))
+        expect(sharedPool["disk"], "92.06", "usage of a ZFS pool with several datasets")
+        expect(sharedPool["diskkb"], "6300000000", "size of a ZFS pool with several datasets")
 
         guard failures == 0 else { exit(1) }
         print("Sample script checks passed.")

@@ -1,6 +1,5 @@
 import Foundation
 
-/// The readings of the last two minutes. Ranger keeps them only in memory.
 struct LiveReadings {
     static let window: TimeInterval = 120
     static let maximumGap: TimeInterval = 8
@@ -13,7 +12,6 @@ struct LiveReadings {
     }
 }
 
-/// Decides which live readings Ranger saves: the first one, one each minute, and each change of status.
 struct SaveSchedule {
     struct Status: Equatable {
         let error: String?
@@ -47,8 +45,7 @@ struct SaveSchedule {
 }
 
 enum ReadingInterval {
-    /// A collector takes a sample each minute by default, so a shorter interval gives no newer reading.
-    static let collector = Duration.seconds(15)
+    static let collector = Duration.seconds(60)
 
     static func retry(afterFailures count: Int) -> Duration {
         .seconds(min(60, 5 << min(max(count - 1, 0), 4)))

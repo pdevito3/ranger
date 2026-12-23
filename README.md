@@ -13,7 +13,7 @@ If the server’s host key changes, choose **Edit server**, turn on **Replace tr
 
 The **Metrics** tab shows CPU, memory and disk usage, network and disk throughput, uptime, and CPU temperature when Linux exposes a recognized sensor. Tap a server for its history, files and terminal. A value that Ranger cannot read appears as `--`.
 
-The disk value is the largest local file system of the server, for example the data volume of a NAS. Network mounts do not count. Memory is the RAM that programs use. It leaves out free memory, buffers, the file cache and the kernel memory that Linux can reclaim.
+The disk value is the largest local file system of the server, for example the data volume of a NAS. Network mounts do not count. Memory is the RAM that programs use. It leaves out free memory, buffers, the file cache and the kernel memory that Linux can reclaim. The cache of ZFS counts as used.
 
 The **Containers** tab groups each server's containers into standalone containers and Compose projects. It uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to start, stop and restart a container, or all containers of a Compose project, from its page. Ranger asks for confirmation each time. For a project, Ranger starts only the stopped containers and stops or restarts only the running ones. If Docker refuses some of them, Ranger names them and shows Docker's reason.
 
@@ -23,13 +23,13 @@ Tap **Logs** on a container or a Compose project to read its last 200 log lines.
 
 ## Live readings
 
-While Ranger is open, it keeps one SSH connection to each server and shows new readings every 2 seconds. It reads the containers and their usage every 10 seconds. **Live** in the history chart shows the last two minutes. These readings stay in memory. Ranger closes the connections when you leave the app, and the script on the server then stops.
+While Ranger is open, it keeps one SSH connection to each server and shows new readings every 2 seconds. It reads the containers and their usage every 10 seconds. **Live** in the history chart shows the last two minutes. These readings stay in memory. Ranger closes the connections when you leave the app, and the script on the server then stops. If the phone loses its network, the script can run until the server closes the dead connection, by default after about 15 minutes.
 
 If a connection ends, the server appears as offline and Ranger connects again after 5 seconds. After each failure it waits longer, up to one minute. If the server refuses the password or its host key changed, Ranger does not try again by itself. Pull down or tap the refresh button to connect at once.
 
 Live readings use about 1 MB of data an hour for each server, and about 0.6 MB more for each container. Containers with many labels use more.
 
-Ranger asks a collector for its latest sample every 15 seconds. Each answer contains the full 24-hour history. A collector has no **Live** range, because by default it takes one sample a minute.
+Ranger asks a collector for its latest sample once a minute. A collector has no **Live** range, because by default it takes one sample a minute.
 
 ## Local history, alerts and widgets
 
