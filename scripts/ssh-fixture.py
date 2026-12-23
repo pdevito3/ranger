@@ -7,12 +7,13 @@
 import asyncio
 import itertools
 import json
+import math
 from pathlib import Path
-import random
 import re
 import sys
 import time
 from typing import NamedTuple
+import zlib
 
 import asyncssh
 
@@ -141,13 +142,19 @@ def control(action, ids):
             yield container.id
 
 
+def level(name, low, high, period):
+    """A value that drifts between its limits and differs at each 2-second tick."""
+    tick, phase = time.time() // 2, zlib.crc32(name.encode()) % 628 / 100
+    drift = 0.85 * math.sin(phase + 4 * math.pi * tick / period) + 0.15 * math.sin(phase + 2.4 * tick)
+    return low + (high - low) * (1 + drift) / 2
+
+
 def sample(system):
     os_id, os_name, uptime = SYSTEMS[system]
-    noise = random.Random(f"{system} {int(time.time()) // 60}")
     uptime += time.monotonic()
-    busy = noise.randint(8, 60)
-    received, sent = noise.randint(2_000, 24_000), noise.randint(1_000, 18_000)
-    read, written = noise.choice([0, 0, 0, 36, 480]), noise.choice([20, 90, 500, 1900])
+    busy = int(level(system + " cpu", 8, 60, 90))
+    received, sent = (int(level(system + name, 2_000, 24_000, period)) for name, period in ((" received", 70), (" sent", 110)))
+    read, written = int(level(system + " read", 0, 480, 80)), int(level(system + " written", 20, 1900, 60))
     lines = [f"timestamp={int(time.time())}", "physical= eth0"]
     for step in (0, 1):
         lines += [
@@ -159,8 +166,8 @@ def sample(system):
         ]
     lines += [
         f'os.PRETTY_NAME="{os_name}"', f"os.ID={os_id}", "cores=4", "memorykb=7910156",
-        f"memory={noise.uniform(64, 68):.2f}", "diskkb=11718750000", "disk=17.20",
-        f"load={noise.uniform(0.1, 0.9):.2f}", f"temperature={noise.uniform(42, 47):.1f}",
+        f"memory={level(system + ' memory', 64, 68, 150):.2f}", "diskkb=11718750000", "disk=17.20",
+        f"load={level(system + ' load', 0.1, 0.9, 200):.2f}", f"temperature={level(system + ' temperature', 42, 47, 120):.1f}",
         *(container.row() for container in CONTAINERS), "docker=ok", "dockerversion=29.1.0", "images=30",
         *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / 7.544GiB" for container in CONTAINERS if container.running),
     ]

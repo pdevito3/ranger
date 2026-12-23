@@ -205,6 +205,24 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    func testReadingsChangeWithoutATouch() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app)
+        open("server-card-" + name, in: app)
+        let network = app.descendants(matching: .any)["rate-Network"]
+        XCTAssertTrue(network.waitForExistence(timeout: 20), app.debugDescription)
+        // The reading that the app takes when it opens can give the first change.
+        for change in 1...3 {
+            let shown = network.value as? String ?? ""
+            let isNew = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", shown), object: network)
+            XCTAssertEqual(XCTWaiter.wait(for: [isNew], timeout: 10), .completed, "Change \(change): still \(shown)")
+        }
+        capture("Live readings")
+        removeServer(in: app)
+    }
+
+    @MainActor
     func testContainersOfAServer() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
