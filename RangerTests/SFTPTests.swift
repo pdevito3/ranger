@@ -17,7 +17,7 @@ final class SFTPTests: XCTestCase {
         let host = try Host.ssh(id: UUID(), name: "Local fixture", address: "127.0.0.1", username: "ranger",
                                 port: 18766, fingerprint: other, controlsEnabled: false)
         do {
-            _ = try await SSHMonitor.sample(url: host.url, password: "simulator-only", fingerprint: other)
+            for try await _ in SSHMonitor.samples(url: host.url, password: "simulator-only", fingerprint: other) {}
             XCTFail("A changed server identity must prevent sampling")
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("host key mismatch"), error.localizedDescription)

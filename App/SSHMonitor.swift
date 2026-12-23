@@ -13,11 +13,6 @@ enum SSHMonitor {
         }
     }
 
-    static func sample(url: URL, password: String, fingerprint: String) async throws -> ServerSample {
-        for try await sample in samples(url: url, password: password, fingerprint: fingerprint) { return sample }
-        throw CancellationError()
-    }
-
     static func images(on host: Host) async throws -> [DockerImage] {
         try DockerImage.list(from: await run(DockerImage.script, on: host))
     }

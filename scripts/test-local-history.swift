@@ -46,6 +46,15 @@ enum LocalHistoryChecks {
         history = try LocalHistory.read(from: file, at: 200_000)
         precondition(history.snapshot?.history.isEmpty == true)
 
+        history = LocalHistory()
+        for second in stride(from: 0.0, to: 300, by: 2) { sample(second) }
+        precondition(!hot && history.snapshot?.history.count == 5)
+        sample(300)
+        precondition(hot && history.snapshot?.history.count == 6)
+        sample(302, 79)
+        sample(304)
+        precondition(!hot)
+
         for (disk, root, alert) in [(50.0, 90.0, "System disk usage at or above 90%"), (90, 95, "Disk usage at or above 90%")] {
             history = LocalHistory()
             sample(0, 40, disk: disk, root: root)
