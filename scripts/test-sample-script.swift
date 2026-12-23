@@ -140,6 +140,8 @@ enum SampleScriptChecks {
         let onlyRoot = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0")
         expect(onlyRoot["disk"], "11.00", "usage without a local file system")
         expect(onlyRoot["diskkb"], "19800000", "size without a local file system")
+        let smallBoot = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0\n/dev/sda1 /boot ext4 rw 0 0")
+        expect(smallBoot["diskkb"], "19800000", "size of a root file system that is larger than the local ones")
         let pool = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0\ntank/data /volume zfs rw 0 0\n/dev/sda1 /boot ext4 rw 0 0")
         expect(pool["disk"], "16.55", "usage of a ZFS file system")
 

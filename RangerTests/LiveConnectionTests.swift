@@ -3,10 +3,10 @@ import XCTest
 @testable import Ranger
 
 final class LiveConnectionTests: XCTestCase {
-    private func samples(username: String) throws -> AsyncThrowingStream<ServerSample, Error> {
+    private func samples(username: String, password: String = "simulator-only") throws -> AsyncThrowingStream<ServerSample, Error> {
         let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
         let url = try Host.sshURL(address: "127.0.0.1", username: username, port: 18766)
-        return SSHMonitor.samples(url: url, password: "simulator-only", fingerprint: pin)
+        return SSHMonitor.samples(url: url, password: password, fingerprint: pin)
     }
 
     func testOneConnectionKeepsSendingNewReadings() async throws {
@@ -19,6 +19,17 @@ final class LiveConnectionTests: XCTestCase {
         XCTAssertTrue(received.allSatisfy { $0.containers.count == 7 && $0.system.cores == 4 })
         let uptimes = received.compactMap(\.system.uptimeSeconds)
         XCTAssertEqual(uptimes[2] - uptimes[0], 4, accuracy: 1)
+    }
+
+    func testOnlyARefusedPasswordNeedsNewSettings() async throws {
+        for (username, password, needsNewSettings) in [("ranger", "wrong", true), ("flaky", "simulator-only", false)] {
+            do {
+                for try await _ in try samples(username: username, password: password) {}
+                XCTFail("The stream must fail")
+            } catch {
+                XCTAssertEqual(SSHConnection.needsNewSettings(error), needsNewSettings, error.localizedDescription)
+            }
+        }
     }
 
     func testAConnectionThatEndsFailsTheStream() async throws {

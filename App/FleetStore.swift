@@ -193,6 +193,7 @@ final class FleetStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 show(error, of: host, schedule: &schedule)
                 answered()
+                if SSHConnection.needsNewSettings(error) { return }
                 failures += 1
             }
             guard isLive else { return }

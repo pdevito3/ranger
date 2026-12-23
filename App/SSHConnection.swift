@@ -9,13 +9,19 @@ enum SSHConnection {
 
     static let timedOut = RangerError("The SSH request timed out.")
     static let tooLarge = RangerError("The SSH response exceeded the size limit.")
-    fileprivate static let lost = RangerError("The connection to the server was lost. Refresh to try again.")
     fileprivate static let notConfirmed = RangerError("The SSH server did not confirm the command completed successfully.")
+    static let hostKeyMismatch = RangerError("SSH host key mismatch. Verify the fingerprint on the server.")
+    static let passwordRefused = RangerError("SSH password authentication failed. Check the username and password.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
+
+    /// Another attempt with the same settings fails too, and a server can block a phone that repeats a refused password.
+    static func needsNewSettings(_ error: Error) -> Bool {
+        [hostKeyMismatch, passwordRefused].contains(error as? RangerError)
+    }
 
     private static func inPlainWords(_ error: Error) -> Error {
         switch error {
-        case is NIOSSHError, is ChannelError, is IOError: lost
+        case is NIOSSHError, is ChannelError, is IOError: RangerError("The connection to the server was lost. Refresh to try again.")
         default: error
         }
     }
@@ -216,7 +222,7 @@ private final class SSHAuthentication: NIOSSHClientServerAuthenticationDelegate,
     func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
         guard hostKeyDigest(hostKey) == pin else {
             verified = false
-            validationCompletePromise.fail(RangerError("SSH host key mismatch. Verify the fingerprint on the server."))
+            validationCompletePromise.fail(SSHConnection.hostKeyMismatch)
             return
         }
         verified = true
@@ -226,7 +232,7 @@ private final class SSHAuthentication: NIOSSHClientServerAuthenticationDelegate,
     func nextAuthenticationType(availableMethods: NIOSSHAvailableUserAuthenticationMethods,
                                 nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>) {
         guard verified, availableMethods.contains(.password), let password else {
-            nextChallengePromise.fail(RangerError("SSH password authentication failed. Check the username and password."))
+            nextChallengePromise.fail(SSHConnection.passwordRefused)
             return
         }
         self.password = nil
@@ -362,6 +368,6 @@ private final class SSHFrames: ChannelInboundHandler {
 
     func channelInactive(context: ChannelHandlerContext) {
         idle?.cancel()
-        result.fail((exitStatus ?? 0) == 0 ? SSHConnection.lost : SSHConnection.notConfirmed)
+        result.fail((exitStatus ?? 0) == 0 ? RangerError("The connection to the server was lost. Ranger connects again automatically.") : SSHConnection.notConfirmed)
     }
 }

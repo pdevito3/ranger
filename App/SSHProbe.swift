@@ -205,7 +205,7 @@ enum SSHProbe {
             NR>1 && $3+$4>0 {
                 used=100*$3/($3+$4)
                 if (NR==2) printf "rootdisk=%.2f\n", used
-                if (NR<=3 || $2>size) {size=$2; percent=used}
+                if ($2>size) {size=$2; percent=used}
             }
             END {if (size>0) printf "diskkb=%s\ndisk=%.2f\n", size, percent}'
         awk 'NR==1 {print "load=" $1}' /proc/loadavg
