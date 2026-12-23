@@ -11,6 +11,7 @@ struct RangerHome: View {
                 .tabItem { Label("Settings", systemImage: "gearshape").environment(\.symbolVariants, .none) }
         }
         .tint(.action)
+        .showsContainerFailures()
         .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
     }
 }

@@ -96,6 +96,18 @@ struct ModelTests {
         #expect(container("a", state: "dead").actions.isEmpty)
     }
 
+    @Test func requestBlocksOnlyItsOwnContainersOnItsOwnServer() throws {
+        let host = Host(id: UUID(), name: "Lab", url: try #require(URL(string: "https://lab.example.test")))
+        let web = ManagedContainer(id: "a", name: "web", image: "web", state: "running")
+        let cache = ManagedContainer(id: "b", name: "cache", image: "cache", state: "running")
+        let database = ManagedContainer(id: "c", name: "database", image: "database", state: "running")
+        let request = ContainerRequest(action: .restart, name: "shop", containers: [web, cache], isWholeProject: true, host: host)
+        #expect(request.changes(anyOf: [cache], on: host.id))
+        #expect(request.changes(anyOf: [cache, database], on: host.id))
+        #expect(!request.changes(anyOf: [database], on: host.id))
+        #expect(!request.changes(anyOf: [web], on: UUID()))
+    }
+
     @Test func smallPercentagesStayDistinctOnTheChartAxis() {
         #expect([0, 0.5, 1, 1.5].map(HistoryMetric.cpu.text) == ["0%", "0.5%", "1%", "1.5%"])
     }

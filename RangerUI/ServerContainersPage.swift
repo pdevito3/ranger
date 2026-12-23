@@ -77,19 +77,12 @@ private struct HostDocker: View {
     }
 
     private var sectionPills: some View {
-        ScrollViewReader { pills in
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(DockerSection.allCases, id: \.self) { item in
-                        SectionPill(section: item, isSelected: item == section) {
-                            section = item
-                            withAnimation { pills.scrollTo(item) }
-                        }
-                    }
-                }
+        PillRow(selection: section) {
+            ForEach(DockerSection.allCases, id: \.self) { item in
+                SectionPill(section: item, isSelected: item == section) { section = item }
             }
-            .scrollIndicators(.hidden).scrollClipDisabled()
         }
+        .scrollClipDisabled()
         .padding(.bottom, 4)
     }
 }
@@ -138,7 +131,7 @@ private struct ContainersSection: View {
     }
 
     private func summary(_ containers: [ManagedContainer]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize > .xLarge ? 2 : 4), spacing: 8) {
+        StatTiles(columns: typeSize > .xLarge ? 2 : 4) {
             StatTile(title: "Running", icon: "play.fill", color: Severity.normal.color, value: containers.count(.running).formatted())
             StatTile(title: "Stopped", icon: "stop.fill", color: Severity.elevated.color, value: containers.count(.stopped).formatted())
             StatTile(title: "CPU", icon: "cpu", color: .action, value: containers.totalCPUPercent.map(ReadingText.usage))
@@ -147,15 +140,13 @@ private struct ContainersSection: View {
     }
 
     private func filters(_ containers: [ManagedContainer]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(ContainerFilter.allCases, id: \.self) { item in
-                    SelectionPill(title: item.rawValue, count: containers.count(item), isSelected: item == filter) { filter = item }
-                        .accessibilityIdentifier("filter-" + item.rawValue)
-                }
+        PillRow(selection: filter) {
+            ForEach(ContainerFilter.allCases, id: \.self) { item in
+                SelectionPill(title: item.rawValue, count: containers.count(item), isSelected: item == filter) { filter = item }
+                    .accessibilityIdentifier("filter-" + item.rawValue)
             }
         }
-        .scrollIndicators(.hidden).scrollClipDisabled()
+        .scrollClipDisabled()
         .padding(.top, 4)
     }
 
@@ -176,6 +167,16 @@ private struct ContainersSection: View {
                 ForEach(shown.projects) { ProjectLink(hostID: host.id, project: $0) }
             }
         }
+    }
+}
+
+struct StatTiles<Tiles: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let columns: Int
+    @ViewBuilder let tiles: Tiles
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : columns), spacing: 8) { tiles }
     }
 }
 

@@ -8,6 +8,8 @@ final class FleetStore: ObservableObject {
     @Published private(set) var errors: [UUID: String] = [:]
     @Published private(set) var historyWarnings: [UUID: String] = [:]
     @Published private(set) var refreshing: Set<UUID> = []
+    @Published private(set) var runningRequests: [ContainerRequest] = []
+    @Published private(set) var containerFailures: [ContainerFailure] = []
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
     private var widgetEndpoints: [URL: WidgetEndpoint] = [:]
@@ -185,7 +187,28 @@ final class FleetStore: ObservableObject {
         }
     }
 
-    func command(_ action: ContainerAction, containers: [ManagedContainer], host: Host) async throws {
+    func runningAction(on containers: [ManagedContainer], of hostID: UUID) -> ContainerAction? {
+        runningRequests.first { $0.changes(anyOf: containers, on: hostID) }?.action
+    }
+
+    func perform(_ request: ContainerRequest) {
+        guard runningAction(on: request.containers, of: request.host.id) == nil else { return }
+        runningRequests.append(request)
+        Task {
+            do {
+                try await command(request.action, containers: request.containers, host: request.host)
+            } catch {
+                containerFailures.append(ContainerFailure(request: request, reason: error.localizedDescription))
+            }
+            runningRequests.removeAll { $0 == request }
+        }
+    }
+
+    func dismissContainerFailure() {
+        if !containerFailures.isEmpty { containerFailures.removeFirst() }
+    }
+
+    private func command(_ action: ContainerAction, containers: [ManagedContainer], host: Host) async throws {
         guard !containers.isEmpty, hosts.contains(host), errors[host.id] == nil, let status = snapshots[host.id],
               status.controlsEnabled == true, !status.sample.isStale, status.containersError == nil,
               containers.allSatisfy({ container in

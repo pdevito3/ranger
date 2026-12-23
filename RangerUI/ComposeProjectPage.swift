@@ -4,7 +4,7 @@ struct ComposeProjectPage: View {
     @EnvironmentObject private var fleet: FleetStore
     let hostID: UUID
     let projectName: String
-    @State private var operation = ContainerOperation.idle
+    @State private var confirming: ContainerRequest?
 
     var body: some View {
         let host = fleet.hosts.first { $0.id == hostID }
@@ -19,7 +19,7 @@ struct ComposeProjectPage: View {
                 } else if let host, let snapshot = fleet.snapshots[hostID], let project {
                     header(project)
                     ContainerActions(name: project.name, containers: project.serviceContainers, isWholeProject: true,
-                                     host: host, snapshot: snapshot, operation: $operation)
+                                     host: host, snapshot: snapshot, confirming: $confirming)
                         .padding(.vertical, 6)
                     if !project.serviceContainers.isEmpty {
                         LogsLink(title: project.name, containers: project.serviceContainers, host: host)
@@ -42,7 +42,7 @@ struct ComposeProjectPage: View {
         .navigationTitle(projectName)
         .navigationBarTitleDisplayMode(.inline)
         .pullToRefresh { if let host { await fleet.refresh(host) } }
-        .confirms($operation)
+        .confirms($confirming)
     }
 
     private func header(_ project: ComposeProject) -> some View {

@@ -1,39 +1,5 @@
 import SwiftUI
 
-enum ContainerOperation {
-    struct Request {
-        let action: ContainerAction
-        let name: String
-        let containers: [ManagedContainer]
-        let isWholeProject: Bool
-        let host: Host
-
-        var title: String { "\(action.title) \(name)?" }
-
-        var message: String {
-            let count = containers.count
-            return "This changes \(isWholeProject ? count == 1 ? "1 container" : "\(count) containers" : "the container") on \(host.name)."
-        }
-    }
-
-    case idle
-    case confirming(Request)
-    case executing(ContainerAction)
-    case failed(String)
-
-    var request: Request? {
-        if case .confirming(let request) = self { request } else { nil }
-    }
-
-    var failure: String? {
-        if case .failed(let message) = self { message } else { nil }
-    }
-
-    var executing: ContainerAction? {
-        if case .executing(let action) = self { action } else { nil }
-    }
-}
-
 struct ContainerActions: View {
     @EnvironmentObject private var fleet: FleetStore
     let name: String
@@ -41,21 +7,22 @@ struct ContainerActions: View {
     var isWholeProject = false
     let host: Host
     let snapshot: Snapshot
-    @Binding var operation: ContainerOperation
+    @Binding var confirming: ContainerRequest?
 
     var body: some View {
         if snapshot.controlsEnabled == true {
-            let isUnavailable = operation.executing != nil || fleet.errors[host.id] != nil || snapshot.sample.isStale
+            let running = fleet.runningAction(on: containers, of: host.id)
+            let isUnavailable = running != nil || fleet.errors[host.id] != nil || snapshot.sample.isStale
             HStack(spacing: 36) {
                 ForEach([ContainerAction.start, .restart, .stop], id: \.self) { action in
                     let targets = containers.accepting(action)
-                    if !targets.isEmpty || operation.executing == action {
+                    if !targets.isEmpty || running == action {
                         Button {
-                            operation = .confirming(.init(action: action, name: name, containers: targets,
-                                                          isWholeProject: isWholeProject, host: host))
-                        } label: { ActionLabel(action: action, isExecuting: operation.executing == action) }
+                            confirming = ContainerRequest(action: action, name: name, containers: targets,
+                                                          isWholeProject: isWholeProject, host: host)
+                        } label: { ActionLabel(action: action, isExecuting: running == action) }
                             .buttonStyle(CardButtonStyle())
-                            .opacity(isUnavailable && operation.executing != action ? 0.3 : 1)
+                            .opacity(isUnavailable && running != action ? 0.3 : 1)
                             .accessibilityIdentifier("action-" + action.rawValue)
                     }
                 }
@@ -69,35 +36,63 @@ struct ContainerActions: View {
 }
 
 extension View {
-    func confirms(_ operation: Binding<ContainerOperation>) -> some View { modifier(OperationAlerts(operation: operation)) }
+    func confirms(_ request: Binding<ContainerRequest?>) -> some View { modifier(RequestAlert(request: request)) }
+    func showsContainerFailures() -> some View { modifier(FailureAlert()) }
 }
 
-private struct OperationAlerts: ViewModifier {
+private struct RequestAlert: ViewModifier {
     @EnvironmentObject private var fleet: FleetStore
-    @Binding var operation: ContainerOperation
+    @Binding var request: ContainerRequest?
 
     func body(content: Content) -> some View {
-        content
-            .alert(operation.request?.title ?? "", isPresented: .constant(operation.request != nil), presenting: operation.request) { request in
-                Button(request.action.title) { perform(request) }
-                Button("Cancel", role: .cancel) { operation = .idle }
-            } message: { Text($0.message) }
-            .alert("Container action failed", isPresented: .constant(operation.failure != nil), presenting: operation.failure) { _ in
-                Button("OK") { operation = .idle }
-            } message: { Text($0) }
+        content.alert(request?.title ?? "", isPresented: Binding { request != nil } set: { if !$0 { request = nil } },
+                      presenting: request) { request in
+            Button(request.action.title) { fleet.perform(request) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.message) }
+    }
+}
+
+/// Uses its own window, because a SwiftUI alert here closes an open sheet and its unsaved text.
+private struct FailureAlert: ViewModifier {
+    @EnvironmentObject private var fleet: FleetStore
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var window: UIWindow?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: fleet.containerFailures, initial: true) { showNext() }
     }
 
-    private func perform(_ request: ContainerOperation.Request) {
-        operation = .executing(request.action)
-        Task {
-            do {
-                try await fleet.command(request.action, containers: request.containers, host: request.host)
-                operation = .idle
-            } catch {
-                operation = .failed(error.localizedDescription)
-            }
-        }
+    private func showNext() {
+        guard window == nil, let failure = fleet.containerFailures.first,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = UIWindow(windowScene: scene)
+        let alert = UIAlertController(title: failure.title, message: failure.reason, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
+            window.isHidden = true
+            self.window = nil
+            fleet.dismissContainerFailure()
+        })
+        window.windowLevel = .alert
+        window.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        window.rootViewController?.present(alert, animated: true)
+        self.window = window
     }
+}
+
+private extension ContainerRequest {
+    var title: String { "\(action.title) \(name)?" }
+
+    var message: String {
+        let count = containers.count
+        return "This changes \(isWholeProject ? count == 1 ? "1 container" : "\(count) containers" : "the container") on \(host.name)."
+    }
+}
+
+private extension ContainerFailure {
+    var title: String { "Could not \(request.action.rawValue) \(request.name) on \(request.host.name)" }
 }
 
 private struct ActionLabel: View {

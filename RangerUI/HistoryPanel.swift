@@ -30,16 +30,13 @@ struct HistoryPanel: View {
                 VStack(alignment: .leading, spacing: 4) { title; latest(metric) }
             }
             .padding(.horizontal, 16)
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(metrics, id: \.self) { item in
-                        SelectionPill(title: item.rawValue, isSelected: item == metric) { selected = item }
-                            .accessibilityIdentifier("history-" + item.rawValue)
-                    }
+            PillRow(selection: metric) {
+                ForEach(metrics, id: \.self) { item in
+                    SelectionPill(title: item.rawValue, isSelected: item == metric) { selected = item }
+                        .accessibilityIdentifier("history-" + item.rawValue)
                 }
-                .padding(.horizontal, 16)
             }
-            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
             VStack(alignment: .leading, spacing: 14) {
                 Picker("History range", selection: $hours) {
                     ForEach([1, 6, 24], id: \.self) { Text("\($0)h").tag($0) }

@@ -49,15 +49,19 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
-    private func restartAndExpectNoSecondAction(on name: String, in app: XCUIApplication) {
+    private func restartAndExpectNoSecondAction(on name: String, openedBy link: String, in app: XCUIApplication) {
         let stop = app.buttons["action-stop"]
         app.buttons["action-restart"].tap()
         app.alerts["Restart \(name)?"].buttons["Restart"].tap()
         let isDisabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: stop)
         XCTAssertEqual(XCTWaiter.wait(for: [isDisabled], timeout: 6), .completed, "The actions must wait for the restart")
         capture("Restart of " + name)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        open(link, in: app)
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(stop.isEnabled, "The actions must wait for the restart after the page opens again")
         let isEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: stop)
-        XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 30), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 45), .completed, app.debugDescription)
     }
 
     @MainActor
@@ -215,7 +219,7 @@ final class RangerUITests: XCTestCase {
         capture("Containers of a server")
         app.buttons["filter-Running"].tap()
         open("container-portainer_agent", in: app)
-        restartAndExpectNoSecondAction(on: "portainer_agent", in: app)
+        restartAndExpectNoSecondAction(on: "portainer_agent", openedBy: "container-portainer_agent", in: app)
         app.buttons["action-stop"].tap()
         app.alerts["Stop portainer_agent?"].buttons["Stop"].tap()
         XCTAssertTrue(app.buttons["action-start"].waitForExistence(timeout: 20), app.debugDescription)
@@ -341,7 +345,7 @@ final class RangerUITests: XCTestCase {
         open("project-media", in: app)
         XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 5))
         capture("Compose project actions")
-        restartAndExpectNoSecondAction(on: "media", in: app)
+        restartAndExpectNoSecondAction(on: "media", openedBy: "project-media", in: app)
         app.buttons["action-stop"].tap()
         let confirmation = app.alerts["Stop media?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
@@ -352,14 +356,23 @@ final class RangerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["action-stop"].exists)
         app.buttons["action-start"].tap()
         app.alerts["Start media?"].buttons["Start"].tap()
-        let failure = app.alerts["Container action failed"]
-        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription)
+        app.tabBars.buttons["Metrics"].tap()
+        openServerEditor(in: app)
+        let unsavedName = app.textFields["Name"]
+        fill(unsavedName, "Unsaved")
+        let failure = app.alerts["Could not start media on \(name)"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 60), app.debugDescription)
         XCTAssertTrue(failure.staticTexts["""
         4 of 5 containers started. Docker did not start nightly-backup. \
         Docker reported: error while mounting volume: no such device
         """].exists, failure.debugDescription)
         capture("Partial project failure")
         failure.buttons["OK"].tap()
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(unsavedName.exists, "The failure must not close the form")
+        XCTAssertEqual(unsavedName.value as? String, "Unsaved")
+        app.buttons["Cancel"].tap()
+        app.tabBars.buttons["Containers"].tap()
         XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 20), app.debugDescription)
         open("open-logs", in: app)
         XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)

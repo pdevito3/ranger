@@ -1,5 +1,22 @@
 import Foundation
 
+struct ContainerRequest: Equatable, Sendable {
+    let action: ContainerAction
+    let name: String
+    let containers: [ManagedContainer]
+    let isWholeProject: Bool
+    let host: Host
+
+    func changes(anyOf others: [ManagedContainer], on hostID: UUID) -> Bool {
+        host.id == hostID && !Set(containers.map(\.id)).isDisjoint(with: others.map(\.id))
+    }
+}
+
+struct ContainerFailure: Equatable, Sendable {
+    let request: ContainerRequest
+    let reason: String
+}
+
 extension [ManagedContainer] {
     func accepting(_ action: ContainerAction) -> Self { filter { $0.actions.contains(action) } }
 }
