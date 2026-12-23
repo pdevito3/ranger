@@ -53,22 +53,32 @@ private struct RequestAlert: ViewModifier {
     }
 }
 
+/// Uses its own window, because a SwiftUI alert here closes an open sheet and its unsaved text.
 private struct FailureAlert: ViewModifier {
     @EnvironmentObject private var fleet: FleetStore
-    @State private var shown: ContainerFailure?
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var window: UIWindow?
 
     func body(content: Content) -> some View {
-        content
-            .alert(shown?.title ?? "", isPresented: Binding { shown != nil } set: { if !$0 { shown = nil } }, presenting: shown) { _ in
-                Button("OK") { fleet.dismissContainerFailure() }
-            } message: { Text($0.reason) }
-            .onChange(of: fleet.containerFailures, initial: true) { showNext() }
-            .onChange(of: shown) { showNext() }
+        content.onChange(of: fleet.containerFailures) { showNext() }
     }
 
-    /// An alert opens only after the one before it closes.
     private func showNext() {
-        if shown == nil { shown = fleet.containerFailures.first }
+        guard window == nil, let failure = fleet.containerFailures.first,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = UIWindow(windowScene: scene)
+        let alert = UIAlertController(title: failure.title, message: failure.reason, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
+            window.isHidden = true
+            self.window = nil
+            fleet.dismissContainerFailure()
+        })
+        window.windowLevel = .alert
+        window.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        window.rootViewController?.present(alert, animated: true)
+        self.window = window
     }
 }
 
