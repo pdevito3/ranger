@@ -67,7 +67,6 @@ struct NoticePanel: View {
     }
 }
 
-/// Keeps the selected pill fully in view.
 struct PillRow<Selection: Hashable, Pills: View>: View {
     let selection: Selection
     @ViewBuilder let pills: Pills

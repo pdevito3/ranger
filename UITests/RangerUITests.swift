@@ -61,7 +61,7 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(stop.isEnabled, "The actions must wait for the restart after the page opens again")
         let isEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: stop)
-        XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 30), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 45), .completed, app.debugDescription)
     }
 
     @MainActor
@@ -359,7 +359,7 @@ final class RangerUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["project-media"].waitForExistence(timeout: 5), app.debugDescription)
         let failure = app.alerts["Could not start media on \(name)"]
-        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(failure.waitForExistence(timeout: 45), app.debugDescription)
         XCTAssertTrue(failure.staticTexts["""
         4 of 5 containers started. Docker did not start nightly-backup. \
         Docker reported: error while mounting volume: no such device

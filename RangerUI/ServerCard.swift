@@ -205,12 +205,16 @@ private struct Sparkline: View {
     private func line(_ values: [Double?], name: String, color: Color) -> some ChartContent {
         ForEach(values.indices, id: \.self) { index in
             if let value = values[index] {
+                let time = PlottableValue.value("Reading", index - values.count + 1)
                 let gapsBefore = values[..<index].count(where: { $0 == nil })
-                LineMark(x: .value("Reading", index - values.count + 1), y: .value("Rate", value),
-                         series: .value("Direction", "\(name) \(gapsBefore)"))
-                    .interpolationMethod(.monotone)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .foregroundStyle(color)
+                if values[max(index - 1, 0)...min(index + 1, values.count - 1)].count(where: { $0 != nil }) == 1 {
+                    PointMark(x: time, y: .value("Rate", value)).symbolSize(4).foregroundStyle(color)
+                } else {
+                    LineMark(x: time, y: .value("Rate", value), series: .value("Direction", "\(name) \(gapsBefore)"))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .foregroundStyle(color)
+                }
             }
         }
         if let last = values.last ?? nil {
