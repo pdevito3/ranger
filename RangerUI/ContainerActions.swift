@@ -60,7 +60,7 @@ private struct FailureAlert: ViewModifier {
     @State private var window: UIWindow?
 
     func body(content: Content) -> some View {
-        content.onChange(of: fleet.containerFailures) { showNext() }
+        content.onChange(of: fleet.containerFailures, initial: true) { showNext() }
     }
 
     private func showNext() {

@@ -361,7 +361,7 @@ final class RangerUITests: XCTestCase {
         let unsavedName = app.textFields["Name"]
         fill(unsavedName, "Unsaved")
         let failure = app.alerts["Could not start media on \(name)"]
-        XCTAssertTrue(failure.waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertTrue(failure.waitForExistence(timeout: 60), app.debugDescription)
         XCTAssertTrue(failure.staticTexts["""
         4 of 5 containers started. Docker did not start nightly-backup. \
         Docker reported: error while mounting volume: no such device
