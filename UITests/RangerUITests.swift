@@ -356,8 +356,10 @@ final class RangerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["action-stop"].exists)
         app.buttons["action-start"].tap()
         app.alerts["Start media?"].buttons["Start"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.buttons["project-media"].waitForExistence(timeout: 5), app.debugDescription)
+        app.tabBars.buttons["Metrics"].tap()
+        openServerEditor(in: app)
+        let unsavedName = app.textFields["Name"]
+        fill(unsavedName, "Unsaved")
         let failure = app.alerts["Could not start media on \(name)"]
         XCTAssertTrue(failure.waitForExistence(timeout: 45), app.debugDescription)
         XCTAssertTrue(failure.staticTexts["""
@@ -367,7 +369,10 @@ final class RangerUITests: XCTestCase {
         capture("Partial project failure")
         failure.buttons["OK"].tap()
         XCTAssertTrue(failure.waitForNonExistence(timeout: 5), app.debugDescription)
-        open("project-media", in: app)
+        XCTAssertTrue(unsavedName.exists, "The failure must not close the form")
+        XCTAssertEqual(unsavedName.value as? String, "Unsaved")
+        app.buttons["Cancel"].tap()
+        app.tabBars.buttons["Containers"].tap()
         XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 20), app.debugDescription)
         open("open-logs", in: app)
         XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
