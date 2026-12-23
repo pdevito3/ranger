@@ -67,6 +67,20 @@ struct NoticePanel: View {
     }
 }
 
+/// Keeps the selected pill fully in view.
+struct PillRow<Selection: Hashable, Pills: View>: View {
+    let selection: Selection
+    @ViewBuilder let pills: Pills
+
+    var body: some View {
+        ScrollViewReader { row in
+            ScrollView(.horizontal) { HStack(spacing: 8) { pills } }
+                .scrollIndicators(.hidden)
+                .onChange(of: selection) { withAnimation { row.scrollTo(selection, anchor: .center) } }
+        }
+    }
+}
+
 struct SelectionPill: View {
     let title: String
     var count: Int?

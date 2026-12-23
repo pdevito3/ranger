@@ -28,8 +28,8 @@ struct ServerCard: View {
         }
         let recent = snapshot?.history.suffix(20) ?? []
         let rates = Group {
-            ThroughputTile(title: "Network", verbs: ("Received", "Sent"), value: sample?.network, recent: recent.compactMap(\.network))
-            ThroughputTile(title: "I/O", verbs: ("Read", "Written"), value: sample?.diskIO, recent: recent.compactMap(\.diskIO))
+            ThroughputTile(title: "Network", verbs: ("Received", "Sent"), value: sample?.network, recent: recent.map(\.network))
+            ThroughputTile(title: "I/O", verbs: ("Read", "Written"), value: sample?.diskIO, recent: recent.map(\.diskIO))
         }
         if typeSize.isAccessibilitySize {
             VStack(spacing: 8) { rings; rates }
@@ -164,7 +164,7 @@ private struct ThroughputTile: View {
     let title: String
     let verbs: (down: String, up: String)
     let value: Throughput?
-    let recent: [Throughput]
+    let recent: [Throughput?]
 
     var body: some View {
         HStack(spacing: 4) {
@@ -188,28 +188,32 @@ private struct ThroughputTile: View {
 }
 
 private struct Sparkline: View {
-    let readings: [Throughput]
+    let readings: [Throughput?]
 
     var body: some View {
         Chart {
-            line(readings.map(\.down), name: "down", color: .incoming)
-            line(readings.map(\.up), name: "up", color: .outgoing)
+            line(readings.map { $0?.down }, name: "down", color: .incoming)
+            line(readings.map { $0?.up }, name: "up", color: .outgoing)
         }
         .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
         .chartXScale(domain: -max(readings.count - 1, 1)...0)
-        .chartYScale(domain: 0...max(readings.map { max($0.down, $0.up) }.max() ?? 0, 1))
+        .chartYScale(domain: 0...max(readings.compactMap { $0.map { max($0.down, $0.up) } }.max() ?? 0, 1))
         .accessibilityHidden(true)
     }
 
     @ChartContentBuilder
-    private func line(_ values: [Double], name: String, color: Color) -> some ChartContent {
+    private func line(_ values: [Double?], name: String, color: Color) -> some ChartContent {
         ForEach(values.indices, id: \.self) { index in
-            LineMark(x: .value("Reading", index - values.count + 1), y: .value("Rate", values[index]), series: .value("Direction", name))
-                .interpolationMethod(.monotone)
-                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .foregroundStyle(color)
+            if let value = values[index] {
+                let gapsBefore = values[..<index].count(where: { $0 == nil })
+                LineMark(x: .value("Reading", index - values.count + 1), y: .value("Rate", value),
+                         series: .value("Direction", "\(name) \(gapsBefore)"))
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .foregroundStyle(color)
+            }
         }
-        if let last = values.last {
+        if let last = values.last ?? nil {
             PointMark(x: .value("Reading", 0), y: .value("Rate", last))
                 .symbolSize(12).foregroundStyle(color)
         }

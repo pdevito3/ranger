@@ -7,7 +7,7 @@ struct ImagesSection: View {
 
     var body: some View {
         LoadingContent(state: state, unavailable: "Images unavailable", icon: "square.3.layers.3d") { images in
-            ResourceTiles {
+            StatTiles(columns: 3) {
                 StatTile(title: "Images", icon: "square.3.layers.3d", color: .action, value: images.count.formatted())
                 StatTile(title: "Size", icon: "internaldrive", color: .purple, value: images.totalBytes.map(ReadingText.size))
                 StatTile(title: "Unused", icon: "moon.zzz", color: .secondary, value: images.count(.unused).formatted())
@@ -34,7 +34,7 @@ struct VolumesSection: View {
 
     var body: some View {
         LoadingContent(state: state, unavailable: "Volumes unavailable", icon: "externaldrive") { volumes in
-            ResourceTiles {
+            StatTiles(columns: 3) {
                 StatTile(title: "Volumes", icon: "externaldrive.fill", color: .action, value: volumes.count.formatted())
                 StatTile(title: "In use", icon: "link", color: .purple, value: volumes.count(.inUse).formatted())
                 StatTile(title: "Unused", icon: "moon.zzz", color: .secondary, value: volumes.count(.unused).formatted())
@@ -58,7 +58,7 @@ struct NetworksSection: View {
     var body: some View {
         LoadingContent(state: state, unavailable: "Networks unavailable", icon: "network") { networks in
             let shown = networks.matching(query: query)
-            ResourceTiles {
+            StatTiles(columns: 3) {
                 StatTile(title: "Networks", icon: "network", color: .action, value: networks.count.formatted())
                 StatTile(title: "Endpoints", icon: "point.3.connected.trianglepath.dotted", color: .purple,
                          value: networks.endpointCount.formatted())
@@ -90,29 +90,18 @@ struct NetworksSection: View {
     }
 }
 
-private struct ResourceTiles<Tiles: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ViewBuilder let tiles: Tiles
-
-    var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : 3), spacing: 8) { tiles }
-    }
-}
-
 private struct UsageFilters<Resource: DockerResource>: View {
     @Binding var filter: UsageFilter
     let resources: [Resource]
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(UsageFilter.allCases, id: \.self) { item in
-                    SelectionPill(title: item.rawValue, count: resources.count(item), isSelected: item == filter) { filter = item }
-                        .accessibilityIdentifier("filter-" + item.rawValue)
-                }
+        PillRow(selection: filter) {
+            ForEach(UsageFilter.allCases, id: \.self) { item in
+                SelectionPill(title: item.rawValue, count: resources.count(item), isSelected: item == filter) { filter = item }
+                    .accessibilityIdentifier("filter-" + item.rawValue)
             }
         }
-        .scrollIndicators(.hidden).scrollClipDisabled()
+        .scrollClipDisabled()
         .padding(.vertical, 4)
     }
 }

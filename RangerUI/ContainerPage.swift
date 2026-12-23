@@ -4,7 +4,7 @@ struct ContainerPage: View {
     @EnvironmentObject private var fleet: FleetStore
     let hostID: UUID
     let containerID: String
-    @State private var operation = ContainerOperation.idle
+    @State private var confirming: ContainerRequest?
 
     var body: some View {
         let host = fleet.hosts.first { $0.id == hostID }
@@ -15,12 +15,11 @@ struct ContainerPage: View {
                 if let host { ConnectionNotice(host: host) }
                 if let host, let snapshot, let container {
                     header(container)
-                    ContainerActions(name: container.name, containers: [container], host: host, snapshot: snapshot, operation: $operation)
-                    HStack(spacing: 8) {
+                    ContainerActions(name: container.name, containers: [container], host: host, snapshot: snapshot, confirming: $confirming)
+                    StatTiles(columns: 2) {
                         StatTile(title: "CPU", icon: "cpu", color: .action, value: container.cpuPercent.map(ReadingText.usage))
                         StatTile(title: "Memory", icon: "memorychip", color: .purple, value: container.memoryBytes.map(ReadingText.size))
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                     details(container, host: host)
                     LogsLink(title: container.name, containers: [container], host: host)
                 } else if host == nil {
@@ -37,7 +36,7 @@ struct ContainerPage: View {
         .navigationTitle(container?.name ?? "Container")
         .navigationBarTitleDisplayMode(.inline)
         .pullToRefresh { if let host { await fleet.refresh(host) } }
-        .confirms($operation)
+        .confirms($confirming)
     }
 
     private func header(_ container: ManagedContainer) -> some View {

@@ -108,7 +108,7 @@ struct TemperatureLabel: View {
             Image(systemName: "thermometer.medium")
             Text(celsius.map(ReadingText.temperature) ?? ReadingText.missing)
         }
-        .scaledFont(textSize, .semibold)
+        .scaledFont(textSize, .semibold).lineLimit(1).minimumScaleFactor(0.6)
         .foregroundStyle(celsius.map { Severity(celsius: $0).color } ?? .secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Temperature " + (celsius.map(ReadingText.temperature) ?? "unavailable"))
