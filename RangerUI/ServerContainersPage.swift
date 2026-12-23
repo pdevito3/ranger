@@ -2,37 +2,139 @@ import SwiftUI
 
 struct ServerContainersPage: View {
     @EnvironmentObject private var fleet: FleetStore
-    @Environment(\.dynamicTypeSize) private var typeSize
     let hostID: UUID
-    @State private var filter = ContainerFilter.all
-    @State private var query = ""
 
     var body: some View {
-        let host = fleet.hosts.first { $0.id == hostID }
+        if let host = fleet.hosts.first(where: { $0.id == hostID }) {
+            HostDocker(host: host).id(host.credentialKey)
+        } else {
+            ContentUnavailableView("Server removed", systemImage: "server.rack")
+        }
+    }
+}
+
+private enum DockerSection: String, CaseIterable {
+    case containers = "Containers", images = "Images", volumes = "Volumes", networks = "Networks"
+
+    var icon: String {
+        switch self {
+        case .containers: "shippingbox.fill"
+        case .images: "square.3.layers.3d"
+        case .volumes: "externaldrive.fill"
+        case .networks: "network"
+        }
+    }
+
+    var searchPrompt: String {
+        switch self {
+        case .containers: "Name, image, or project"
+        case .images: "Repository, tag, or ID"
+        case .volumes: "Name or driver"
+        case .networks: "Name, driver, or subnet"
+        }
+    }
+}
+
+private struct HostDocker: View {
+    @EnvironmentObject private var fleet: FleetStore
+    let host: Host
+    @State private var section = DockerSection.containers
+    @State private var query = ""
+    @State private var images = Loading<[DockerImage]>.loading(last: nil)
+    @State private var volumes = Loading<[DockerVolume]>.loading(last: nil)
+    @State private var networks = Loading<[DockerNetwork]>.loading(last: nil)
+
+    var body: some View {
         ScrollView {
-            if let host {
-                VStack(spacing: 10) {
-                    ConnectionNotice(host: host)
-                    if let containers = fleet.snapshots[hostID]?.inventory {
-                        summary(containers)
-                        filters(containers)
-                        inventory(ContainerInventory(containers).matching(filter, query: query), of: containers)
-                    } else {
-                        ContentUnavailableView("Containers unavailable", systemImage: "shippingbox",
-                                               description: Text(fleet.snapshots[hostID]?.containersError ?? "Waiting for the first reading."))
-                            .padding(.top, 60)
-                    }
+            VStack(spacing: 10) {
+                if host.isSSH { sectionPills }
+                switch section {
+                case .containers: ContainersSection(host: host, query: query)
+                case .images: ImagesSection(state: images, query: query)
+                case .volumes: VolumesSection(state: volumes, query: query)
+                case .networks: NetworksSection(state: networks, query: query)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-            } else {
-                ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
             }
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
         .background(Color.page)
-        .navigationTitle(host?.name ?? "Containers")
+        .navigationTitle(host.name)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Name, image, or project")
-        .refreshable { if let host { await fleet.refresh(host) } }
+        .searchable(text: $query, prompt: section.searchPrompt)
+        .pullToRefresh {
+            if section == .containers { await fleet.refresh(host) } else { await load() }
+        }
+        .task(id: section) { await load() }
+    }
+
+    private func load() async {
+        switch section {
+        case .containers: break
+        case .images: await $images.load { try await SSHMonitor.images(on: host) }
+        case .volumes: await $volumes.load { try await SSHMonitor.volumes(on: host) }
+        case .networks: await $networks.load { try await SSHMonitor.networks(on: host) }
+        }
+    }
+
+    private var sectionPills: some View {
+        ScrollViewReader { pills in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(DockerSection.allCases, id: \.self) { item in
+                        SectionPill(section: item, isSelected: item == section) {
+                            section = item
+                            withAnimation { pills.scrollTo(item) }
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden).scrollClipDisabled()
+        }
+        .padding(.bottom, 4)
+    }
+}
+
+private struct SectionPill: View {
+    let section: DockerSection
+    let isSelected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 7) {
+                Image(systemName: section.icon).imageScale(.small).accessibilityHidden(true)
+                Text(section.rawValue)
+            }
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .foregroundStyle(isSelected ? Color.white : .primary)
+            .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.panel), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(CardButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("section-" + section.rawValue)
+    }
+}
+
+private struct ContainersSection: View {
+    @EnvironmentObject private var fleet: FleetStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let host: Host
+    let query: String
+    @State private var filter = ContainerFilter.all
+
+    var body: some View {
+        ConnectionNotice(host: host)
+        if let containers = fleet.snapshots[host.id]?.inventory {
+            summary(containers)
+            filters(containers)
+            inventory(ContainerInventory(containers).matching(filter, query: query), of: containers)
+        } else {
+            ContentUnavailableView("Containers unavailable", systemImage: "shippingbox",
+                                   description: Text(fleet.snapshots[host.id]?.containersError ?? "Waiting for the first reading."))
+                .padding(.top, 60)
+        }
     }
 
     private func summary(_ containers: [ManagedContainer]) -> some View {
@@ -67,11 +169,11 @@ struct ServerContainersPage: View {
         LazyVStack(spacing: 10) {
             if !shown.standalone.isEmpty {
                 InventorySectionHeader(title: includesProjectData ? "Standalone" : "Containers", icon: "shippingbox", count: shown.standalone.count)
-                ForEach(shown.standalone) { ContainerLink(hostID: hostID, container: $0) }
+                ForEach(shown.standalone) { ContainerLink(hostID: host.id, container: $0) }
             }
             if !shown.projects.isEmpty {
                 InventorySectionHeader(title: "Compose Projects", icon: "square.3.layers.3d", count: shown.projects.count)
-                ForEach(shown.projects) { ProjectLink(hostID: hostID, project: $0) }
+                ForEach(shown.projects) { ProjectLink(hostID: host.id, project: $0) }
             }
         }
     }
@@ -124,12 +226,12 @@ private struct ProjectLink: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 7) {
                         Text(project.name).font(.callout.weight(.semibold))
-                        Text("\(project.runningCount)/\(project.containers.count)")
+                        Text("\(project.runningCount)/\(project.serviceContainers.count)")
                             .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(project.severity.color)
+                            .foregroundStyle(project.color)
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(project.severity.color.opacity(0.18), in: Capsule())
-                            .accessibilityLabel("\(project.runningCount) of \(project.containers.count) running")
+                            .background(project.color.opacity(0.18), in: Capsule())
+                            .accessibilityLabel("\(project.runningCount) of \(project.serviceContainers.count) running")
                     }
                     HStack(spacing: 4) {
                         ForEach(project.containers.prefix(12)) { container in

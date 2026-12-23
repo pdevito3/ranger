@@ -7,6 +7,7 @@ import NIOSSH
 enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
+    static let timedOut = RangerError("The SSH request timed out.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
     private static func inPlainWords(_ error: Error) -> Error {
@@ -57,8 +58,8 @@ enum SSHConnection {
         }
     }
 
-    static func run(_ command: String, url: URL, password: String, fingerprint: String) async throws -> String {
-        try await withSession(url: url, password: password, fingerprint: fingerprint) { child, result in
+    static func run(_ command: String, url: URL, password: String, fingerprint: String, timeout: TimeAmount = .seconds(30)) async throws -> String {
+        try await withSession(url: url, password: password, fingerprint: fingerprint, timeout: timeout) { child, result in
             child.eventLoop.makeCompletedFuture {
                 try child.pipeline.syncOperations.addHandler(SSHOutput(command: command, result: result))
             }
@@ -87,7 +88,7 @@ enum SSHConnection {
             }
             let deadline = timeout.map { duration in
                 loop.scheduleTask(in: duration) {
-                    request.result.fail(RangerError("The SSH request timed out."))
+                    request.result.fail(timedOut)
                 }
             }
             request.result.futureResult.whenComplete { _ in
@@ -261,10 +262,10 @@ private final class SSHOutput: ChannelInboundHandler {
     }
 
     func channelInactive(context: ChannelHandlerContext) {
-        guard exitStatus == 0, let text = String(data: output, encoding: .utf8) else {
+        guard exitStatus == 0 else {
             result.fail(RangerError("The SSH server did not confirm the command completed successfully."))
             return
         }
-        result.succeed(text)
+        result.succeed(String(decoding: output, as: UTF8.self))
     }
 }

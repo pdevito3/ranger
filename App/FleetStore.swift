@@ -185,22 +185,40 @@ final class FleetStore: ObservableObject {
         }
     }
 
-    func command(_ action: ContainerAction, container: ManagedContainer, host: Host) async throws {
-        guard hosts.contains(host), errors[host.id] == nil, let status = snapshots[host.id],
+    func command(_ action: ContainerAction, containers: [ManagedContainer], host: Host) async throws {
+        guard !containers.isEmpty, hosts.contains(host), errors[host.id] == nil, let status = snapshots[host.id],
               status.controlsEnabled == true, !status.sample.isStale, status.containersError == nil,
-              status.containers.contains(where: { $0.id == container.id }),
-              container.id.range(of: "^[0-9a-f]{12,64}$", options: .regularExpression) != nil else {
+              containers.allSatisfy({ container in
+                  status.containers.contains { $0.id == container.id } &&
+                  container.id.range(of: "^[0-9a-f]{12,64}$", options: .regularExpression) != nil
+              }) else {
             throw RangerError("This container action is unavailable.")
         }
-        let credential = try Credentials.read(host.credentialKey)
-        if host.isSSH {
-            guard host.sshControlsEnabled == true, let pin = host.fingerprint else { throw RangerError("Container controls are disabled.") }
-            try await SSHMonitor.command(action, id: container.id, url: host.url, password: credential, fingerprint: pin)
-        } else {
-            _ = try await MonitorClient.request(host, token: credential, path: "v1/containers/\(container.id)/\(action.rawValue)", method: "POST")
+        let ids = Set(containers.map(\.id))
+        guard status.containers.filter({ ids.contains($0.id) }).accepting(action).count == ids.count else {
+            throw RangerError("A container changed after you opened this action. Ranger did not send the command. Try again.")
         }
-        guard hosts.contains(host) else { return }
+        do {
+            if host.isSSH {
+                guard host.sshControlsEnabled == true else { throw RangerError("Container controls are disabled.") }
+                try await SSHMonitor.perform(action, on: containers, host: host)
+            } else {
+                let credential = try Credentials.read(host.credentialKey)
+                for container in containers {
+                    _ = try await MonitorClient.request(host, token: credential, path: "v1/containers/\(container.id)/\(action.rawValue)", method: "POST")
+                }
+            }
+        } catch {
+            record("Container \(action.rawValue) failed")
+            Task { await refreshAfterCommand(host) }
+            throw error
+        }
         record("Container \(action.rawValue) accepted")
+        await refreshAfterCommand(host)
+    }
+
+    private func refreshAfterCommand(_ host: Host) async {
+        guard hosts.contains(host) else { return }
         generations[host.id] = nil
         refreshing.remove(host.id)
         await refresh(host)

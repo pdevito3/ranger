@@ -164,6 +164,7 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
     private(set) var project: String? = nil
     private(set) var service: String? = nil
     private(set) var composeFile: String? = nil
+    private(set) var isOneOff: Bool? = nil
     private(set) var cpuPercent: Double? = nil
     private(set) var memoryBytes: Double? = nil
 
@@ -211,7 +212,7 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-struct RangerError: LocalizedError {
+struct RangerError: LocalizedError, Equatable {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
 }

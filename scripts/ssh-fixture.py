@@ -5,12 +5,14 @@
 """Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
+import itertools
 import json
 from pathlib import Path
 import random
 import re
 import sys
 import time
+from typing import NamedTuple
 
 import asyncssh
 
@@ -22,16 +24,21 @@ SYSTEMS = {
 
 
 class Container:
-    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory=""):
+    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory="", run_of=""):
         self.id = f"{number:x}" * 64
         self.name, self.image, self.ports, self.project = name, image, ports, project
         self.up, self.health, self.cpu, self.memory = up, health, cpu, memory
+        self.run_of, self.seconds = run_of, 0
         self.running, self.exited = bool(up), "Exited (0) 2 days ago"
 
     def row(self):
+        if self.seconds:
+            self.up = f"Up {self.seconds} seconds"
+            self.seconds += 2
         labels = {"org.opencontainers.image.title": self.name}
         if self.project:
-            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.name,
+            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.run_of or self.name,
+                       "com.docker.compose.oneoff": str(bool(self.run_of)),
                        "com.docker.compose.project.config_files": f"/srv/{self.project}/docker-compose.yml"}
         status = self.up + (f" ({self.health})" if self.health else "") if self.running else self.exited
         ports = ", ".join(f"0.0.0.0:{port}/tcp, [::]:{port}/tcp" for port in self.ports.split())
@@ -44,7 +51,7 @@ class Container:
     def command(self, action):
         self.running = action != "stop"
         if self.running:
-            self.up, self.health = "Up 2 seconds", ""
+            self.seconds = 2
         else:
             self.exited = "Exited (0) 1 second ago"
 
@@ -57,7 +64,81 @@ CONTAINERS = [
               health="unhealthy", cpu=1.27, memory="486.3MiB"),
     Container(5, "postgres", "postgres:17-alpine", "", "media", health="healthy", cpu=0.33, memory="96.7MiB"),
     Container(6, "nightly-backup", "restic/restic:0.18.1", project="media", up=""),
+    Container(7, "media-paperless-run-1", "ghcr.io/paperless-ngx/paperless-ngx:latest", project="media", up="", run_of="paperless"),
 ]
+
+
+class Image(NamedTuple):
+    repository: str
+    tag: str
+    size: str
+    age: str
+    containers: list
+
+
+IMAGES = [
+    Image("codeberg.org/forgejo/forgejo", "16", "194MB", "2 weeks ago", [3]),
+    Image("codeberg.org/forgejo/forgejo", "<none>", "193MB", "3 months ago", []),
+    Image("ghcr.io/paperless-ngx/paperless-ngx", "latest", "1.42GB", "9 days ago", [4, 7]),
+    Image("jellyfin/jellyfin", "10.11", "1.21GB", "4 weeks ago", [2]),
+    Image("portainer/agent", "2.33.5", "172MB", "5 weeks ago", [1]),
+    Image("postgres", "17-alpine", "279MB", "6 weeks ago", [5]),
+    Image("restic/restic", "0.18.1", "58.6MB", "4 months ago", [6]),
+    Image("<none>", "<none>", "612MB", "7 weeks ago", []),
+]
+VOLUMES = [("media_library", [2]), ("media_postgres", [5, 6]), ("d4" * 32, [4]), ("old_downloads", [])]
+NETWORKS = [("bridge", "bridge", "172.17.0.0/16", [1]), ("host", "host", "", []), ("none", "null", "", []),
+            ("media_default", "bridge", "172.20.0.0/16", [2, 3, 4, 5, 6]), ("old_frontend", "bridge", "172.21.0.0/16", [])]
+
+
+def listing(command):
+    uses = {container.id: [] for container in CONTAINERS}
+
+    def use(name, numbers):
+        for number in numbers:
+            uses[CONTAINERS[number - 1].id].append(name)
+
+    rows = []
+    if "docker_within 5 image ls" in command:
+        for number, image in enumerate(IMAGES):
+            row = {"ID": f"sha256:{number + 10:02x}" + f"{number:x}7c1" * 15 + "ab", "Repository": image.repository, "Tag": image.tag,
+                   "Size": image.size, "CreatedSince": image.age}
+            use(row["ID"], image.containers)
+            rows += [row] * (2 if image.repository == "<none>" else 1)
+    elif "docker_within 5 volume ls" in command:
+        for name, containers in VOLUMES:
+            use(name, containers)
+            rows.append({"Name": name, "Driver": "local"})
+    else:
+        for name, driver, subnet, containers in NETWORKS:
+            use(name, containers)
+            rows.append({"ID": name.encode().hex(), "Name": name, "Driver": driver, "Subnets": [{"Subnet": subnet}] if subnet else None})
+    return "\n".join([json.dumps(row) for row in rows] + ["uses=" + " ".join(names) for names in uses.values()] + ["docker=ok"]) + "\n"
+
+
+LOG_READS = itertools.count(1)
+
+
+def logs(ids):
+    read = next(LOG_READS)
+    containers = [next(container for container in CONTAINERS if container.id == id) for id in ids]
+    lines = []
+    for step in range(200 // len(containers)):
+        for number, container in enumerate(containers):
+            text = f"{container.name} request {step + 1} completed in {step * 7 % 90 + 3} ms"
+            if step == 3:
+                text = f"\x1b[33mWARN\x1b[0m {container.name} retried a slow query, read {read}"
+            lines.append(f"2026-01-01T00:{step // 60:02}:{step % 60:02}.{number:09}Z {number} {text}")
+    return "\n".join(lines) + " \udcff\n"
+
+
+def control(action, ids):
+    for container in (container for id in ids for container in CONTAINERS if container.id == id):
+        if action == "start" and container.name == "nightly-backup":
+            yield "Error response from daemon: error while mounting volume: no such device"
+        else:
+            container.command(action)
+            yield container.id
 
 
 def sample(system):
@@ -108,11 +189,18 @@ async def handle(process):
                 break
         process.exit(0)
         return
-    action = re.fullmatch(r"docker (start|stop|restart) ([0-9a-f]{64})", process.command)
-    target = next((container for container in CONTAINERS if action and container.id == action[2]), None)
-    if target:
-        target.command(action[1])
-        process.stdout.write(target.id + "\n")
+    action = re.fullmatch(r"docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1; exit 0", process.command)
+    logged = re.search(r"^for id in((?: [0-9a-f]{64})+); do$", process.command, re.MULTILINE)
+    if action:
+        if action[1] == "restart":
+            await asyncio.sleep(8)
+        process.stdout.write("\n".join(control(action[1], action[2].split())) + "\n")
+        process.exit(0)
+    elif "# ranger-docker-list-v1" in process.command:
+        process.stdout.write(listing(process.command))
+        process.exit(0)
+    elif "# ranger-logs-v1" in process.command and logged:
+        process.stdout.write(logs(logged[1].split()))
         process.exit(0)
     elif "# ranger-sample-v1" in process.command:
         process.stdout.write(sample(process.get_extra_info("username")))
@@ -128,7 +216,7 @@ async def main():
     (root / "device-notes.txt").write_text("fixture notes")
     (root / "reports").mkdir()
     async with await asyncssh.create_server(
-        SimulatorServer, "127.0.0.1", 18766, server_host_keys=[key], process_factory=handle,
+        SimulatorServer, "127.0.0.1", 18766, server_host_keys=[key], process_factory=handle, errors="surrogateescape",
         sftp_factory=lambda channel: asyncssh.SFTPServer(channel, chroot=str(root))
     ):
         Path(sys.argv[1]).write_text(key.get_fingerprint("sha256"))

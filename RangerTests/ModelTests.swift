@@ -64,6 +64,12 @@ struct ModelTests {
         let project = try #require(inventory.projects.first)
         #expect(project.services.map(\.name) == ["db", "web"] && project.runningCount == 1 && project.severity == .elevated)
 
+        let oneOff = ManagedContainer(id: "run", name: "web-run-1", image: "web:1", state: "exited", project: "media", service: "web", isOneOff: true)
+        let withOneOff = try #require(ContainerInventory([containers[1], oneOff]).projects.first)
+        #expect(withOneOff.containers.count == 2 && withOneOff.serviceContainers.map(\.name) == ["web"])
+        #expect(ComposeProject(name: "media", containers: [oneOff]).severity == nil)
+        #expect(withOneOff.severity == .normal)
+
         let stopped = inventory.matching(.stopped, query: "")
         #expect(stopped.standalone.isEmpty && stopped.projects.first?.containers.count == 2)
         #expect(inventory.matching(.all, query: "SOLO").projects.isEmpty)

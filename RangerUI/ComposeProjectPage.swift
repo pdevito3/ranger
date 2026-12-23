@@ -4,6 +4,7 @@ struct ComposeProjectPage: View {
     @EnvironmentObject private var fleet: FleetStore
     let hostID: UUID
     let projectName: String
+    @State private var operation = ContainerOperation.idle
 
     var body: some View {
         let host = fleet.hosts.first { $0.id == hostID }
@@ -15,8 +16,14 @@ struct ComposeProjectPage: View {
                 if let host { ConnectionNotice(host: host) }
                 if host == nil {
                     ContentUnavailableView("Server removed", systemImage: "server.rack").padding(.top, 60)
-                } else if let project {
+                } else if let host, let snapshot = fleet.snapshots[hostID], let project {
                     header(project)
+                    ContainerActions(name: project.name, containers: project.serviceContainers, isWholeProject: true,
+                                     host: host, snapshot: snapshot, operation: $operation)
+                        .padding(.vertical, 6)
+                    if !project.serviceContainers.isEmpty {
+                        LogsLink(title: project.name, containers: project.serviceContainers, host: host)
+                    }
                     LazyVStack(spacing: 10) {
                         ForEach(project.services) { service in
                             InventorySectionHeader(title: service.name, icon: "circle.grid.cross.fill")
@@ -34,7 +41,8 @@ struct ComposeProjectPage: View {
         .background(Color.page)
         .navigationTitle(projectName)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { if let host { await fleet.refresh(host) } }
+        .pullToRefresh { if let host { await fleet.refresh(host) } }
+        .confirms($operation)
     }
 
     private func header(_ project: ComposeProject) -> some View {
@@ -48,9 +56,9 @@ struct ComposeProjectPage: View {
 
     private func count(_ project: ComposeProject) -> some View {
         HStack(spacing: 10) {
-            StatusDot(color: project.severity.color)
-            Text("\(project.runningCount)/\(project.containers.count) running")
-                .font(.callout.weight(.medium)).foregroundStyle(project.severity.color)
+            StatusDot(color: project.color)
+            Text(project.serviceContainers.isEmpty ? "No service containers" : "\(project.runningCount)/\(project.serviceContainers.count) running")
+                .font(.callout.weight(.medium)).foregroundStyle(project.color)
                 .accessibilityIdentifier("project-running")
         }
     }
@@ -60,4 +68,8 @@ struct ComposeProjectPage: View {
             .font(.footnote.monospaced()).foregroundStyle(.secondary)
             .accessibilityLabel("Compose file " + (project.fileNames ?? "unavailable"))
     }
+}
+
+extension ComposeProject {
+    var color: Color { severity?.color ?? .secondary }
 }

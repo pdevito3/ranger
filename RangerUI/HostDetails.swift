@@ -32,7 +32,7 @@ struct HostDetails: View {
                 .background(Color.page)
                 .navigationTitle(host.name)
                 .navigationBarTitleDisplayMode(.inline)
-                .refreshable { await fleet.refresh(host) }
+                .pullToRefresh { await fleet.refresh(host) }
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { Task { await fleet.refresh(host) } } label: {
@@ -101,7 +101,7 @@ struct HostDetails: View {
     }
 }
 
-private struct DestinationRow: View {
+struct DestinationRow: View {
     let title: String
     let icon: String
     let color: Color

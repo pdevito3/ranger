@@ -49,10 +49,63 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func restartAndExpectNoSecondAction(on name: String, in app: XCUIApplication) {
+        let stop = app.buttons["action-stop"]
+        app.buttons["action-restart"].tap()
+        app.alerts["Restart \(name)?"].buttons["Restart"].tap()
+        let isDisabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: stop)
+        XCTAssertEqual(XCTWaiter.wait(for: [isDisabled], timeout: 6), .completed, "The actions must wait for the restart")
+        capture("Restart of " + name)
+        let isEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: stop)
+        XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 30), .completed, app.debugDescription)
+    }
+
+    @MainActor
     private func removeServer(in app: XCUIApplication) {
-        app.buttons["Server options"].tap()
+        let options = app.buttons["Server options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 20), app.debugDescription)
+        options.tap()
         app.buttons["Remove server"].tap()
         app.buttons["Remove server"].tap()
+    }
+
+    @MainActor
+    private func addDockerServer(in app: XCUIApplication) -> String {
+        app.launch()
+        openServerEditor(in: app)
+        let name = "Docker " + UUID().uuidString.prefix(6)
+        fillSSHAccount(in: app, name: name)
+        app.swipeUp()
+        let controls = app.switches["Allow container actions"]
+        controls.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(controls.value as? String, "1")
+        app.buttons["Save"].tap()
+        let review = app.alerts["Verify server identity"]
+        XCTAssertTrue(review.waitForExistence(timeout: 20))
+        review.buttons["Trust and save"].tap()
+        XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
+        // A relaunch drops the "Save Password?" sheet that iOS presents over the app.
+        app.terminate()
+        app.launch()
+        return name
+    }
+
+    @MainActor
+    private func value(_ identifier: String, in app: XCUIApplication) -> String? {
+        app.descendants(matching: .any)[identifier].value as? String
+    }
+
+    @MainActor
+    private func search(_ text: String, for prompt: String, in app: XCUIApplication) {
+        let field = app.searchFields[prompt]
+        for _ in 0..<3 where !field.isHittable { app.swipeDown() }
+        fill(field, text)
+    }
+
+    @MainActor
+    private func endSearch(in app: XCUIApplication) {
+        // Newer iOS versions show "Close" next to the field instead of "Cancel".
+        app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Cancel'}")).firstMatch.tap()
     }
 
     @MainActor
@@ -151,22 +204,7 @@ final class RangerUITests: XCTestCase {
     func testContainersOfAServer() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launch()
-        openServerEditor(in: app)
-        let name = "Docker " + UUID().uuidString.prefix(6)
-        fillSSHAccount(in: app, name: name)
-        app.swipeUp()
-        let controls = app.switches["Allow container actions"]
-        controls.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(controls.value as? String, "1")
-        app.buttons["Save"].tap()
-        let review = app.alerts["Verify server identity"]
-        XCTAssertTrue(review.waitForExistence(timeout: 20))
-        review.buttons["Trust and save"].tap()
-        XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
-        // A relaunch drops the "Save Password?" sheet that iOS presents over the app.
-        app.terminate()
-        app.launch()
+        let name = addDockerServer(in: app)
 
         app.tabBars.buttons["Containers"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["Docker version 29.1.0"].firstMatch.waitForExistence(timeout: 20))
@@ -177,6 +215,7 @@ final class RangerUITests: XCTestCase {
         capture("Containers of a server")
         app.buttons["filter-Running"].tap()
         open("container-portainer_agent", in: app)
+        restartAndExpectNoSecondAction(on: "portainer_agent", in: app)
         app.buttons["action-stop"].tap()
         app.alerts["Stop portainer_agent?"].buttons["Stop"].tap()
         XCTAssertTrue(app.buttons["action-start"].waitForExistence(timeout: 20), app.debugDescription)
@@ -204,6 +243,13 @@ final class RangerUITests: XCTestCase {
         start.tap()
         app.alerts["Start forgejo?"].buttons["Start"].tap()
         XCTAssertTrue(app.buttons["action-stop"].waitForExistence(timeout: 20), app.debugDescription)
+        let status = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Up [0-9]+ seconds'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5), app.debugDescription)
+        let firstStatus = status.label
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 400)))
+        let isReadAgain = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", firstStatus), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [isReadAgain], timeout: 15), .completed, "A pull must read the server again")
 
         app.tabBars.buttons["Metrics"].tap()
         open("server-card-" + name, in: app)
@@ -215,6 +261,110 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["container-portainer_agent"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["project-media"].exists)
         capture("Container search")
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+        XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testDockerPagesOfAServer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app)
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForExistence(timeout: 20), app.debugDescription)
+
+        open("section-Images", in: app)
+        let used = app.descendants(matching: .any)["image-0a07c107c107"].firstMatch
+        XCTAssertTrue(used.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(used.label.contains("codeberg.org/forgejo/forgejo, 16"), used.label)
+        XCTAssertTrue(used.label.hasSuffix("1 container"), used.label)
+        XCTAssertEqual(["Images", "Size", "Unused"].map { value("stat-" + $0, in: app) }, ["8", "4.1 GB", "2"])
+        capture("Images")
+        app.buttons["filter-Unused"].tap()
+        XCTAssertTrue(used.waitForNonExistence(timeout: 5))
+        app.buttons["filter-All"].tap()
+        search("jellyfin", for: "Repository, tag, or ID", in: app)
+        XCTAssertTrue(used.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["image-0d37c137c137"].firstMatch.exists, app.debugDescription)
+        capture("Image search")
+        endSearch(in: app)
+
+        open("section-Volumes", in: app)
+        let volume = app.descendants(matching: .any)["volume-media_postgres"].firstMatch
+        XCTAssertTrue(volume.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(volume.label.hasSuffix("2 containers"), volume.label)
+        XCTAssertEqual(["Volumes", "In use", "Unused"].map { value("stat-" + $0, in: app) }, ["4", "3", "1"])
+        capture("Volumes")
+        app.buttons["filter-Unused"].tap()
+        XCTAssertTrue(volume.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["volume-old_downloads"].firstMatch.exists)
+
+        open("section-Networks", in: app)
+        let network = app.descendants(matching: .any)["network-media_default"].firstMatch
+        XCTAssertTrue(network.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(network.label.contains("172.20.0.0/16"), network.label)
+        XCTAssertEqual(["Networks", "Endpoints", "Empty"].map { value("stat-" + $0, in: app) }, ["5", "6", "1"])
+        XCTAssertTrue(app.staticTexts["Built-in"].exists, app.debugDescription)
+        capture("Networks")
+        search("172.17", for: "Name, driver, or subnet", in: app)
+        XCTAssertTrue(network.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["network-bridge"].firstMatch.exists)
+        endSearch(in: app)
+
+        open("section-Containers", in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
+        let newest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "portainer_agent request 200 ")).firstMatch
+        XCTAssertTrue(newest.isHittable, "The page must open at the newest line")
+        capture("Container logs")
+        app.buttons["refresh-logs"].tap()
+        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20))
+        search("warn", for: "Filter logs", in: app)
+        let warning = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'WARN portainer_agent retried a slow query'")).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(app.staticTexts["log-count"].label, "1 of 200 lines")
+        capture("Log filter")
+        let firstRead = warning.label
+        let start = warning.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 350)))
+        let isReadAgain = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", firstRead), object: warning)
+        XCTAssertEqual(XCTWaiter.wait(for: [isReadAgain], timeout: 15), .completed, "A pull must read the logs again")
+        endSearch(in: app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        open("project-media", in: app)
+        XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 5))
+        capture("Compose project actions")
+        restartAndExpectNoSecondAction(on: "media", in: app)
+        app.buttons["action-stop"].tap()
+        let confirmation = app.alerts["Stop media?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirmation.staticTexts["This changes 4 containers on \(name)."].exists, confirmation.debugDescription)
+        capture("Project confirmation")
+        confirmation.buttons["Stop"].tap()
+        XCTAssertTrue(app.staticTexts["0/5 running"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.buttons["action-stop"].exists)
+        app.buttons["action-start"].tap()
+        app.alerts["Start media?"].buttons["Start"].tap()
+        let failure = app.alerts["Container action failed"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(failure.staticTexts["""
+        4 of 5 containers started. Docker did not start nightly-backup. \
+        Docker reported: error while mounting volume: no such device
+        """].exists, failure.debugDescription)
+        capture("Partial project failure")
+        failure.buttons["OK"].tap()
+        XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 20), app.debugDescription)
+        open("open-logs", in: app)
+        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
+        capture("Project logs")
+
         app.terminate()
         app.launch()
         open("server-card-" + name, in: app)
@@ -251,6 +401,10 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Temperature at or above 80°C for 2 seconds"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertEqual(app.descendants(matching: .any)["ring-CPU"].value as? String, "Unavailable")
         capture("Temperature alert on the test monitor")
+        open("open-containers", in: app)
+        XCTAssertTrue(app.staticTexts["Containers unavailable"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["section-Containers"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         removeServer(in: app)
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }

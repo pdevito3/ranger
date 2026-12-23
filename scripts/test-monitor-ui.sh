@@ -3,8 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${RANGER_SIMULATOR:?Set RANGER_SIMULATOR to an available iPhone simulator UDID}"
 work=$(mktemp -d)
+no_docker="unix://$work/no-docker.sock"
 printf '84000\n' > "$work/temperature"
-RANGER_SENSOR="$work/temperature" RANGER_DB="$work/history.sqlite3" RANGER_PORT=18765 \
+DOCKER_HOST="$no_docker" RANGER_SENSOR="$work/temperature" RANGER_DB="$work/history.sqlite3" RANGER_PORT=18765 \
     RANGER_INTERVAL=1 RANGER_HOT_SECONDS=2 RANGER_TOKEN=ranger-simulator-integration-token-only \
     python3 Monitor/ranger_monitor.py >"$work/collector.log" 2>&1 &
 collector=$!
