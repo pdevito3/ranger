@@ -28,7 +28,7 @@ struct LogsPage: View {
     var body: some View {
         Group {
             if let host = fleet.hosts.first(where: { $0.id == hostID }) {
-                HostLogs(host: host, containers: containers).id(host.credentialKey)
+                HostLogs(host: host, title: title, containers: containers).id(host.credentialKey)
             } else {
                 ContentUnavailableView("Server removed", systemImage: "server.rack")
             }
@@ -78,15 +78,24 @@ private struct HostLogs: View {
         let containers: [String]
     }
 
+    private struct SharedFile: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
     private static let end = "end"
 
     let host: Host
+    let title: String
     let containers: [ManagedContainer]
     @Environment(\.scenePhase) private var scenePhase
     @State private var logs: ContainerLogs?
     @State private var feed = LogFeed.connecting(failure: nil)
     @State private var query = ""
     @State private var followsEnd = true
+    @State private var copied: Copied?
+    @State private var shared: SharedFile?
+    @State private var shareFailure: String?
 
     private var session: Session {
         Session(isRunning: feed.isRunning && scenePhase != .background, containers: containers.map(\.id))
@@ -118,7 +127,7 @@ private struct HostLogs: View {
             }
         }
         .background(Color.page)
-        .safeAreaInset(edge: .bottom, spacing: 0) { LogStatus(feed: feed, logs: logs, shown: shown.count) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { LogStatus(feed: feed, logs: logs, shown: shown.count, copied: copied) }
         .overlay {
             // iOS saves an image of the screen for the app switcher, and logs can hold secrets.
             if scenePhase != .active { Color.page.ignoresSafeArea() }
@@ -133,7 +142,35 @@ private struct HostLogs: View {
             }
             .disabled(logs == nil && feed.isRunning)
             .accessibilityIdentifier("pause-logs")
+            Menu("Log actions", systemImage: "ellipsis") {
+                Button("Copy " + shown.count.lines, systemImage: "doc.on.doc") { copy(shown) }
+                Button("Share as file", systemImage: "square.and.arrow.up") { share(shown) }
+            }
+            .disabled(shown.isEmpty)
+            .accessibilityIdentifier("log-actions")
         }
+        .task(id: copied) {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { copied = nil }
+        }
+        .onAppear(perform: LogExport.removeFiles)
+        .sheet(item: $shared) { ActivitySheet(url: $0.url) }
+        .alert("Could not share the logs", isPresented: Binding(get: { shareFailure != nil }, set: { if !$0 { shareFailure = nil } })) {
+            Button("OK") { shareFailure = nil }
+        } message: { Text(shareFailure ?? "") }
+    }
+
+    private func export(_ lines: [ContainerLogs.Line]) -> LogExport {
+        LogExport(title: title, lines: lines, namesContainers: containers.count > 1)
+    }
+
+    private func copy(_ lines: [ContainerLogs.Line]) {
+        UIPasteboard.general.string = export(lines).text
+        copied = Copied(count: lines.count)
+    }
+
+    private func share(_ lines: [ContainerLogs.Line]) {
+        do { shared = SharedFile(url: try export(lines).write()) } catch { shareFailure = error.localizedDescription }
     }
 
     private func follow() async {
@@ -174,7 +211,11 @@ private struct HostLogs: View {
                     .font(.subheadline).foregroundStyle(.secondary).padding(.top, 40)
             } else {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(shown) { LogRow(line: $0, namesContainer: containers.count > 1) }
+                    ForEach(shown) { line in
+                        LogRow(line: line, namesContainer: containers.count > 1)
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10).inset(by: -8))
+                            .contextMenu { Button("Copy line", systemImage: "doc.on.doc") { copy([line]) } }
+                    }
                 }
                 .padding(14)
                 .panel(radius: 18)
@@ -237,16 +278,26 @@ private struct LogRow: View {
             if namesContainer {
                 Text(line.container).font(.caption2.weight(.semibold)).foregroundStyle(.tint)
             }
-            Text(line.text.isEmpty ? " " : line.text).font(.caption.monospaced()).textSelection(.enabled)
+            Text(line.text.isEmpty ? " " : line.text).font(.caption.monospaced())
         }
         .accessibilityElement(children: .combine)
     }
+}
+
+private extension Int {
+    var lines: String { "\(formatted()) \(self == 1 ? "line" : "lines")" }
+}
+
+private struct Copied: Equatable {
+    let id = UUID()
+    let count: Int
 }
 
 private struct LogStatus: View {
     let feed: LogFeed
     let logs: ContainerLogs?
     let shown: Int
+    let copied: Copied?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -254,7 +305,9 @@ private struct LogStatus: View {
                 Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
                 Text(state).fontWeight(.semibold).accessibilityIdentifier("log-state")
                 Spacer(minLength: 8)
-                if let logs, !logs.lines.isEmpty {
+                if let copied {
+                    Text("Copied " + copied.count.lines).accessibilityIdentifier("logs-copied")
+                } else if let logs, !logs.lines.isEmpty {
                     Text(count(in: logs)).foregroundStyle(.secondary).monospacedDigit().accessibilityIdentifier("log-count")
                 }
             }
@@ -288,9 +341,9 @@ private struct LogStatus: View {
     }
 
     private func count(in logs: ContainerLogs) -> String {
-        let all = logs.lines.count.formatted()
-        guard shown == logs.lines.count else { return "\(shown.formatted()) of \(all) lines" }
-        return logs.hasDroppedLines ? "Last \(all) lines, older lines dropped" : "Last \(all) lines"
+        let all = logs.lines.count.lines
+        guard shown == logs.lines.count else { return "\(shown.formatted()) of \(all)" }
+        return "Last " + all + (logs.hasDroppedLines ? ", older lines dropped" : "")
     }
 }
 

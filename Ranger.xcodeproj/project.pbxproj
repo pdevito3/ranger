@@ -18,6 +18,7 @@
 		156AB6A82E9B3A16667D6141 /* DockerResourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */; };
 		165FAC841AEEF24095317124 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F119A55ABF64C943D0D25 /* ModelTests.swift */; };
 		18EF8152D2D5592567C4E194 /* SystemSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C3967E8F2ADE404FC6AACCF /* SystemSection.swift */; };
+		1F0B1D621E7738D27D696413 /* LogExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3FD4BE1AFE9C0DC976D330 /* LogExportTests.swift */; };
 		203B5A6934CB2E74099BFD04 /* SSHMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */; };
 		21226BB107655966B60FEEB8 /* WidgetHostSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */; };
 		21A60D0869F12083A9D400E1 /* Loading.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC3A9010672AC846D5C0AAE0 /* Loading.swift */; };
@@ -39,6 +40,7 @@
 		4D6178D7C224DA66212AD539 /* ReadingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA8642E1179772CBBA05E578 /* ReadingViews.swift */; };
 		580C6D3F431E5BE6D5AF72D6 /* ContainerCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917921DB99E2BD45B4C02066 /* ContainerCommandTests.swift */; };
 		5B12F2895BC24A672ED28139 /* LoadingContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */; };
+		5C1F327331F7B281F131994E /* LogExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36217F9AF3E851F11E78A12B /* LogExport.swift */; };
 		5CC7745857D09B593FFA3B10 /* ReadingText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02B5D0BF1DD46C4F33AC8558 /* ReadingText.swift */; };
 		5FB86D999DCFBD8183A9429F /* SFTPBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2342EFE7C15B290FAE6AE8A6 /* SFTPBrowser.swift */; };
 		61FBE4EE5C9CB41323E3435B /* DockerCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF4EE0E379ACCE35DAF7A44C /* DockerCleanup.swift */; };
@@ -141,6 +143,7 @@
 		2DAC5119729413DDA39DA95E /* LiveReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveReadings.swift; sourceTree = "<group>"; };
 		3416360AC93AA05FDF0A9E85 /* MetricsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricsTab.swift; sourceTree = "<group>"; };
 		351493B5D4D26E9EFBFAA068 /* LiveReadingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveReadingsTests.swift; sourceTree = "<group>"; };
+		36217F9AF3E851F11E78A12B /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
 		376C26DC2F561ABC28137551 /* RangerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerSettings.swift; sourceTree = "<group>"; };
 		438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingContent.swift; sourceTree = "<group>"; };
 		46055038E80A90A1D5E9F16A /* ContainerCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerCommand.swift; sourceTree = "<group>"; };
@@ -190,6 +193,7 @@
 		FA8642E1179772CBBA05E578 /* ReadingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingViews.swift; sourceTree = "<group>"; };
 		FC3A9010672AC846D5C0AAE0 /* Loading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Loading.swift; sourceTree = "<group>"; };
 		FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Ranger.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE3FD4BE1AFE9C0DC976D330 /* LogExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExportTests.swift; sourceTree = "<group>"; };
 		FFBECA23347BA92ED78937A6 /* LiveConnectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveConnectionTests.swift; sourceTree = "<group>"; };
 		FFBF9C75D001C9E2D2EA8022 /* SSHShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHShell.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -239,6 +243,7 @@
 				79609E525154274273917ED8 /* DockerSystemTests.swift */,
 				FFBECA23347BA92ED78937A6 /* LiveConnectionTests.swift */,
 				351493B5D4D26E9EFBFAA068 /* LiveReadingsTests.swift */,
+				FE3FD4BE1AFE9C0DC976D330 /* LogExportTests.swift */,
 				5D9F119A55ABF64C943D0D25 /* ModelTests.swift */,
 				48479596BF1B217C308164C8 /* SFTPTests.swift */,
 				5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */,
@@ -286,6 +291,7 @@
 				2DAC5119729413DDA39DA95E /* LiveReadings.swift */,
 				FC3A9010672AC846D5C0AAE0 /* Loading.swift */,
 				B5068B86042F58DAEDA39FEA /* LocalHistory.swift */,
+				36217F9AF3E851F11E78A12B /* LogExport.swift */,
 				2706EB0E75CBA0AB2F12A2A3 /* Models.swift */,
 				7947FC87F69A9C61DE6E765B /* MonitorClient.swift */,
 				80C9C74634F3D7C1EB17510A /* RangerApp.swift */,
@@ -482,6 +488,7 @@
 				6C56B73D52F68FD0BA2FB741 /* DockerSystemTests.swift in Sources */,
 				26BE354D116334A14765EF54 /* LiveConnectionTests.swift in Sources */,
 				A3D13DD1ADE754B909203F5F /* LiveReadingsTests.swift in Sources */,
+				1F0B1D621E7738D27D696413 /* LogExportTests.swift in Sources */,
 				165FAC841AEEF24095317124 /* ModelTests.swift in Sources */,
 				ADDD38F791AEAD413E4374CC /* SFTPTests.swift in Sources */,
 				DAB7895AF4C7177A6E2DF942 /* SSHProbeTests.swift in Sources */,
@@ -540,6 +547,7 @@
 				21A60D0869F12083A9D400E1 /* Loading.swift in Sources */,
 				5B12F2895BC24A672ED28139 /* LoadingContent.swift in Sources */,
 				003A81DB70251962DDC4516A /* LocalHistory.swift in Sources */,
+				5C1F327331F7B281F131994E /* LogExport.swift in Sources */,
 				465F800A6CDF9A2B9C231776 /* LogsPage.swift in Sources */,
 				392B493C88EE53E36229D936 /* MetricsTab.swift in Sources */,
 				91AB407AD966DBF115EF9EB0 /* Models.swift in Sources */,
