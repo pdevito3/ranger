@@ -44,6 +44,16 @@ struct ContainerLogTests {
         #expect(logs.lines.first?.text == "line 11" && logs.lines.last?.text == "line 2010")
     }
 
+    @Test func oldLinesOfAContainerThatRangerReadLateGoToTheirPlace() {
+        let day = 86_400_000_000_000
+        let logs = logs(["\(time(4 * day)) 0 now"], ["\(time(1)) 1 old", "\(time(2)) 1 old 2", "\(time(4 * day + 1)) 0 next"])
+        #expect(logs.lines.map(\.text) == ["old", "old 2", "now", "next"])
+    }
+
+    @Test func aTimeBefore1970IsNotALine() {
+        #expect(logs(["1 0 one", "\(Int.min) 0 broken"]).lines.map(\.text) == ["one"])
+    }
+
     @Test func timesAreInUTC() {
         #expect(logs(["\(time(86_399_000_000_042)) 0 end of the day"]).lines.map(\.utc) == ["2026-01-01T23:59:59.000000042Z"])
     }

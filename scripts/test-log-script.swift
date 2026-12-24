@@ -28,6 +28,7 @@ enum LogScriptChecks {
         private var process: Process?
         private var output = Pipe()
         private var text = ""
+        private var hasFrame = false
 
         init(_ rule: SinceRule) throws {
             try FileManager.default.createDirectory(at: root.appending(path: "bin"), withIntermediateDirectories: true)
@@ -77,14 +78,20 @@ enum LogScriptChecks {
             let process = Process()
             output = Pipe()
             text = ""
+            hasFrame = false
+            try? FileManager.default.removeItem(at: root.appending(path: "next"))
             process.executableURL = URL(filePath: shell)
-            process.arguments = ["-c", "PATH='\(root.path)/bin:/usr/bin:/bin'\nsleep() { command sleep 1; }\n\(setup)\n" + (try logs.script(for: containers))]
+            process.arguments = ["-c", "PATH='\(root.path)/bin:/usr/bin:/bin'\nsleep() { until rm next 2>/dev/null; do command sleep 0.05; done; }\n\(setup)\n" + (try logs.script(for: containers))]
+            process.currentDirectoryURL = root
             process.standardOutput = output
             try process.run()
             self.process = process
         }
 
+        /// The script waits for the test after each frame, so that a slow Mac does not change the result.
         func frame() -> String {
+            if hasFrame { try? set("next", to: 1) }
+            hasFrame = true
             while true {
                 if let end = text.range(of: "\nframe=end\n") {
                     defer { text = String(text[end.upperBound...]) }
@@ -98,7 +105,8 @@ enum LogScriptChecks {
 
         func scriptEndsAfterDisconnect() throws -> Bool {
             try output.fileHandleForReading.close()
-            let deadline = Date(timeIntervalSinceNow: 6)
+            try set("next", to: 1)
+            let deadline = Date(timeIntervalSinceNow: 60)
             while process?.isRunning == true, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
             defer { process?.terminate() }
             return process?.isRunning == false
@@ -169,6 +177,18 @@ enum LogScriptChecks {
         read()
         expect(texts(logs).suffix(3), ["line 2100", "line 2101", "line 2102"], "\(rule) lines from before a new connection")
         expect(try host.scriptEndsAfterDisconnect(), true, "\(rule) script ends with the connection")
+
+        // The clock moves back once more, and Docker fails at first in the new connection.
+        try host.write([line(2_103, at: 100 * second), line(2_104, at: 350 * second)], to: web)
+        try host.set("clock", to: start + 400)
+        try host.set("broken", to: 1)
+        try host.connect(logs, to: [web, db])
+        read()
+        expect(logs.failures.count, 2, "\(rule) Docker fails in a new connection")
+        try host.set("broken", to: 0)
+        read()
+        expect(texts(logs).suffix(3), ["line 2102", "line 2103", "line 2104"], "\(rule) lines after Docker failed in a new connection")
+        expect(try host.scriptEndsAfterDisconnect(), true, "\(rule) script ends with the connection")
     }
 
     /// Docker 23 and older use the time zone of the server for the `local` log driver.
@@ -213,15 +233,50 @@ enum LogScriptChecks {
         let containers = [web, db, cache]
         try host.set("delay", to: 9)
         try host.write([line(1, "db 1")], to: db)
-        try host.write([line(1, "cache 1")], to: cache)
+        try host.write([line(0, "cache 1")], to: cache)
         logs = ContainerLogs()
         try host.connect(logs, to: containers)
         read(from: containers)
         expect(logs.failures, ["cache: The other logs took too long."], "\(rule) slow containers")
         read(from: containers)
-        expect(logs.failures, ["web: The other logs took too long."], "\(rule) slow containers in the next cycle")
-        expect(texts(logs).contains("cache 1"), true, "\(rule) lines of the last container")
+        expect(logs.failures, ["db: The other logs took too long."], "\(rule) slow containers in the next cycle")
+        expect(texts(logs).first, "cache 1", "\(rule) old line of the container that Ranger read last")
         expect(try host.scriptEndsAfterDisconnect(), true, "\(rule) script ends with the connection")
+    }
+
+    /// The system can stop a command of the script, for example when the server has no free memory.
+    private static func checkStoppedCommand(_ name: String) throws {
+        let host = try FakeHost(.firstLine)
+        defer { try? FileManager.default.removeItem(at: host.root) }
+        var logs = ContainerLogs()
+        try host.write([line(1)], to: web)
+        try host.connect(logs, to: [web], setup: "\(name)() { if [ -f '\(host.root.path)/stop' ]; then return 137; else command \(name) \"$@\"; fi; }")
+        logs.append(.init(host.frame(), from: [web]))
+        try host.set("stop", to: 1)
+        try host.write([line(2)], to: web)
+        while case let frame = host.frame(), !frame.isEmpty { logs.append(.init(frame, from: [web])) }
+        expect(try host.scriptEndsAfterDisconnect(), true, "script ends when \(name) stops")
+        try host.connect(logs, to: [web])
+        logs.append(.init(host.frame(), from: [web]))
+        expect(texts(logs), ["line 1", "line 2"], "lines after \(name) stopped")
+        expect(try host.scriptEndsAfterDisconnect(), true, "script ends with the connection")
+    }
+
+    private static func checkCutAnswer() throws {
+        let host = try FakeHost(.firstLine)
+        defer { try? FileManager.default.removeItem(at: host.root) }
+        var logs = ContainerLogs()
+        func read() { logs.append(.init(host.frame(), from: [web])) }
+        try host.write([line(1), line(2)], to: web)
+        try host.connect(logs, to: [web], setup: "tr() { if [ -f '\(host.root.path)/stop' ]; then rm '\(host.root.path)/stop'; head -n 1; return 137; else command tr \"$@\"; fi; }")
+        read()
+        try host.set("stop", to: 1)
+        read()
+        expect(logs.failures, ["web: Docker did not return its logs."], "answer that stops before its end")
+        try host.write([line(3)], to: web)
+        read()
+        expect(texts(logs), ["line 1", "line 2", "line 3"], "lines after an answer that stopped before its end")
+        expect(try host.scriptEndsAfterDisconnect(), true, "script ends with the connection")
     }
 
     static func main() throws {
@@ -270,6 +325,9 @@ enum LogScriptChecks {
             try checkZones(rule)
             try checkFailures(rule)
         }
+
+        for command in ["sort", "awk"] { try checkStoppedCommand(command) }
+        try checkCutAnswer()
 
         let host = try FakeHost(.firstLine)
         defer { try? FileManager.default.removeItem(at: host.root) }

@@ -8,8 +8,8 @@ struct LogExport {
     private static let folder = FileManager.default.temporaryDirectory.appending(path: "SharedLogs", directoryHint: .isDirectory)
 
     var text: String {
-        lines.enumerated().map { index, line in
-            (index > 0 && line.followsGap ? ContainerLogs.gap + "\n" : "")
+        lines.map { line in
+            (line.followsGap && lines.count > 1 ? ContainerLogs.gap + "\n" : "")
                 + [line.utc, namesContainers ? line.container : nil, line.text].compactMap { $0 }.joined(separator: " ")
         }.joined(separator: "\n")
     }

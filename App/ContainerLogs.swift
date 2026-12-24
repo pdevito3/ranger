@@ -50,7 +50,7 @@ struct ContainerLogs: Equatable, Sendable {
                     let reason = ContainerLogs.plain(fields[2]).withoutDaemonPrefix.replacing(container.id, with: container.id.prefix(12))
                     failures[number] = container.name + ": " + (reason.isEmpty ? "Docker did not return its logs." : reason)
                 default:
-                    guard let time = Int(kind) else { continue }
+                    guard let time = Int(kind), time >= 0 else { continue }
                     lines.append(Line(id: lines.count, time: time, container: container.name, text: ContainerLogs.plain(fields[2])))
                 }
             }
@@ -69,7 +69,7 @@ struct ContainerLogs: Equatable, Sendable {
     private static let lineBytes = 2000
     private static let frameBytes = 480_000
     private static let secondsForAllContainers = 16
-    /// Docker can return a line this much later than a newer line. This is longer than one cycle of the script.
+    /// A container can write a line this much later than a newer line. A longer step back comes from the clock.
     private static let longestDelay = 30
     private static let second = 1_000_000_000
     private static let terminalCode = #/\x{1B}(?:\[[0-?]*[ -/]*[@-~]?|\][^\x{07}\x{1B}]*(?:\x{07}|\x{1B}\\)?|[ -/]*[0-~]?)/#.matchingSemantics(.unicodeScalar)
@@ -79,6 +79,9 @@ struct ContainerLogs: Equatable, Sendable {
     private(set) var hasDroppedLines = false
     private var marks: [String: Mark] = [:]
     private var nextID = 0
+    /// The newest time of each container since the clock last moved back, and the first line after that.
+    private var newestTimes: [String: Int] = [:]
+    private var firstIDOfClock = 0
 
     mutating func append(_ frame: Frame, limit: Int = Self.limit) {
         let firstID = nextID
@@ -87,9 +90,13 @@ struct ContainerLogs: Equatable, Sendable {
             line.id = nextID
             line.followsGap = line.id == firstID && frame.isIncomplete && !marks.isEmpty
             nextID += 1
-            // A much older line comes from a clock that moved back, so it stays at the end.
+            if let newest = newestTimes[line.container], newest - line.time >= Self.longestDelay * Self.second {
+                newestTimes = [:]
+                firstIDOfClock = line.id
+            }
+            newestTimes[line.container] = max(newestTimes[line.container] ?? 0, line.time)
             var index = lines.endIndex
-            while index > 0, (1..<Self.longestDelay * Self.second).contains(lines[index - 1].time - line.time) { index -= 1 }
+            while index > 0, lines[index - 1].id >= firstIDOfClock, lines[index - 1].time > line.time { index -= 1 }
             lines.insert(line, at: index)
         }
         if lines.count > limit {
@@ -122,7 +129,7 @@ struct ContainerLogs: Equatable, Sendable {
 
     /// `docker logs --follow` ends when its container restarts, so the script asks again every 2 seconds.
     /// `--since` only makes the answers shorter. Docker 19.03 to 23 compares each line with it, and later versions only the first lines.
-    /// It can hide new lines when the clock moved back, so the first cycle and a last line from the future do not use it.
+    /// It can hide new lines when the clock moved back, so it is not used if the last line is from the future or the last read failed.
     func script(for containers: [ManagedContainer]) throws -> String {
         let ids = containers.map(\.id)
         let arguments = try SSHProbe.arguments(ids)
@@ -134,16 +141,15 @@ struct ContainerLogs: Equatable, Sendable {
         ids='\(arguments)'
         logs='\(logs.joined(separator: " "))'
         limit=\(known.contains { $0 != nil } ? Self.limit : Self.firstLimit)
-        is_first_cycle=1
         read_log() {
             since=
             tail=\(Self.limit)
             [ "$3" != - ] || tail=\(Self.firstLimit)
             last_second=${3%?????????}
-            if [ -z "$is_first_cycle" ] && [ "$4" -gt 0 ] && [ "$last_second" -le "$(date +%s)" ]; then
+            if [ -n "$5" ] && [ "$4" -gt 0 ] && [ "$last_second" -le "$(date +%s)" ]; then
                 since="--since $((last_second - \(Self.longestDelay)))"
             fi
-            { docker_within 8 logs --timestamps --tail "$tail" $since "$2" 2>&1 || printf '\\nranger-log-failed\\n'; } |
+            { docker_within 8 logs --timestamps --tail "$tail" $since "$2" 2>&1 && printf '\\nranger-log-end\\n'; } |
                 tr -d '\\000' | awk -v number="$1" -v last="$3" -v place="$4" -v tail="$tail" '
                     function nanoseconds(stamp, year, month, days, offset, minutes) {
                         year = substr(stamp, 1, 4)
@@ -155,8 +161,8 @@ struct ContainerLogs: Equatable, Sendable {
                         minutes = days * 1440 + substr(stamp, 12, 2) * 60 + substr(stamp, 15, 2) - offset
                         return sprintf("%.0f", minutes * 60 + substr(stamp, 18, 2)) substr(stamp, 21, 9)
                     }
-                    BEGIN { found = place == 0 }
-                    $0 == "ranger-log-failed" { failed = 1; next }
+                    BEGIN { found = place == 0; failed = 1 }
+                    $0 == "ranger-log-end" { failed = 0; next }
                     !match($0, /^[0-9]+-[0-9][0-9]-[0-9][0-9]T[0-9:.]+(Z|[-+][0-9][0-9]:[0-9][0-9]) /) {
                         if ($0 != "") message = $0
                         next
@@ -191,7 +197,7 @@ struct ContainerLogs: Equatable, Sendable {
                 set -- $log
                 unset IFS
                 if [ $(($(date +%s) - started)) -ge \(Self.secondsForAllContainers) ]; then
-                    printf 'failed %s The other logs took too long.\\nmark %s %s %s\\n' "$1" "$1" "$3" "$4"
+                    printf 'failed %s The other logs took too long.\\nwaiting %s\\nmark %s %s %s\\n' "$1" "$1" "$1" "$3" "$4"
                 else
                     read_log "$@"
                 fi
@@ -213,19 +219,21 @@ struct ContainerLogs: Equatable, Sendable {
                 }'
         }
         while :; do
-            rows=$(read_logs)
-            printf '%s\\nframe=end\\n' "$rows" || exit
-            # The next cycle starts at the next container, so that slow containers do not always stop the same ones.
+            rows=$(read_logs) || exit
+            # The next cycle starts with the logs that this one did not read.
+            # If a mark is missing, a command failed. Then the app connects again from its own marks.
             logs=$(printf '%s\\n' "$rows" | awk -v ids="$ids" '
-                BEGIN { split(ids, id, " ") }
-                $1 == "mark" {
-                    log_state = $2 "," id[$2 + 1] "," $3 "," $4
-                    if (first == "") first = log_state
-                    else print log_state
-                }
-                END { print first }')
+                BEGIN { expected = split(ids, id, " ") }
+                $1 == "failed" { failed[$2] = 1 }
+                $1 == "waiting" { waits[$2] = 1 }
+                $1 == "mark" { numbers[++marked] = $2; states[$2] = $2 "," id[$2 + 1] "," $3 "," $4 "," ($2 in failed ? "" : "read") }
+                END {
+                    if (marked != expected) exit 1
+                    for (row = 1; row <= marked; row++) if (numbers[row] in waits) print states[numbers[row]]
+                    for (row = 1; row <= marked; row++) if (!(numbers[row] in waits)) print states[numbers[row]]
+                }') || exit
+            printf '%s\\nframe=end\\n' "$rows" || exit
             limit=\(Self.limit)
-            is_first_cycle=
             sleep 2
         done
         """

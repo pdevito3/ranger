@@ -133,6 +133,11 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func firstLogCount(in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Last 2[0-9]{2} lines'")).firstMatch
+    }
+
+    @MainActor
     private func newestLogLine(in app: XCUIApplication) -> XCUIElement {
         let lines = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' completed in '"))
         return lines.element(boundBy: lines.count - 1)
@@ -384,7 +389,7 @@ final class RangerUITests: XCTestCase {
         open("section-Containers", in: app)
         open("container-portainer_agent", in: app)
         open("open-logs", in: app)
-        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(firstLogCount(in: app).waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must open at the newest line")
         capture("Container logs")
         search("warn", for: "Filter logs", in: app)
@@ -392,6 +397,8 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(warning.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["log-count"].label.wholeMatch(of: #/[45] of 2[0-9]{2} lines/#) != nil, app.staticTexts["log-count"].label)
         capture("Log filter")
+        app.buttons["pause-logs"].tap()
+        XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 5), app.debugDescription)
         let count = try XCTUnwrap(app.staticTexts["log-count"].label.split(separator: " ").first)
         app.buttons["log-actions"].tap()
         capture("Log actions")
@@ -408,8 +415,12 @@ final class RangerUITests: XCTestCase {
         let file = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'portainer_agent [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}[.][0-9]{2}([.]log)?'")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 20), app.debugDescription)
         capture("Share sheet")
-        app.buttons["header.closeButton"].tap()
-        XCTAssertTrue(file.waitForNonExistence(timeout: 10), app.debugDescription)
+        // The share sheet belongs to another process, and it can lose a tap while it opens.
+        for _ in 0..<3 where file.exists {
+            app.buttons["header.closeButton"].tap()
+            _ = file.waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(file.exists, app.debugDescription)
         endSearch(in: app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -447,7 +458,7 @@ final class RangerUITests: XCTestCase {
         app.tabBars.buttons["Containers"].tap()
         XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 20), app.debugDescription)
         open("open-logs", in: app)
-        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(firstLogCount(in: app).waitForExistence(timeout: 20), app.debugDescription)
         capture("Project logs")
 
         app.terminate()
