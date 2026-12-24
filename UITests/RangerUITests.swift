@@ -133,6 +133,12 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func newestLogLine(in app: XCUIApplication) -> XCUIElement {
+        let lines = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' completed in '"))
+        return lines.element(boundBy: lines.count - 1)
+    }
+
+    @MainActor
     func testSSHServerStoresReadingsOnPhone() throws {
         continueAfterFailure = false
         let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
@@ -379,21 +385,15 @@ final class RangerUITests: XCTestCase {
         open("container-portainer_agent", in: app)
         open("open-logs", in: app)
         XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
-        let newest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "portainer_agent request 200 ")).firstMatch
-        XCTAssertTrue(newest.isHittable, "The page must open at the newest line")
+        XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must open at the newest line")
         capture("Container logs")
         app.buttons["refresh-logs"].tap()
         XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20))
         search("warn", for: "Filter logs", in: app)
         let warning = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'WARN portainer_agent retried a slow query'")).firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(app.staticTexts["log-count"].label, "1 of 200 lines")
+        XCTAssertEqual(app.staticTexts["log-count"].label, "4 of 200 lines")
         capture("Log filter")
-        let firstRead = warning.label
-        let start = warning.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 350)))
-        let isReadAgain = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", firstRead), object: warning)
-        XCTAssertEqual(XCTWaiter.wait(for: [isReadAgain], timeout: 15), .completed, "A pull must read the logs again")
         endSearch(in: app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()

@@ -84,7 +84,14 @@ private struct HostLogs: View {
     }
 
     private func load() async {
-        await $logs.load { try await SSHMonitor.logs(of: containers, on: host) }
+        await $logs.load {
+            var logs = ContainerLogs()
+            for try await frame in try SSHMonitor.logs(of: containers, after: logs, on: host) {
+                logs.append(frame)
+                break
+            }
+            return logs
+        }
     }
 
     @ViewBuilder

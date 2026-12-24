@@ -27,5 +27,8 @@ swiftc App/Models.swift App/SSHProbe.swift Shared/Health.swift Shared/WidgetHost
 swiftc App/Models.swift App/SSHProbe.swift App/ContainerCommand.swift App/DockerLock.swift App/DockerSystem.swift App/DockerCleanup.swift \
     Shared/Health.swift Shared/ReadingText.swift Shared/WidgetHostSummary.swift scripts/test-docker-scripts.swift -o "$work/check-docker"
 "$work/check-docker"
+swiftc App/Models.swift App/SSHProbe.swift App/ContainerLogs.swift App/ContainerCommand.swift App/DockerLock.swift Shared/Health.swift \
+    Shared/WidgetHostSummary.swift scripts/test-log-script.swift -o "$work/check-logs"
+"$work/check-logs"
 xcodebuild -project Ranger.xcodeproj -scheme Ranger -destination "platform=iOS Simulator,id=$RANGER_SIMULATOR" \
     -parallel-testing-enabled NO test "$@"
