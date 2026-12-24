@@ -27,6 +27,7 @@ enum SampleScriptChecks {
     /dev/loop0 90000000000 90000000000 0 /snap/large
     nas.example:/export 90000000000 1 89999999999 /mnt/remote
     tank/films 2500000000 2000000000 500000000 /tank/films
+    tank/films@auto 2500000000 2000000000 500000000 /tank/films/.zfs/snapshot/auto
     tank/music 2400000000 1900000000 500000000 /tank/music
     tank/photos 2400000000 1900000000 500000000 /tank/photos
     """
@@ -146,9 +147,10 @@ enum SampleScriptChecks {
         let pool = try FakeHost.sample(in: "/bin/sh", mounts: "overlay / overlay rw 0 0\ntank/data /volume zfs rw 0 0\n/dev/sda1 /boot ext4 rw 0 0")
         expect(pool["disk"], "16.55", "usage of a ZFS file system")
         let datasets = ["films", "music", "photos", "films"].map { "tank/\($0) /tank/\($0) zfs rw 0 0" }
-        let sharedPool = try FakeHost.sample(in: "/bin/sh", mounts: datasets.joined(separator: "\n"))
-        expect(sharedPool["disk"], "92.06", "usage of a ZFS pool with several datasets")
-        expect(sharedPool["diskkb"], "6300000000", "size of a ZFS pool with several datasets")
+        let snapshot = "tank/films@auto /tank/films/.zfs/snapshot/auto zfs ro 0 0"
+        let sharedPool = try FakeHost.sample(in: "/bin/sh", mounts: (datasets + [snapshot]).joined(separator: "\n"))
+        expect(sharedPool["disk"], "92.06", "usage of a ZFS pool with several datasets and a snapshot")
+        expect(sharedPool["diskkb"], "6300000000", "size of a ZFS pool with several datasets and a snapshot")
 
         guard failures == 0 else { exit(1) }
         print("Sample script checks passed.")

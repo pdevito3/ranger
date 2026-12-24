@@ -13,7 +13,7 @@ If the server’s host key changes, choose **Edit server**, turn on **Replace tr
 
 The **Metrics** tab shows CPU, memory and disk usage, network and disk throughput, uptime, and CPU temperature when Linux exposes a recognized sensor. Tap a server for its history, files and terminal. A value that Ranger cannot read appears as `--`.
 
-The disk value is the largest local file system of the server, for example the data volume of a NAS. Network mounts do not count. Memory is the RAM that programs use. It leaves out free memory, buffers, the file cache and the kernel memory that Linux can reclaim. The cache of ZFS counts as used.
+The disk value is the largest local file system of the server, for example the data volume of a NAS. Network mounts do not count. Memory is the RAM that programs use. It leaves out free memory, buffers, the file cache and the kernel memory that Linux can reclaim. The cache of ZFS counts as used. For a ZFS pool, the disk value leaves out snapshots and virtual disks.
 
 The **Containers** tab groups each server's containers into standalone containers and Compose projects. It uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to start, stop and restart a container, or all containers of a Compose project, from its page. Ranger asks for confirmation each time. For a project, Ranger starts only the stopped containers and stops or restarts only the running ones. If Docker refuses some of them, Ranger names them and shows Docker's reason.
 

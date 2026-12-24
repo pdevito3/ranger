@@ -12,6 +12,7 @@ enum SSHConnection {
     fileprivate static let notConfirmed = RangerError("The SSH server did not confirm the command completed successfully.")
     static let hostKeyMismatch = RangerError("SSH host key mismatch. Verify the fingerprint on the server.")
     static let passwordRefused = RangerError("SSH password authentication failed. Check the username and password.")
+    fileprivate static let connectionLost = RangerError("The connection to the server was lost.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
     /// A server can block a phone that repeats a refused password.
@@ -21,7 +22,7 @@ enum SSHConnection {
 
     private static func inPlainWords(_ error: Error) -> Error {
         switch error {
-        case is NIOSSHError, is ChannelError, is IOError: RangerError("The connection to the server was lost. Refresh to try again.")
+        case is NIOSSHError, is ChannelError, is IOError: connectionLost
         default: error
         }
     }
@@ -366,6 +367,6 @@ private final class SSHFrames: ChannelInboundHandler {
 
     func channelInactive(context: ChannelHandlerContext) {
         idle?.cancel()
-        result.fail((exitStatus ?? 0) == 0 ? RangerError("The connection to the server was lost. Ranger connects again automatically.") : SSHConnection.notConfirmed)
+        result.fail((exitStatus ?? 0) == 0 ? SSHConnection.connectionLost : SSHConnection.notConfirmed)
     }
 }

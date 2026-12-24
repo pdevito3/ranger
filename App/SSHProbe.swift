@@ -198,7 +198,7 @@ enum SSHProbe {
                 printf "memory=%.2f\n", 100*(total-kb["MemFree:"]-kb["Buffers:"]-kb["Cached:"]-kb["SReclaimable:"]+kb["Shmem:"])/total
         }' /proc/meminfo
         # A dead network mount can block df, so df reads only the root and the local file systems.
-        local_mounts=$(awk '($1 ~ "^/dev/" && $1 !~ "^/dev/loop" || $3=="zfs") && $1 $2 !~ /\\/ {print $2}' /proc/mounts)
+        local_mounts=$(awk '($1 ~ "^/dev/" && $1 !~ "^/dev/loop" || $3=="zfs" && $1 !~ /@/) && $1 $2 !~ /\\/ {print $2}' /proc/mounts)
         { set -f; df -Pk / $local_mounts 2>/dev/null; } | awk '
             NR>1 && $3+$4>0 {
                 if (NR==2) printf "rootdisk=%.2f\n", 100*$3/($3+$4)
