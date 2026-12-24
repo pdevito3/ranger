@@ -34,6 +34,7 @@ struct ContainerLogs: Equatable, Sendable {
         fileprivate let failures: [String]
         fileprivate let marks: [String: Mark]
         fileprivate let isIncomplete: Bool
+        fileprivate let names: [String: String]
 
         init(_ output: String, from containers: [ManagedContainer]) {
             var lines: [Line] = [], failures: [Int: String] = [:], marks: [String: Mark] = [:], isIncomplete = false
@@ -58,6 +59,7 @@ struct ContainerLogs: Equatable, Sendable {
             self.failures = failures.sorted { $0.key < $1.key }.map(\.value)
             self.marks = marks
             self.isIncomplete = isIncomplete
+            names = Dictionary(containers.map { ($0.id, $0.name) }) { $1 }
         }
     }
 
@@ -84,11 +86,10 @@ struct ContainerLogs: Equatable, Sendable {
     private var firstIDOfClock = 0
 
     mutating func append(_ frame: Frame, limit: Int = Self.limit) {
-        let firstID = nextID
+        var needsGap = frame.isIncomplete && !marks.isEmpty && !frame.lines.isEmpty
         failures = frame.failures
         for var line in frame.lines {
             line.id = nextID
-            line.followsGap = line.id == firstID && frame.isIncomplete && !marks.isEmpty
             nextID += 1
             if let newest = newestTimes[line.container], newest - line.time >= Self.longestDelay * Self.second {
                 newestTimes = [:]
@@ -97,7 +98,17 @@ struct ContainerLogs: Equatable, Sendable {
             newestTimes[line.container] = max(newestTimes[line.container] ?? 0, line.time)
             var index = lines.endIndex
             while index > 0, lines[index - 1].id >= firstIDOfClock, lines[index - 1].time > line.time { index -= 1 }
+            // An old line of a container that was read late moves up, but the skipped lines are at the end.
+            if needsGap, index == lines.endIndex {
+                line.followsGap = true
+                needsGap = false
+            }
             lines.insert(line, at: index)
+        }
+        if needsGap { lines[lines.count - 1].followsGap = true }
+        // The first frame can leave out the lines of a quiet container.
+        for (id, mark) in frame.marks where mark != marks[id] {
+            if let name = frame.names[id] { newestTimes[name] = max(newestTimes[name] ?? 0, mark.time) }
         }
         if lines.count > limit {
             lines.removeFirst(lines.count - limit)

@@ -4,12 +4,13 @@ struct LogExport {
     let title: String
     let lines: [ContainerLogs.Line]
     let namesContainers: Bool
+    var namesGaps = true
 
     private static let folder = FileManager.default.temporaryDirectory.appending(path: "SharedLogs", directoryHint: .isDirectory)
 
     var text: String {
         lines.map { line in
-            (line.followsGap && lines.count > 1 ? ContainerLogs.gap + "\n" : "")
+            (line.followsGap && namesGaps ? ContainerLogs.gap + "\n" : "")
                 + [line.utc, namesContainers ? line.container : nil, line.text].compactMap { $0 }.joined(separator: " ")
         }.joined(separator: "\n")
     }

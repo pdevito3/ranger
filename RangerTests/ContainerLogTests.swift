@@ -54,6 +54,19 @@ struct ContainerLogTests {
         #expect(logs(["1 0 one", "\(Int.min) 0 broken"]).lines.map(\.text) == ["one"])
     }
 
+    @Test func aClockThatMovedBackAlsoCountsForAContainerWithoutLines() {
+        let second = 1_000_000_000
+        let logs = logs(["\(time(3_600 * second)) 0 ahead", "mark 0 \(time(3_600 * second)) 1", "mark 1 \(time(3_500 * second)) 1"],
+                        ["\(time(9 * second)) 1 new"])
+        #expect(logs.lines.map(\.text) == ["ahead", "new"])
+    }
+
+    @Test func theGapStaysAtTheEndWhenAnOldLineMovesUp() {
+        let logs = logs(["\(time(5)) 0 five", "mark 0 \(time(5)) 1"], ["\(time(1)) 1 old", "\(time(9)) 0 nine", "skipped"])
+        #expect(logs.lines.map(\.text) == ["old", "five", "nine"])
+        #expect(logs.lines.map(\.followsGap) == [false, false, true])
+    }
+
     @Test func timesAreInUTC() {
         #expect(logs(["\(time(86_399_000_000_042)) 0 end of the day"]).lines.map(\.utc) == ["2026-01-01T23:59:59.000000042Z"])
     }

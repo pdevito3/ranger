@@ -160,12 +160,12 @@ private struct HostLogs: View {
         } message: { Text(shareFailure ?? "") }
     }
 
-    private func export(_ lines: [ContainerLogs.Line]) -> LogExport {
-        LogExport(title: title, lines: lines, namesContainers: containers.count > 1)
+    private func export(_ lines: [ContainerLogs.Line], namesGaps: Bool = true) -> LogExport {
+        LogExport(title: title, lines: lines, namesContainers: containers.count > 1, namesGaps: namesGaps)
     }
 
-    private func copy(_ lines: [ContainerLogs.Line]) {
-        UIPasteboard.general.string = export(lines).text
+    private func copy(_ lines: [ContainerLogs.Line], namesGaps: Bool = true) {
+        UIPasteboard.general.string = export(lines, namesGaps: namesGaps).text
         copied = Copied(count: lines.count)
     }
 
@@ -214,7 +214,7 @@ private struct HostLogs: View {
                     ForEach(shown) { line in
                         LogRow(line: line, namesContainer: containers.count > 1)
                             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10).inset(by: -8))
-                            .contextMenu { Button("Copy line", systemImage: "doc.on.doc") { copy([line]) } }
+                            .contextMenu { Button("Copy line", systemImage: "doc.on.doc") { copy([line], namesGaps: false) } }
                     }
                 }
                 .padding(14)

@@ -25,7 +25,12 @@ import Testing
     @Test func theLinesOfOneContainerDoNotRepeatItsName() {
         let export = export(namesContainers: false)
         #expect(export.text.hasPrefix("2026-01-01T00:00:00.000000001Z ready\n"))
-        #expect(LogExport(title: "web", lines: export.lines.suffix(1), namesContainers: false).text == "2026-01-01T00:00:09.000000001Z GET  /a")
+    }
+
+    @Test func aFileOfOneLineNamesSkippedLinesButACopiedLineDoesNot() {
+        let line = "2026-01-01T00:00:09.000000001Z GET  /a", last = Array(export().lines.suffix(1))
+        #expect(LogExport(title: "web", lines: last, namesContainers: false).text == "Some lines were skipped.\n" + line)
+        #expect(LogExport(title: "web", lines: last, namesContainers: false, namesGaps: false).text == line)
     }
 
     @Test(arguments: [
