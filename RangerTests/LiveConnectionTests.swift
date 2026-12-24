@@ -56,9 +56,8 @@ final class LiveConnectionTests: XCTestCase {
         let host = try XCTUnwrap(fleet.hosts.first { $0.id == id })
         defer { fleet.remove(host) }
         await fulfillment(of: [expectation(for: NSPredicate { _, _ in jellyfin() != nil }, evaluatedWith: nil)], timeout: 20)
-        XCTAssertEqual(jellyfin()?.status, "Up 3 days (healthy)")
-
-        let containers = [try XCTUnwrap(jellyfin())]
+        let before = try XCTUnwrap(jellyfin())
+        let containers = [before]
         fleet.perform(ContainerRequest(action: .restart, name: "jellyfin", containers: containers, isWholeProject: false, host: host))
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(fleet.runningAction(on: containers, of: id), .restart)
@@ -67,6 +66,6 @@ final class LiveConnectionTests: XCTestCase {
         await fulfillment(of: [expectation(for: ended, evaluatedWith: nil)], timeout: 60)
 
         XCTAssertTrue(fleet.containerFailures.isEmpty)
-        XCTAssertNotEqual(jellyfin()?.status, "Up 3 days (healthy)")
+        XCTAssertNotEqual(jellyfin()?.status, before.status)
     }
 }

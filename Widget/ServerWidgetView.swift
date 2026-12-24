@@ -105,11 +105,11 @@ private struct MediumServer: View {
     }
 
     private func header(@ViewBuilder values: () -> some View) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ServerIcon(tint: .distribution(reading.host.osID), size: 28)
             ServerIdentity(reading: reading)
-            Spacer(minLength: 4)
-            HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
                 TemperatureLabel(celsius: reading.host.temperatureCelsius, textSize: 11.5)
                 values()
             }
