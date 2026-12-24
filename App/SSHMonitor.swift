@@ -30,20 +30,37 @@ enum SSHMonitor {
         try DockerNetwork.list(from: await run(DockerNetwork.script, on: host))
     }
 
+    static func system(on host: Host) async throws -> DockerSystem {
+        try DockerSystem(await run(DockerSystem.script, on: host, seconds: 75))
+    }
+
     static func logs(of containers: [ManagedContainer], on host: Host) async throws -> ContainerLogs {
         try ContainerLogs(await run(ContainerLogs.script(ids: containers.map(\.id)), on: host), names: containers.map(\.name))
     }
 
     static func perform(_ action: ContainerAction, on containers: [ManagedContainer], host: Host) async throws {
-        let command = try "docker \(action.rawValue) \(SSHProbe.arguments(containers.map(\.id))) 2>&1; exit 0"
         // `docker restart` waits for each container in turn, by default up to 10 seconds.
+        let output = try await change(action.script(ids: containers.map(\.id)), on: host, seconds: 60 + 15 * Int64(containers.count))
+        if let failure = action.failure(in: output, for: containers) { throw RangerError(failure) }
+    }
+
+    static func cleanUp(_ request: CleanupRequest, seconds: Int64 = 600) async throws -> CleanupResult {
+        try await CleanupResult(change(request.script, on: request.host, seconds: seconds), of: request)
+    }
+
+    private static func change(_ script: String, on host: Host, seconds: Int64) async throws -> String {
         let output: String
         do {
-            output = try await run(command, on: host, seconds: 60 + 15 * Int64(containers.count))
+            output = try await run(script, on: host, seconds: seconds)
         } catch let error as RangerError where error == SSHConnection.timedOut {
-            throw RangerError("Docker did not finish in time. Some containers can be unchanged. Refresh to see their state.")
+            throw RangerError("Docker did not finish in time. It can still be working. Refresh to see the current state.")
+        } catch let error as RangerError where [SSHConnection.connectionLost, SSHConnection.notConfirmed].contains(error) {
+            throw RangerError("The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
         }
-        if let failure = action.failure(in: output, for: containers) { throw RangerError(failure) }
+        guard !output.split(whereSeparator: \.isNewline).contains(Substring(DockerLock.refusal)) else {
+            throw RangerError("Another Docker command from Ranger still runs on this server. Try again when it ends.")
+        }
+        return output
     }
 
     private static func run(_ command: String, on host: Host, seconds: Int64 = 30) async throws -> String {

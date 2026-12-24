@@ -12,8 +12,8 @@ struct ContainerRequest: Equatable, Sendable {
     }
 }
 
-struct ContainerFailure: Equatable, Sendable {
-    let request: ContainerRequest
+struct CommandFailure: Equatable, Sendable {
+    let title: String
     let reason: String
 }
 
@@ -28,6 +28,18 @@ extension ContainerAction {
         case .stop: "stopped"
         case .restart: "restarted"
         }
+    }
+
+    func script(ids: [String]) throws -> String {
+        """
+        # ranger-container-action-v1
+        \(SSHProbe.shell)
+        \(DockerLock.shared.script)
+        # If the client wrote to a lost connection, it would end before Docker is done, and free the lock.
+        output=$(without_lock docker \(rawValue) \(try SSHProbe.arguments(ids)) 2>&1)
+        printf '%s\\n' "$output"
+        exit 0
+        """
     }
 
     /// Docker prints the ID of each container it changed, and an error for each of the others.
@@ -50,7 +62,6 @@ extension ContainerAction {
 
 extension String {
     var withoutDaemonPrefix: String {
-        let prefix = "Error response from daemon: "
-        return hasPrefix(prefix) ? String(dropFirst(prefix.count)) : self
+        String(trimmingPrefix("ERROR: ").trimmingPrefix("Error response from daemon: "))
     }
 }

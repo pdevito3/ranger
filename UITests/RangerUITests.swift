@@ -113,6 +113,26 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func scroll(to identifier: String, in app: XCUIApplication) {
+        let element = app.descendants(matching: .any)[identifier].firstMatch
+        for _ in 0..<8 where !element.isHittable || element.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let isAbove = element.exists && element.frame.midY < app.frame.midY
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: isAbove ? 200 : -200)))
+        }
+    }
+
+    @MainActor
+    private func openSystem(in app: XCUIApplication) {
+        let system = app.buttons["section-System"]
+        for _ in 0..<6 where !system.isHittable {
+            let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.8, dy: system.frame.midY))
+            row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: -200, dy: 0)))
+        }
+        system.tap()
+    }
+
+    @MainActor
     func testSSHServerStoresReadingsOnPhone() throws {
         continueAfterFailure = false
         let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
@@ -422,6 +442,102 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    func testDockerSystemOfAServer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "cleanup")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForExistence(timeout: 20), app.debugDescription)
+
+        openSystem(in: app)
+        let total = app.descendants(matching: .any)["disk-total"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(["CPUs", "Memory", "Images"].map { value("stat-" + $0, in: app) }, ["4", "8.1 GB", "8"])
+        XCTAssertTrue(app.staticTexts["Root directory, /srv/storage/docker"].exists, app.debugDescription)
+        XCTAssertEqual(total.label, "57.2 GB, used")
+        XCTAssertEqual(app.descendants(matching: .any)["disk-Images"].firstMatch.label, "Images, 8 total, 6 in use, 4.1 GB, 805 MB reclaimable")
+        capture("Docker system")
+
+        search("backup", for: "Filter events", in: app)
+        XCTAssertTrue(total.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'event-'")).count, 2)
+        capture("Event filter")
+        endSearch(in: app)
+
+        scroll(to: "clean-up", in: app)
+        XCTAssertTrue(app.buttons["cleanup-dangling images"].isSelected && app.buttons["cleanup-build cache"].isSelected)
+        XCTAssertFalse(app.buttons["cleanup-stopped containers"].isSelected || app.buttons["cleanup-unused volumes"].isSelected)
+        capture("Cleanup")
+        app.buttons["clean-up"].tap()
+        let confirmation = app.alerts["Clean up \(name)?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirmation.staticTexts["This removes dangling images and build cache from \(name)."].exists, confirmation.debugDescription)
+        confirmation.buttons["Cancel"].tap()
+        let progress = app.descendants(matching: .any)["cleanup-progress"].firstMatch
+        XCTAssertFalse(progress.waitForExistence(timeout: 2), "Cancel must not start a cleanup")
+        app.buttons["clean-up"].tap()
+        confirmation.buttons["Clean up"].tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 5), app.debugDescription)
+        capture("Cleanup progress")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        XCTAssertTrue(app.buttons["action-restart"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["action-restart"].isEnabled, "Container actions must wait for the cleanup")
+        capture("Container during a cleanup")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openSystem(in: app)
+        XCTAssertTrue(total.waitForExistence(timeout: 10))
+        XCTAssertTrue(progress.exists, "The progress must show after the page opens again")
+        let result = app.descendants(matching: .any)["cleanup-result"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(result.label.contains("Docker freed 2.5 GB"), result.label)
+        let isReadAgain = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '54.7 GB, used'"), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [isReadAgain], timeout: 15), .completed, total.label)
+        scroll(to: "cleanup-result", in: app)
+        capture("Cleanup result")
+
+        for part in ["stopped containers", "all unused images", "unused networks"] {
+            scroll(to: "cleanup-" + part, in: app)
+            app.buttons["cleanup-" + part].tap()
+        }
+        scroll(to: "clean-up", in: app)
+        app.buttons["clean-up"].tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        // A query by identifier takes at most 128 characters.
+        XCTAssertEqual(confirmation.staticTexts.element(boundBy: 1).label, """
+        This removes stopped containers, dangling images, all unused images, unused networks, and build cache from \(name). \
+        The data in the stopped containers will be lost. To use an image again, you must download or build it again. \
+        Docker removes the stopped containers first, so it also removes the images and networks that only they used.
+        """)
+        capture("Cleanup confirmation")
+        confirmation.buttons["Clean up"].tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 5), app.debugDescription)
+        app.tabBars.buttons["Metrics"].tap()
+        let failure = app.alerts["Could not finish the cleanup of \(name)"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(failure.staticTexts["""
+        Docker did not finish removing unused networks. Docker reported: a prune operation is already running
+        """].exists, failure.debugDescription)
+        capture("Partial cleanup failure")
+        failure.buttons["OK"].tap()
+        app.tabBars.buttons["Containers"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(result.label.contains("Docker freed 276.6 MB"), result.label)
+        capture("Partial cleanup result")
+        open("section-Containers", in: app)
+        XCTAssertTrue(app.buttons["project-media"].waitForExistence(timeout: 10))
+        XCTAssertEqual(value("stat-Stopped", in: app), "0")
+
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+        XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testMonitorToDashboard() async throws {
         continueAfterFailure = false
         let origin = "http://127.0.0.1:18765"
@@ -434,10 +550,14 @@ final class RangerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         openServerEditor(in: app)
-        app.buttons["Collector"].tap()
+        let monitorURL = app.textFields["Monitor URL"]
+        for _ in 0..<4 where !monitorURL.exists {
+            app.buttons["Collector"].tap()
+            _ = monitorURL.waitForExistence(timeout: 3)
+        }
         let name = "Test " + UUID().uuidString.prefix(6)
         fill(app.textFields["Name"], name)
-        fill(app.textFields["Monitor URL"], origin)
+        fill(monitorURL, origin)
         fill(app.secureTextFields["Access token"], token)
         app.buttons["Save"].tap()
         XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))

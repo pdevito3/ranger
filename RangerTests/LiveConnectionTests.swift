@@ -60,12 +60,37 @@ final class LiveConnectionTests: XCTestCase {
         let containers = [before]
         fleet.perform(ContainerRequest(action: .restart, name: "jellyfin", containers: containers, isWholeProject: false, host: host))
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(fleet.runningAction(on: containers, of: id), .restart)
+        XCTAssertEqual(fleet.running.action(on: containers, of: id), .restart)
         try save(as: "After")
-        let ended = NSPredicate { _, _ in fleet.runningAction(on: containers, of: id) == nil }
+        let ended = NSPredicate { _, _ in fleet.running.action(on: containers, of: id) == nil }
         await fulfillment(of: [expectation(for: ended, evaluatedWith: nil)], timeout: 60)
 
-        XCTAssertTrue(fleet.containerFailures.isEmpty)
+        XCTAssertTrue(fleet.commandFailures.isEmpty)
         XCTAssertNotEqual(jellyfin()?.status, before.status)
+    }
+
+    @MainActor
+    func testADockerCommandCanOutliveItsConnection() async throws {
+        let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let fleet = FleetStore()
+        func host(username: String) throws -> Host {
+            let id = UUID()
+            try fleet.saveSSH(id: id, name: username, address: "127.0.0.1", username: username, port: 18766,
+                              password: "simulator-only", fingerprint: pin, controlsEnabled: true)
+            return try XCTUnwrap(fleet.hosts.first { $0.id == id })
+        }
+        func reason(_ command: () async throws -> Void) async -> String? {
+            do { try await command(); return nil } catch { return error.localizedDescription }
+        }
+        let slow = try host(username: "ubuntu"), flaky = try host(username: "flaky")
+        defer { [slow, flaky].forEach(fleet.remove) }
+        let agent = ManagedContainer(id: String(repeating: "1", count: 64), name: "portainer_agent", image: "", state: "running")
+
+        let late = await reason { _ = try await SSHMonitor.cleanUp(CleanupRequest([.buildCache], host: slow), seconds: 10) }
+        XCTAssertEqual(late, "Docker did not finish in time. It can still be working. Refresh to see the current state.")
+        let refused = await reason { try await SSHMonitor.perform(.restart, on: [agent], host: slow) }
+        XCTAssertEqual(refused, "Another Docker command from Ranger still runs on this server. Try again when it ends.")
+        let lost = await reason { _ = try await SSHMonitor.cleanUp(CleanupRequest([.buildCache], host: flaky)) }
+        XCTAssertEqual(lost, "The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
     }
 }
