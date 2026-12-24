@@ -68,6 +68,7 @@ struct Reading: Codable, Equatable, Sendable {
     private(set) var cpuPercent: Double? = nil
     private(set) var network: Throughput? = nil
     private(set) var diskIO: Throughput? = nil
+    private(set) var rootDiskPercent: Double? = nil
 
     var freshnessWindow: Double { freshFor ?? WidgetHostSummary.freshFor }
     var isStale: Bool { Date().timeIntervalSince1970 - timestamp >= freshnessWindow }

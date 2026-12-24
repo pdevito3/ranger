@@ -10,16 +10,15 @@ struct RangerApp: App {
     var body: some Scene {
         WindowGroup {
             RangerHome().environmentObject(store)
-                .task(id: phase) {
-                    guard phase == .active else { return }
-                    while !Task.isCancelled {
-                        await store.refresh()
-                        try? await Task.sleep(for: .seconds(60))
-                    }
-                }
         }
-        .onChange(of: phase) { _, next in
-            if next == .background { schedule() }
+        .onChange(of: phase, initial: true) { _, next in
+            switch next {
+            case .active: store.startLive()
+            case .background:
+                store.stopLive()
+                schedule()
+            default: break
+            }
         }
         .backgroundTask(.appRefresh(refreshID)) {
             await schedule()

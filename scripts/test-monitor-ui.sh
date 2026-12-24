@@ -22,5 +22,7 @@ export TEST_RUNNER_RANGER_SSH_FINGERPRINT="$(cat "$work/fingerprint")"
 kill -0 "$collector"
 swiftc App/Models.swift App/LocalHistory.swift Shared/Health.swift Shared/WidgetHostSummary.swift scripts/test-local-history.swift -o "$work/check-history"
 "$work/check-history"
+swiftc App/Models.swift App/SSHProbe.swift Shared/Health.swift Shared/WidgetHostSummary.swift scripts/test-sample-script.swift -o "$work/check-script"
+"$work/check-script"
 xcodebuild -project Ranger.xcodeproj -scheme Ranger -destination "platform=iOS Simulator,id=$RANGER_SIMULATOR" \
     -parallel-testing-enabled NO test "$@"

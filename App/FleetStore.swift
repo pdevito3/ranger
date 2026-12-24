@@ -5,6 +5,7 @@ import UserNotifications
 final class FleetStore: ObservableObject {
     @Published private(set) var hosts: [Host]
     @Published private(set) var snapshots: [UUID: Snapshot]
+    @Published private(set) var liveReadings: [UUID: LiveReadings] = [:]
     @Published private(set) var errors: [UUID: String] = [:]
     @Published private(set) var historyWarnings: [UUID: String] = [:]
     @Published private(set) var refreshing: Set<UUID> = []
@@ -18,7 +19,8 @@ final class FleetStore: ObservableObject {
         URL.applicationSupportDirectory.appending(path: "SSHHistory/\(host.credentialKey.uuidString).json")
     }
 
-    private var generations: [UUID: UUID] = [:]
+    private var feeds: [UUID: Task<Void, Never>] = [:]
+    private var isLive = false
     private var events: [String]
     private var lastAlerts: [String: [String]]
     private var deliveries: [UUID: Task<Void, Never>] = [:]
@@ -84,8 +86,7 @@ final class FleetStore: ObservableObject {
             try Credentials.save(secret, for: host.credentialKey)
         }
         if let index = hosts.firstIndex(where: { $0.id == key }) { hosts[index] = host } else { hosts.append(host) }
-        generations[key] = nil
-        refreshing.remove(key)
+        stopFeed(key)
         if let old, !sameEndpoint { forgetStatus(old) }
         persist()
         if let old, !sameEndpoint { Credentials.remove(old.credentialKey) }
@@ -97,9 +98,8 @@ final class FleetStore: ObservableObject {
         guard let index = hosts.firstIndex(where: { $0.id == item.id }) else { return }
         let host = hosts.remove(at: index)
         Credentials.remove(host.credentialKey)
+        stopFeed(host.id)
         forgetStatus(host)
-        refreshing.remove(host.id)
-        generations[host.id] = nil
         persist()
         record("Removed server configuration")
     }
@@ -111,9 +111,29 @@ final class FleetStore: ObservableObject {
         if host.isSSH { try? FileManager.default.removeItem(at: Self.historyFile(host)) }
         defaults.removeObject(forKey: "terminal." + id.uuidString)
         snapshots[id] = nil
+        liveReadings[id] = nil
         errors[id] = nil
         lastAlerts[id.uuidString] = nil
         defaults.set(lastAlerts, forKey: "alertState")
+    }
+
+    func startLive() {
+        guard !isLive else { return }
+        isLive = true
+        for host in hosts {
+            stopFeed(host.id)
+            Task { await refresh(host) }
+        }
+    }
+
+    func stopLive() {
+        guard isLive else { return }
+        isLive = false
+        for host in hosts {
+            stopFeed(host.id)
+            if host.isSSH { saveHistory(of: host) }
+        }
+        persist()
     }
 
     func refresh() async {
@@ -124,60 +144,99 @@ final class FleetStore: ObservableObject {
 
     func refresh(_ host: Host) async {
         guard hosts.contains(host), refreshing.insert(host.id).inserted else { return }
-        let generation = UUID()
-        generations[host.id] = generation
-        defer {
-            if generations[host.id] == generation {
-                refreshing.remove(host.id)
-                generations[host.id] = nil
+        feeds[host.id]?.cancel()
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        feeds[host.id] = Task {
+            await follow(host) {
+                if refreshing.contains(host.id) { refreshing.remove(host.id) }
+                answer.finish()
             }
+            answer.finish()
         }
-        do {
-            let credential = try Credentials.read(host.credentialKey)
-            let status: Snapshot
-            if host.isSSH {
-                guard let pin = host.fingerprint else { throw RangerError("Edit this server and enter its SSH host key fingerprint.") }
-                let sample = try await SSHMonitor.sample(url: host.url, password: credential, fingerprint: pin)
-                guard generations[host.id] == generation, !Task.isCancelled else { return }
-                var history = histories[host.id] ?? LocalHistory()
-                history.observe(sample.reading, system: sample.system, containers: sample.containers,
-                                containersError: sample.containersError, controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
-                saveHistory(history, for: host)
-                guard let latest = history.snapshot else { return }
-                status = latest
-            } else {
-                let data = try await MonitorClient.request(host, token: credential, path: "v1/status")
-                guard generations[host.id] == generation, !Task.isCancelled else { return }
-                status = try JSONDecoder().decode(Snapshot.self, from: data)
-                let token = try JSONDecoder().decode(WidgetAccess.self, from: data).widgetToken
-                widgetEndpoints[host.url] = token.map { WidgetEndpoint(url: host.url, token: $0) }
-            }
-            snapshots[host.id] = status
-            errors[host.id] = nil
-            persist()
-            record("Received monitor status")
-            var alerts = status.alerts
-            if status.sample.isStale { alerts.append("Monitor samples are stale.") }
-            startDelivery(host, alerts: alerts, inventoryKnown: status.containersError == nil)
-        } catch {
-            guard generations[host.id] == generation, !Task.isCancelled else { return }
-            let message = (error as? URLError)?.code == .cancelled ? nil : error.localizedDescription
-            guard let message else { return }
-            if host.isSSH {
-                var history = histories[host.id] ?? LocalHistory()
-                history.failed(message, at: Date().timeIntervalSince1970)
-                saveHistory(history, for: host)
-                snapshots[host.id] = history.snapshot
-            }
-            errors[host.id] = message
-            publishWidget()
-            record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
-            startDelivery(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
-        }
+        for await _ in answers {}
+        if Task.isCancelled, !isLive { stopFeed(host.id) }
     }
 
-    private func saveHistory(_ history: LocalHistory, for host: Host) {
-        histories[host.id] = history
+    private func stopFeed(_ id: UUID) {
+        feeds.removeValue(forKey: id)?.cancel()
+        refreshing.remove(id)
+    }
+
+    private func follow(_ host: Host, answered: () -> Void) async {
+        var schedule = SaveSchedule()
+        var failures = 0
+        repeat {
+            do {
+                let credential = try Credentials.read(host.credentialKey)
+                if host.isSSH {
+                    guard let pin = host.fingerprint else { throw RangerError("Edit this server and enter its SSH host key fingerprint.") }
+                    for try await sample in SSHMonitor.samples(url: host.url, password: credential, fingerprint: pin) {
+                        guard !Task.isCancelled else { return }
+                        show(observe(sample, of: host), of: host, schedule: &schedule)
+                        answered()
+                        guard isLive else { return }
+                        failures = 0
+                    }
+                } else {
+                    let data = try await MonitorClient.request(host, token: credential, path: "v1/status")
+                    guard !Task.isCancelled else { return }
+                    let status = try JSONDecoder().decode(Snapshot.self, from: data)
+                    let token = try JSONDecoder().decode(WidgetAccess.self, from: data).widgetToken
+                    widgetEndpoints[host.url] = token.map { WidgetEndpoint(url: host.url, token: $0) }
+                    show(status, of: host, schedule: &schedule)
+                    answered()
+                    failures = 0
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                show(error, of: host, schedule: &schedule)
+                answered()
+                if SSHConnection.needsNewSettings(error) { return }
+                failures += 1
+            }
+            guard isLive else { return }
+            try? await Task.sleep(for: failures == 0 ? ReadingInterval.collector : ReadingInterval.retry(afterFailures: failures))
+        } while !Task.isCancelled
+    }
+
+    private func observe(_ sample: ServerSample, of host: Host) -> Snapshot? {
+        histories[host.id, default: LocalHistory()].observe(
+            sample.reading, system: sample.system, containers: sample.containers, containersError: sample.containersError,
+            controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
+        let status = histories[host.id]?.snapshot
+        if let reading = status?.sample { liveReadings[host.id, default: LiveReadings()].append(reading) }
+        return status
+    }
+
+    private func show(_ status: Snapshot?, of host: Host, schedule: inout SaveSchedule) {
+        guard let status else { return }
+        snapshots[host.id] = status
+        if errors[host.id] != nil { errors[host.id] = nil }
+        var alerts = status.alerts
+        if status.sample.isStale { alerts.append("Monitor samples are stale.") }
+        guard schedule.isDue(.init(status), at: Date().timeIntervalSince1970) else { return }
+        if host.isSSH { saveHistory(of: host) }
+        persist()
+        record("Received monitor status")
+        startDelivery(host, alerts: alerts, inventoryKnown: status.containersError == nil)
+    }
+
+    private func show(_ error: Error, of host: Host, schedule: inout SaveSchedule) {
+        let message = error.localizedDescription, now = Date().timeIntervalSince1970
+        if host.isSSH {
+            histories[host.id, default: LocalHistory()].failed(message, at: now)
+            snapshots[host.id] = histories[host.id]?.snapshot
+        }
+        errors[host.id] = message
+        guard schedule.isDue(.init(error: message), at: now) else { return }
+        if host.isSSH { saveHistory(of: host) }
+        publishWidget()
+        record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
+        startDelivery(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
+    }
+
+    private func saveHistory(of host: Host) {
+        guard let history = histories[host.id] else { return }
         do {
             try history.write(to: Self.historyFile(host))
             historyWarnings[host.id] = nil
@@ -242,8 +301,7 @@ final class FleetStore: ObservableObject {
 
     private func refreshAfterCommand(_ host: Host) async {
         guard hosts.contains(host) else { return }
-        generations[host.id] = nil
-        refreshing.remove(host.id)
+        stopFeed(host.id)
         await refresh(host)
     }
 

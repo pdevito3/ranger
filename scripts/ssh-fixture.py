@@ -7,12 +7,13 @@
 import asyncio
 import itertools
 import json
+import math
 from pathlib import Path
-import random
 import re
 import sys
 import time
 from typing import NamedTuple
+import zlib
 
 import asyncssh
 
@@ -20,6 +21,7 @@ import asyncssh
 SYSTEMS = {
     "ranger": ("debian", "Debian GNU/Linux 12 (bookworm)", 24_597_600),
     "ubuntu": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
+    "flaky": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
 }
 
 
@@ -28,13 +30,12 @@ class Container:
         self.id = f"{number:x}" * 64
         self.name, self.image, self.ports, self.project = name, image, ports, project
         self.up, self.health, self.cpu, self.memory = up, health, cpu, memory
-        self.run_of, self.seconds = run_of, 0
+        self.run_of, self.started = run_of, None
         self.running, self.exited = bool(up), "Exited (0) 2 days ago"
 
     def row(self):
-        if self.seconds:
-            self.up = f"Up {self.seconds} seconds"
-            self.seconds += 2
+        if self.started:
+            self.up = f"Up {max(2, int(time.monotonic() - self.started))} seconds"
         labels = {"org.opencontainers.image.title": self.name}
         if self.project:
             labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.run_of or self.name,
@@ -51,7 +52,7 @@ class Container:
     def command(self, action):
         self.running = action != "stop"
         if self.running:
-            self.seconds = 2
+            self.started = time.monotonic()
         else:
             self.exited = "Exited (0) 1 second ago"
 
@@ -141,30 +142,53 @@ def control(action, ids):
             yield container.id
 
 
-def sample(system):
+def level(name, low, high, period):
+    """A value that drifts between its limits and differs at each 2-second tick."""
+    tick, phase = time.time() // 2, zlib.crc32(name.encode()) % 628 / 100
+    drift = 0.85 * math.sin(phase + 4 * math.pi * tick / period) + 0.15 * math.sin(phase + 2.4 * tick)
+    return low + (high - low) * (1 + drift) / 2
+
+
+def frames(system):
     os_id, os_name, uptime = SYSTEMS[system]
-    noise = random.Random(f"{system} {int(time.time()) // 60}")
-    uptime += time.monotonic()
-    busy = noise.randint(8, 60)
-    received, sent = noise.randint(2_000, 24_000), noise.randint(1_000, 18_000)
-    read, written = noise.choice([0, 0, 0, 36, 480]), noise.choice([20, 90, 500, 1900])
-    lines = [f"timestamp={int(time.time())}", "physical= eth0"]
-    for step in (0, 1):
-        lines += [
-            f"uptime.{step + 1}={uptime + step:.2f}",
-            f"cpu.{step + 1}={9_000 + busy * step} 0 4000 {900_000 + (400 - busy) * step} 700 0 0 0 0 0",
-            f"net.{step + 1}.eth0={8_000_000 + received * step} {5_000_000 + sent * step}",
-            f"net.{step + 1}.docker0={6_000_000 + sent * step} {6_000_000 + received * step}",
-            f"disk.{step + 1}.sda={70_000 + read * step} {90_000 + written * step}",
+    received = sent = read = written = busy = 0
+    ticks, last = 1, time.monotonic()
+    for frame in itertools.count():
+        lines = [
+            f"timestamp={int(time.time())}", "physical= eth0", f"uptime={uptime + last:.2f}",
+            f"cpu={9_000 + busy} 0 4000 {900_000 + ticks - busy} 700 0 0 0 0 0",
+            f"net.eth0={8_000_000 + received} {5_000_000 + sent}", f"net.docker0={6_000_000 + sent} {6_000_000 + received}",
+            f"disk.sda={70_000 + read} {90_000 + written}",
+            "memorykb=7910156", f"memory={level(system + ' memory', 64, 68, 150):.2f}",
+            "rootdisk=11.20", "diskkb=11718750000", "disk=17.20", f"load={level(system + ' load', 0.1, 0.9, 200):.2f}",
+            f"temperature={level(system + ' temperature', 42, 47, 120):.1f}",
         ]
-    lines += [
-        f'os.PRETTY_NAME="{os_name}"', f"os.ID={os_id}", "cores=4", "memorykb=7910156",
-        f"memory={noise.uniform(64, 68):.2f}", "diskkb=11718750000", "disk=17.20",
-        f"load={noise.uniform(0.1, 0.9):.2f}", f"temperature={noise.uniform(42, 47):.1f}",
-        *(container.row() for container in CONTAINERS), "docker=ok", "dockerversion=29.1.0", "images=30",
-        *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / 7.544GiB" for container in CONTAINERS if container.running),
-    ]
-    return "\n".join(lines) + "\n"
+        if frame % 5 == 0:
+            lines += [
+                f'os.PRETTY_NAME="{os_name}"', f"os.ID={os_id}", "cores=4",
+                *(container.row() for container in CONTAINERS), "docker=ok", "dockerversion=29.1.0", "images=30",
+                *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / 7.544GiB" for container in CONTAINERS if container.running),
+            ]
+        yield "\n".join(lines + ["frame=end"]) + "\n"
+        now = time.monotonic()
+        elapsed, last = now - last, now
+        ticks += round(400 * elapsed)
+        busy += round(4 * elapsed * level(system + " cpu", 2, 15, 90))
+        received += round(elapsed * level(system + " received", 2_000, 24_000, 70))
+        sent += round(elapsed * level(system + " sent", 1_000, 18_000, 110))
+        read += round(elapsed * level(system + " read", 0, 480, 80))
+        written += round(elapsed * level(system + " written", 20, 1_900, 60))
+
+
+async def stream(process):
+    system = process.get_extra_info("username")
+    for number, frame in enumerate(frames(system)):
+        if system == "flaky" and number == 4:
+            process.get_extra_info("connection").abort()
+        if process.channel.is_closing():
+            return
+        process.stdout.write(frame)
+        await asyncio.sleep(2)
 
 
 class SimulatorServer(asyncssh.SSHServer):
@@ -205,8 +229,7 @@ async def handle(process):
         process.stdout.write(logs(logged[1].split()))
         process.exit(0)
     elif "# ranger-sample-v1" in process.command:
-        process.stdout.write(sample(process.get_extra_info("username")))
-        process.exit(0)
+        await stream(process)
     else:
         process.exit(1)
 

@@ -113,10 +113,11 @@ struct ModelTests {
     }
 
     @Test func latestTextNamesEachLineAndMarksUnknownValues() {
-        let reading = Reading(timestamp: 1, temperature: nil, memoryPercent: nil, diskPercent: nil, load: 0.42, freshFor: nil,
+        let reading = Reading(timestamp: 1, temperature: nil, memoryPercent: 64, diskPercent: 16.55, load: 0.42, freshFor: nil,
                               network: Throughput(down: 3_640, up: 587))
         #expect(HistoryMetric.load.latestText(reading) == "0.42")
         #expect(HistoryMetric.cpu.latestText(reading) == "--")
+        #expect(HistoryMetric.memory.latestText(reading) == "64.0%")
         #expect(HistoryMetric.network.latestText(reading) == "Received 3.6 K/s · Sent 587 B/s")
     }
 

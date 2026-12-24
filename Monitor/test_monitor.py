@@ -23,12 +23,21 @@ class Sampling(unittest.TestCase):
             (cpu / "name").write_text("coretemp")
             (cpu / "temp1_input").write_text("84500")
             (cpu / "temp2_input").write_text("74000")
-            (root / "meminfo").write_text("MemTotal: 100 kB\nMemAvailable: 13 kB\n")
+            (root / "meminfo").write_text("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable: 40 kB\nBuffers: 3 kB\nCached: 20 kB\n"
+                                          "Shmem: 2 kB\nSReclaimable: 5 kB\n")
             sample = monitor.collect(root, root / "meminfo")
             self.assertEqual(sample["temperature"], 84.5)
-            self.assertEqual(sample["memoryPercent"], 87)
+            self.assertEqual(sample["memoryPercent"], 64)
             self.assertIsNotNone(sample["load"])
             self.assertIsNotNone(sample["diskPercent"])
+
+    def test_memory_without_optional_or_required_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meminfo = Path(tmp) / "meminfo"
+            meminfo.write_text("MemTotal: 100 kB\nMemFree: 10 kB\nBuffers: 3 kB\nCached: 20 kB\n")
+            self.assertEqual(monitor.collect(Path(tmp), meminfo)["memoryPercent"], 67)
+            meminfo.write_text("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable: 40 kB\nCached: 20 kB\n")
+            self.assertIsNone(monitor.collect(Path(tmp), meminfo)["memoryPercent"])
 
 
 class Alerts(unittest.TestCase):

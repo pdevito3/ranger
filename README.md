@@ -11,7 +11,9 @@ Ranger monitors Linux servers from an iPhone using their existing SSH service ov
 
 If the server’s host key changes, choose **Edit server**, turn on **Replace trusted host key**, and re-enter your password. Verify the replacement fingerprint before saving.
 
-The **Metrics** tab shows CPU, memory and root filesystem usage, network and disk throughput, uptime, and CPU temperature when Linux exposes a recognized sensor. Tap a server for its history, files and terminal. A value that Ranger cannot read appears as `--`.
+The **Metrics** tab shows CPU, memory and disk usage, network and disk throughput, uptime, and CPU temperature when Linux exposes a recognized sensor. Tap a server for its history, files and terminal. A value that Ranger cannot read appears as `--`.
+
+The disk value is the largest local file system of the server, for example the data volume of a NAS. Network mounts do not count. Memory is the RAM that programs use. It leaves out free memory, buffers, the file cache and the kernel memory that Linux can reclaim. The cache of ZFS counts as used. For a ZFS pool, the disk value leaves out snapshots and virtual disks.
 
 The **Containers** tab groups each server's containers into standalone containers and Compose projects. It uses the SSH account's existing Docker permissions. Turn on **Allow container actions** for a host to start, stop and restart a container, or all containers of a Compose project, from its page. Ranger asks for confirmation each time. For a project, Ranger starts only the stopped containers and stops or restarts only the running ones. If Docker refuses some of them, Ranger names them and shows Docker's reason.
 
@@ -19,11 +21,21 @@ On an SSH host, the page of a server also lists its Docker images, volumes and n
 
 Tap **Logs** on a container or a Compose project to read its last 200 log lines. Project actions, project logs and the running count leave out containers that `docker compose run` made. Ranger cuts lines longer than 2,000 bytes. Logs and Docker lists stay in memory and are never saved on the phone. Ranger hides the logs when you leave the app.
 
+## Live readings
+
+While Ranger is open, it keeps one SSH connection to each server and shows new readings every 2 seconds. It reads the containers and their usage every 10 seconds. **Live** in the history chart shows the last two minutes. These readings stay in memory. Ranger closes the connections when you leave the app, and the script on the server then stops. If the phone loses its network, the script can run until the server closes the dead connection, by default after about 15 minutes.
+
+If a connection ends, the server appears as offline and Ranger connects again after 5 seconds. After each failure it waits longer, up to one minute. If the server refuses the password or its host key changed, Ranger does not try again by itself. Pull down or tap the refresh button to connect at once.
+
+Live readings use about 1 MB of data an hour for each server, and about 0.6 MB more for each container. Containers with many labels use more.
+
+Ranger asks a collector for its latest sample once a minute. A collector has no **Live** range, because by default it takes one sample a minute.
+
 ## Local history, alerts and widgets
 
-Ranger samples about once a minute while open. It also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The widget shows one server with its status, temperature, uptime, load, usage and throughput, and the time of the reading. The small size shows the status, temperature and usage. To choose the server, touch and hold the widget and tap **Edit Widget**. The widget shows the first server until you choose one. For an SSH host, it displays the most recent phone observation. It dims the values of a stale or offline server. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
+Ranger saves one reading a minute for the 24-hour history. It takes readings while open, and it also requests background refreshes. iOS chooses when these run, so the phone can miss an outage or heat event while suspended. The chart shows gaps between observations. The widget shows one server with its status, temperature, uptime, load, usage and throughput, and the time of the reading. The small size shows the status, temperature and usage. To choose the server, touch and hold the widget and tap **Edit Widget**. The widget shows the first server until you choose one. For an SSH host, it displays the most recent phone observation. It dims the values of a stale or offline server. [Apple background scheduling](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app)
 
-Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. Failed checks, cool or missing readings, and intervals longer than two minutes break the streak. The same five-minute rule applies to memory usage at or above 90%. Disk usage at or above 90% raises an immediate alert. On SSH hosts with Docker inventory access, Ranger alerts when Docker reports a container as unhealthy, restarting or dead. Exited jobs and containers still starting their health checks do not trigger alerts.
+Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. One cooler reading, a failed check, a missing reading, or an interval longer than two minutes breaks the streak. The same five-minute rule applies to memory usage at or above 90%. Disk usage at or above 90% raises an immediate alert. On an SSH host, a root file system at or above 90% also raises an alert when it is not the disk that the card shows. On SSH hosts with Docker inventory access, Ranger alerts when Docker reports a container as unhealthy, restarting or dead. Exited jobs and containers still starting their health checks do not trigger alerts.
 
 ## SFTP files
 

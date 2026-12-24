@@ -7,15 +7,18 @@ struct ServerSample: Equatable, Sendable {
     let containersError: String?
 }
 
-enum SSHProbe {
-    static func parse(_ output: String) throws -> ServerSample {
+struct LiveSamples {
+    private var counters: Counters?
+    private var details = ServerDetails([:], rows: nil, usage: [:])
+
+    mutating func consume(_ frame: String) throws -> ServerSample? {
         var fields: [String: String] = [:]
         var rows: [DockerRow] = []
         var usage: [String: ContainerUsage] = [:]
         var invalidList = false
-        for line in output.split(whereSeparator: \.isNewline) {
+        for line in frame.split(whereSeparator: \.isNewline) {
             if line.first == "{" {
-                if let row = try? JSONDecoder().decode(DockerRow.self, from: Data(line.utf8)), isContainerID(row.ID) {
+                if let row = try? JSONDecoder().decode(DockerRow.self, from: Data(line.utf8)), SSHProbe.isContainerID(row.ID) {
                     rows.append(row)
                 } else {
                     invalidList = true
@@ -30,27 +33,72 @@ enum SSHProbe {
             }
         }
         func number(_ name: String, within range: ClosedRange<Double> = 0...Double.greatestFiniteMagnitude) -> Double? {
-            guard let text = fields[name], let value = Double(text), range.contains(value) else { return nil }
-            return value
+            SSHProbe.number(fields[name], within: range)
         }
         guard let timestamp = number("timestamp", within: 1...Double.greatestFiniteMagnitude) else {
             throw RangerError("The SSH server did not return a Linux sample.")
         }
-        let rates = CounterRates(before: Counters(fields, pass: 1), after: Counters(fields, pass: 2),
+        if let docker = fields["docker"] {
+            details = ServerDetails(fields, rows: docker == "ok" && !invalidList ? rows : nil, usage: usage)
+        }
+        let current = Counters(fields)
+        defer { counters = current }
+        guard let counters else { return nil }
+        let rates = CounterRates(before: counters, after: current,
                                  physicalInterfaces: Set((fields["physical"] ?? "").split(separator: " ").map(String.init)))
         let reading = Reading(timestamp: timestamp, temperature: number("temperature", within: -50...200),
                               memoryPercent: number("memory", within: 0...100), diskPercent: number("disk", within: 0...100),
                               load: number("load"), freshFor: nil, cpuPercent: rates.cpuPercent,
-                              network: rates.network, diskIO: rates.diskIO)
-        let listed = fields["docker"] == "ok" && !invalidList
-        let system = SystemInfo(osID: fields["os.ID"].map(unquoted), osName: fields["os.PRETTY_NAME"].map(unquoted),
-                                cores: number("cores", within: 1...100_000).map { Int($0) },
+                              network: rates.network, diskIO: rates.diskIO, rootDiskPercent: number("rootdisk", within: 0...100))
+        let system = SystemInfo(osID: details.osID, osName: details.osName, cores: details.cores,
                                 memoryBytes: number("memorykb").map { $0 * 1024 }, diskBytes: number("diskkb").map { $0 * 1024 },
-                                uptimeSeconds: number("uptime.2", within: 0...1e11), dockerVersion: fields["dockerversion"].flatMap { $0.isEmpty ? nil : $0 },
-                                imageCount: number("images", within: 0...1_000_000).map { Int($0) })
-        return ServerSample(reading: reading, system: system,
-                            containers: listed ? rows.map { container($0, usage: usage[$0.ID]) } : [],
-                            containersError: listed ? nil : "Docker is unavailable or this SSH account cannot list containers.")
+                                uptimeSeconds: number("uptime", within: 0...1e11), dockerVersion: details.dockerVersion,
+                                imageCount: details.imageCount)
+        return ServerSample(reading: reading, system: system, containers: details.containers ?? [],
+                            containersError: details.containers == nil ? "Docker is unavailable or this SSH account cannot list containers." : nil)
+    }
+}
+
+private struct ServerDetails {
+    let osID, osName, dockerVersion: String?
+    let cores, imageCount: Int?
+    let containers: [ManagedContainer]?
+
+    init(_ fields: [String: String], rows: [DockerRow]?, usage: [String: ContainerUsage]) {
+        osID = fields["os.ID"].map(SSHProbe.unquoted)
+        osName = fields["os.PRETTY_NAME"].map(SSHProbe.unquoted)
+        dockerVersion = fields["dockerversion"].flatMap { $0.isEmpty ? nil : $0 }
+        cores = SSHProbe.number(fields["cores"], within: 1...100_000).map { Int($0) }
+        imageCount = SSHProbe.number(fields["images"], within: 0...1_000_000).map { Int($0) }
+        containers = rows?.map { SSHProbe.container($0, usage: usage[$0.ID]) }
+    }
+}
+
+private struct DockerRow: Decodable {
+    let ID, Names, Image, State: String
+    let Status, Ports, Labels: String?
+}
+
+private struct ContainerUsage {
+    let id: String
+    let cpuPercent: Double?
+    let memoryBytes: Double?
+
+    /// Reads `<id> 1.25% 312.4MiB / 7.6GiB`. Docker prints `--` for a value it does not have,
+    /// and `0B / 0B` when the kernel does not account for container memory.
+    init?(_ text: String) {
+        let words = text.split(separator: " ")
+        guard words.count >= 3 else { return nil }
+        id = String(words[0])
+        cpuPercent = words[1].hasSuffix("%") ? Double(words[1].dropLast()) : nil
+        memoryBytes = words.last == "0B" ? nil : SSHProbe.bytes(words[2])
+    }
+}
+
+enum SSHProbe {
+    fileprivate static func number(_ text: String?, within range: ClosedRange<Double>) -> Double? {
+        guard let text, let value = Double(text), range.contains(value) else { return nil }
+        return value
     }
 
     static func isContainerID(_ id: String) -> Bool {
@@ -70,28 +118,7 @@ enum SSHProbe {
         return value * scale
     }
 
-    private struct DockerRow: Decodable {
-        let ID, Names, Image, State: String
-        let Status, Ports, Labels: String?
-    }
-
-    private struct ContainerUsage {
-        let id: String
-        let cpuPercent: Double?
-        let memoryBytes: Double?
-
-        /// Reads `<id> 1.25% 312.4MiB / 7.6GiB`. Docker prints `--` for a value it does not have,
-        /// and `0B / 0B` when the kernel does not account for container memory.
-        init?(_ text: String) {
-            let words = text.split(separator: " ")
-            guard words.count >= 3 else { return nil }
-            id = String(words[0])
-            cpuPercent = words[1].hasSuffix("%") ? Double(words[1].dropLast()) : nil
-            memoryBytes = words.last == "0B" ? nil : SSHProbe.bytes(words[2])
-        }
-    }
-
-    private static func container(_ row: DockerRow, usage: ContainerUsage?) -> ManagedContainer {
+    fileprivate static func container(_ row: DockerRow, usage: ContainerUsage?) -> ManagedContainer {
         let labels = composeLabels(row.Labels ?? "")
         return ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status,
                                 ports: publishedPorts(row.Ports ?? ""), project: labels["project"], service: labels["service"],
@@ -130,7 +157,7 @@ enum SSHProbe {
         return ports.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
-    private static func unquoted(_ text: String) -> String {
+    fileprivate static func unquoted(_ text: String) -> String {
         guard text.count >= 2, let quote = text.first, "\"'".contains(quote), text.last == quote else { return text }
         return String(text.dropFirst().dropLast())
     }
@@ -149,59 +176,87 @@ enum SSHProbe {
     # ranger-sample-v1
     \#(shell)
     [ "$(uname -s)" = Linux ] && [ -r /proc/meminfo ] || exit 1
-    counters() {
-        awk -v pass="$1" '{print "uptime." pass "=" $1}' /proc/uptime
-        awk -v pass="$1" '$1=="cpu" {sub(/^cpu +/, ""); print "cpu." pass "=" $0; exit}' /proc/stat
-        awk -v pass="$1" 'NR>2 {sub(/:/, " "); print "net." pass "." $1 "=" $2 " " $10}' /proc/net/dev
+    readings() {
+        physical=
+        for device in /sys/class/net/*/device; do
+            [ -e "$device" ] || continue
+            device=${device%/device}
+            physical="$physical ${device##*/}"
+        done
+        printf 'physical=%s\n' "$physical"
+        awk '{print "uptime=" $1}' /proc/uptime
+        awk '$1=="cpu" {sub(/^cpu +/, ""); print "cpu=" $0; exit}' /proc/stat
+        awk 'NR>2 {sub(/:/, " "); print "net." $1 "=" $2 " " $10}' /proc/net/dev
         for disk in /sys/block/*; do
-            [ -e "$disk/device" ] && awk -v name="$1.${disk##*/}" '{print "disk." name "=" $3 " " $7}' "$disk/stat"
+            [ -e "$disk/device" ] && awk -v name="${disk##*/}" '{print "disk." name "=" $3 " " $7}' "$disk/stat"
         done
+        awk '{kb[$1]=$2} END {
+            total=kb["MemTotal:"]
+            if (total<=0) exit
+            print "memorykb=" total
+            if (("MemFree:" in kb) && ("Buffers:" in kb) && ("Cached:" in kb))
+                printf "memory=%.2f\n", 100*(total-kb["MemFree:"]-kb["Buffers:"]-kb["Cached:"]-kb["SReclaimable:"]+kb["Shmem:"])/total
+        }' /proc/meminfo
+        # A dead network mount can block df, so df reads only the root and the local file systems.
+        local_mounts=$(awk '($1 ~ "^/dev/" && $1 !~ "^/dev/loop" || $3=="zfs" && $1 !~ /@/) && $1 $2 !~ /\\/ {print $2}' /proc/mounts)
+        { set -f; df -Pk / $local_mounts 2>/dev/null; } | awk '
+            NR>1 && $3+$4>0 {
+                if (NR==2) printf "rootdisk=%.2f\n", 100*$3/($3+$4)
+                if ($2>size) {size=$2; percent=100*$3/($3+$4)}
+            }
+            # The datasets of a ZFS pool share its free space, and df counts that space in each of them.
+            NR>2 && $1 !~ "^/dev/" && !seen[$1]++ {
+                pool=$1
+                sub("/.*", "", pool)
+                used[pool]+=$3
+                if ($4>free[pool]) free[pool]=$4
+                total=used[pool]+free[pool]
+                if (total>size) {size=total; percent=100*used[pool]/total}
+            }
+            END {if (size>0) printf "diskkb=%s\ndisk=%.2f\n", size, percent}'
+        awk 'NR==1 {print "load=" $1}' /proc/loadavg
+        {
+            for chip in /sys/class/hwmon/hwmon*; do
+                [ -r "$chip/name" ] || continue
+                case "$(cat "$chip/name")" in
+                    coretemp|k10temp|zenpower|cpu_thermal) cat "$chip"/temp*_input 2>/dev/null ;;
+                esac
+            done
+            for zone in /sys/class/thermal/thermal_zone*; do
+                [ -r "$zone/type" ] || continue
+                case "$(tr '[:upper:]' '[:lower:]' < "$zone/type")" in
+                    *cpu*|*soc*|*x86_pkg*) cat "$zone/temp" 2>/dev/null ;;
+                esac
+            done
+        } | awk '/^-?[0-9]+$/ && $1>=-50000 && $1<=200000 {if (!seen || $1+0>t) t=$1+0; seen=1} END {if(seen) print "temperature=" t/1000}'
     }
-    printf 'timestamp=%s\n' "$(date +%s)"
-    physical=
-    for device in /sys/class/net/*/device; do
-        [ -e "$device" ] || continue
-        device=${device%/device}
-        physical="$physical ${device##*/}"
-    done
-    printf 'physical=%s\n' "$physical"
-    counters 1
-    sleep 1
-    counters 2
-    for file in /etc/os-release /usr/lib/os-release; do
-        [ -r "$file" ] || continue
-        sed -n -e 's/^ID=/os.ID=/p' -e 's/^PRETTY_NAME=/os.PRETTY_NAME=/p' "$file"
-        break
-    done
-    printf 'cores=%s\n' "$(grep -c '^cpu[0-9]' /proc/stat)"
-    awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; found=1} END {if (t>0) print "memorykb=" t; if (t>0 && found) printf "memory=%.2f\n",100*(1-a/t)}' /proc/meminfo
-    df -Pk / | awk 'NR==2 {if ($2>0) print "diskkb=" $2; if ($3+$4>0) printf "disk=%.2f\n",100*$3/($3+$4)}'
-    awk 'NR==1 {print "load=" $1}' /proc/loadavg
-    {
-        for chip in /sys/class/hwmon/hwmon*; do
-            [ -r "$chip/name" ] || continue
-            case "$(cat "$chip/name")" in
-                coretemp|k10temp|zenpower|cpu_thermal) cat "$chip"/temp*_input 2>/dev/null ;;
-            esac
+    details() {
+        for file in /etc/os-release /usr/lib/os-release; do
+            [ -r "$file" ] || continue
+            sed -n -e 's/^ID=/os.ID=/p' -e 's/^PRETTY_NAME=/os.PRETTY_NAME=/p' "$file"
+            break
         done
-        for zone in /sys/class/thermal/thermal_zone*; do
-            [ -r "$zone/type" ] || continue
-            case "$(tr '[:upper:]' '[:lower:]' < "$zone/type")" in
-                *cpu*|*soc*|*x86_pkg*) cat "$zone/temp" 2>/dev/null ;;
-            esac
-        done
-    } | awk '/^-?[0-9]+$/ && $1>=-50000 && $1<=200000 {if (!seen || $1+0>t) t=$1+0; seen=1} END {if(seen) print "temperature=" t/1000}'
-    if docker_within 5 ps -a --no-trunc --format '{{json .}}' 2>/dev/null; then
-        echo docker=ok
-        version=$(docker_within 2 version --format '{{.Server.Version}}' 2>/dev/null) && printf 'dockerversion=%s\n' "$version"
-        # Docker 29 lists untagged images only on request.
-        images=$(docker_within 3 image ls -q --no-trunc 2>/dev/null && docker_within 3 image ls -q --no-trunc --filter dangling=true 2>/dev/null) &&
-            printf '%s\n' "$images" | awk 'NF && !seen[$1]++ {count++} END {print "images=" count+0}'
-        docker_within 5 stats --no-stream --no-trunc --format 'stats={{.ID}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null
-    else
-        echo docker=unavailable
-    fi
-    exit 0
+        printf 'cores=%s\n' "$(grep -c '^cpu[0-9]' /proc/stat)"
+        if docker_within 5 ps -a --no-trunc --format '{{json .}}' 2>/dev/null; then
+            echo docker=ok
+            version=$(docker_within 2 version --format '{{.Server.Version}}' 2>/dev/null) && printf 'dockerversion=%s\n' "$version"
+            # Docker 29 lists untagged images only on request.
+            images=$(docker_within 3 image ls -q --no-trunc 2>/dev/null && docker_within 3 image ls -q --no-trunc --filter dangling=true 2>/dev/null) &&
+                printf '%s\n' "$images" | awk 'NF && !seen[$1]++ {count++} END {print "images=" count+0}'
+            docker_within 5 stats --no-stream --no-trunc --format 'stats={{.ID}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null
+        else
+            echo docker=unavailable
+        fi
+    }
+    tick=0
+    while printf 'timestamp=%s\n' "$(date +%s)"; do
+        sleep 2 >/dev/null 2>&1 &
+        readings
+        echo frame=end
+        [ $((tick % 5)) -ne 0 ] || details
+        tick=$((tick + 1))
+        wait
+    done
     """#
 }
 
@@ -211,7 +266,7 @@ private struct Counters {
     let interfaces: [String: Throughput]
     let disks: [String: Throughput]
 
-    init(_ fields: [String: String], pass: Int) {
+    init(_ fields: [String: String]) {
         func numbers(_ text: String) -> [Double] { text.split(separator: " ").compactMap { Double($0) } }
         func pairs(_ prefix: String) -> [String: Throughput] {
             Dictionary(uniqueKeysWithValues: fields.compactMap { name, text in
@@ -220,10 +275,10 @@ private struct Counters {
                 return (String(name.dropFirst(prefix.count)), Throughput(down: values[0], up: values[1]))
             })
         }
-        uptime = fields["uptime.\(pass)"].flatMap(Double.init)
-        cpu = Array(numbers(fields["cpu.\(pass)"] ?? "").prefix(8))
-        interfaces = pairs("net.\(pass).")
-        disks = pairs("disk.\(pass).")
+        uptime = fields["uptime"].flatMap(Double.init)
+        cpu = Array(numbers(fields["cpu"] ?? "").prefix(8))
+        interfaces = pairs("net.")
+        disks = pairs("disk.")
     }
 }
 
