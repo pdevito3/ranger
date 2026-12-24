@@ -89,17 +89,10 @@ private struct MediumServer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ServerIcon(tint: .distribution(reading.host.osID), size: 28)
-                ServerIdentity(reading: reading)
-                Spacer(minLength: 4)
-                HStack(spacing: 8) {
-                    TemperatureLabel(celsius: reading.host.temperatureCelsius, textSize: 11.5)
-                    HeaderValue(title: "Uptime", icon: "power", text: reading.host.uptimeSeconds.map(ReadingText.shortUptime))
-                    HeaderValue(title: "Load", icon: "waveform.path.ecg.rectangle", text: reading.host.load.map(ReadingText.load))
-                }
-                .fixedSize()
-                .opacity(reading.health.readingOpacity)
+            ViewThatFits(in: .horizontal) {
+                header { uptime; load }
+                header { uptime }
+                header {}
             }
             Rectangle().fill(.primary.opacity(0.1)).frame(height: 1).padding(.vertical, 8)
             HStack(spacing: 10) {
@@ -109,6 +102,28 @@ private struct MediumServer: View {
             }
             .opacity(reading.health.readingOpacity)
         }
+    }
+
+    private func header(@ViewBuilder values: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            ServerIcon(tint: .distribution(reading.host.osID), size: 28)
+            ServerIdentity(reading: reading)
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                TemperatureLabel(celsius: reading.host.temperatureCelsius, textSize: 11.5)
+                values()
+            }
+            .fixedSize()
+            .opacity(reading.health.readingOpacity)
+        }
+    }
+
+    private var uptime: some View {
+        HeaderValue(title: "Uptime", icon: "power", text: reading.host.uptimeSeconds.map(ReadingText.shortUptime))
+    }
+
+    private var load: some View {
+        HeaderValue(title: "Load", icon: "waveform.path.ecg.rectangle", text: reading.host.load.map(ReadingText.load))
     }
 }
 
@@ -203,7 +218,7 @@ private struct ServerIdentity: View {
         let color = reading.health.severity?.color ?? .secondary
         let isLarge = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: isLarge ? 0 : 2) {
-            Text(reading.host.name).scaledFont(isLarge ? 9.5 : 13.5, .semibold)
+            Text(reading.host.name).scaledFont(isLarge ? 9.5 : 13.5, .semibold).minimumScaleFactor(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 HealthDot(color: color, size: isLarge ? 4.5 : 6)
                 Text("\(Text(status).foregroundStyle(reading.health == .healthy ? .secondary : color))\(reading.observed.map { " · " + $0 } ?? "")")
