@@ -42,4 +42,31 @@ final class LiveConnectionTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.hasPrefix("The connection to the server was lost."), error.localizedDescription)
         }
     }
+
+    @MainActor
+    func testANewNameDuringAnActionKeepsTheRefreshAfterIt() async throws {
+        let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let fleet = FleetStore(), id = UUID()
+        func save(as name: String) throws {
+            try fleet.saveSSH(id: id, name: name, address: "127.0.0.1", username: "ranger", port: 18766,
+                              password: "simulator-only", fingerprint: pin, controlsEnabled: true)
+        }
+        func jellyfin() -> ManagedContainer? { fleet.snapshots[id]?.containers.first { $0.name == "jellyfin" } }
+        try save(as: "Before")
+        let host = try XCTUnwrap(fleet.hosts.first { $0.id == id })
+        defer { fleet.remove(host) }
+        await fulfillment(of: [expectation(for: NSPredicate { _, _ in jellyfin() != nil }, evaluatedWith: nil)], timeout: 20)
+        XCTAssertEqual(jellyfin()?.status, "Up 3 days (healthy)")
+
+        let containers = [try XCTUnwrap(jellyfin())]
+        fleet.perform(ContainerRequest(action: .restart, name: "jellyfin", containers: containers, isWholeProject: false, host: host))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(fleet.runningAction(on: containers, of: id), .restart)
+        try save(as: "After")
+        let ended = NSPredicate { _, _ in fleet.runningAction(on: containers, of: id) == nil }
+        await fulfillment(of: [expectation(for: ended, evaluatedWith: nil)], timeout: 60)
+
+        XCTAssertTrue(fleet.containerFailures.isEmpty)
+        XCTAssertNotEqual(jellyfin()?.status, "Up 3 days (healthy)")
+    }
 }
