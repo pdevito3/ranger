@@ -550,10 +550,14 @@ final class RangerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         openServerEditor(in: app)
-        app.buttons["Collector"].tap()
+        let monitorURL = app.textFields["Monitor URL"]
+        for _ in 0..<4 where !monitorURL.exists {
+            app.buttons["Collector"].tap()
+            _ = monitorURL.waitForExistence(timeout: 3)
+        }
         let name = "Test " + UUID().uuidString.prefix(6)
         fill(app.textFields["Name"], name)
-        fill(app.textFields["Monitor URL"], origin)
+        fill(monitorURL, origin)
         fill(app.secureTextFields["Access token"], token)
         app.buttons["Save"].tap()
         XCTAssertTrue(app.navigationBars["Add server"].waitForNonExistence(timeout: 10))
