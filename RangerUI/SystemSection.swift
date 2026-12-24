@@ -58,7 +58,7 @@ private struct DiskUseDetails: View {
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
                     SplitRow { total(uses) } trailing: { reclaimable(uses) }
-                    UsageBar(reclaimableShare: uses.reclaimableShare)
+                    UsageBar(reclaimableShare: uses.reclaimableShare, isEmpty: (uses.totalBytes ?? 0) <= 0)
                 }
                 .padding(.horizontal, 18).padding(.vertical, 16)
                 ForEach(uses, id: \.kind) { use in
@@ -129,11 +129,12 @@ private struct SplitRow<Leading: View, Trailing: View>: View {
 
 private struct UsageBar: View {
     let reclaimableShare: Double
+    let isEmpty: Bool
 
     var body: some View {
         GeometryReader { bar in
             HStack(spacing: 2) {
-                Rectangle().fill(.tint)
+                Rectangle().fill(isEmpty ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.tint))
                 if reclaimableShare > 0 {
                     Rectangle().fill(Severity.normal.color).frame(width: max(bar.size.width * reclaimableShare, 4))
                 }
