@@ -292,15 +292,15 @@ final class FleetStore: ObservableObject {
             }
         } catch {
             record("Container \(action.rawValue) failed")
-            Task { await refreshAfterCommand(host) }
+            Task { await refreshAfterCommand(on: host.id) }
             throw error
         }
         record("Container \(action.rawValue) accepted")
-        await refreshAfterCommand(host)
+        await refreshAfterCommand(on: host.id)
     }
 
-    private func refreshAfterCommand(_ host: Host) async {
-        guard hosts.contains(host) else { return }
+    private func refreshAfterCommand(on hostID: UUID) async {
+        guard let host = hosts.first(where: { $0.id == hostID }) else { return }
         stopFeed(host.id)
         await refresh(host)
     }
