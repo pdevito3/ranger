@@ -19,6 +19,12 @@ The **Containers** tab groups each server's containers into standalone container
 
 On an SSH host, the page of a server also lists its Docker images, volumes and networks. A container counts as a user of an image, volume or network even when it is stopped. **Size** adds the sizes of all images, so layers that images share count more than once.
 
+**System** on that page shows the Docker engine, the disk use of images, containers, volumes and build cache, and up to 50 Docker events of the last 24 hours. It leaves out the events of commands in containers, such as health checks. Docker measures the disk use each time, which can take up to 45 seconds on a large server.
+
+With **Allow container actions** on, **Cleanup** in the same section frees space with Docker's own prune commands. Dangling images and build cache are selected at first. You can also select stopped containers, all unused images, unused networks and unused volumes. Ranger names the selected parts and the server, and asks for confirmation. The data in removed containers and volumes is lost, and you must download or build a removed image again to use it. Volumes with driver options, such as NFS, stay. Docker also removes a network that only stopped containers use, and these containers cannot start again without it. You can leave the page, but keep the app open. At the end, Ranger shows the space that Docker freed, and names each part that failed with Docker's reason. After 10 minutes Ranger stops waiting, but Docker can continue.
+
+A cleanup and a container action never run at the same time on a server that has `flock`. Each command holds a lock on `.ranger-docker.lock` in the home directory of the SSH account until it ends, also when the connection is lost. Without `flock` or a home directory, Ranger prevents this only while it waits for the command. The lock does not cover other SSH accounts or commands from outside Ranger.
+
 Tap **Logs** on a container or a Compose project to read its last 200 log lines. Project actions, project logs and the running count leave out containers that `docker compose run` made. Ranger cuts lines longer than 2,000 bytes. Logs and Docker lists stay in memory and are never saved on the phone. Ranger hides the logs when you leave the app.
 
 ## Live readings
@@ -51,7 +57,7 @@ Settings includes System, Light and Dark appearances, Forest and Ember icons, an
 
 ## Existing collector connections
 
-Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks and logs need an SSH host. The widget reads a collector directly, and an older collector sends it only the temperature and alerts until you update the collector. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks, logs and the System section need an SSH host. The widget reads a collector directly, and an older collector sends it only the temperature and alerts until you update the collector. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
 
 ## Development
 
