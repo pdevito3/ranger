@@ -30,6 +30,10 @@ enum SSHMonitor {
         try DockerNetwork.list(from: await run(DockerNetwork.script, on: host))
     }
 
+    static func system(on host: Host) async throws -> DockerSystem {
+        try DockerSystem(await run(DockerSystem.script, on: host, seconds: 75))
+    }
+
     static func logs(of containers: [ManagedContainer], on host: Host) async throws -> ContainerLogs {
         try ContainerLogs(await run(ContainerLogs.script(ids: containers.map(\.id)), on: host), names: containers.map(\.name))
     }
