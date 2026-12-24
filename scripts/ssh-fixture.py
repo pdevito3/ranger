@@ -101,6 +101,7 @@ class AccountDocker:
                          ("media_default", "bridge", "172.20.0.0/16", [2, 3, 4, 5, 6]), ("old_frontend", "bridge", "172.21.0.0/16", [])]
         self.build_cache = 1_930
         self.system_was_read = asyncio.Event()
+        self.is_cleaning = False
         now = time.time()
         self.events = [(now - 60 * minutes, *event) for minutes, *event in [
             (1290, "image", "pull", "jellyfin/jellyfin:10.11"), (1289, "container", "create", "jellyfin"),
@@ -281,9 +282,12 @@ async def handle(process):
         process.exit(0)
         return
     docker = DOCKERS[process.get_extra_info("username")]
-    action = re.fullmatch(r"docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1; exit 0", process.command)
+    action = re.search(r"^output=\$\(docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1\)$", process.command, re.MULTILINE)
     logged = re.search(r"^for id in((?: [0-9a-f]{64})+); do$", process.command, re.MULTILINE)
-    if action:
+    if docker.is_cleaning and "flock " in process.command:
+        process.stdout.write("ranger-docker-locked\n")
+        process.exit(0)
+    elif action:
         if action[1] == "restart":
             await asyncio.sleep(25)
         elif action[1] == "start" and len(action[2].split()) > 1:
@@ -297,11 +301,16 @@ async def handle(process):
         process.stdout.write(docker.system())
         process.exit(0)
     elif "# ranger-docker-cleanup-v1" in process.command:
+        if docker is DOCKERS["flaky"]:
+            process.get_extra_info("connection").abort()
+            return
+        docker.is_cleaning = True
         if "unused networks" not in process.command:
             docker.system_was_read.clear()
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(docker.system_was_read.wait(), 120)
         await asyncio.sleep(15)
+        docker.is_cleaning = False
         process.stdout.write("\n".join(docker.cleanup(process.command)) + "\n")
         process.exit(0)
     elif "# ranger-logs-v1" in process.command and logged:

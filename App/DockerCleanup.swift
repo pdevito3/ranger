@@ -59,6 +59,7 @@ struct CleanupRequest: Equatable, Sendable {
         """
         # ranger-docker-cleanup-v1
         \(SSHProbe.shell)
+        \(DockerLock.exclusive.script)
         prune() {
             part=$1
             shift

@@ -30,6 +30,18 @@ extension ContainerAction {
         }
     }
 
+    func script(ids: [String]) throws -> String {
+        """
+        # ranger-container-action-v1
+        \(SSHProbe.shell)
+        \(DockerLock.shared.script)
+        # If the client wrote to a lost connection, it would end before Docker is done, and free the lock.
+        output=$(docker \(rawValue) \(try SSHProbe.arguments(ids)) 2>&1)
+        printf '%s\\n' "$output"
+        exit 0
+        """
+    }
+
     /// Docker prints the ID of each container it changed, and an error for each of the others.
     func failure(in output: String, for containers: [ManagedContainer]) -> String? {
         let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }

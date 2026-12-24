@@ -1,6 +1,6 @@
 import Foundation
 
-/// `docker restart` leaves a container stopped for a moment, and a prune at that moment deletes it.
+/// The commands that the app waits for. `DockerLock` also covers a command that continues without its connection.
 struct RunningCommands: Equatable, Sendable {
     private(set) var requests: [ContainerRequest] = []
     private(set) var cleanups: [CleanupRequest] = []

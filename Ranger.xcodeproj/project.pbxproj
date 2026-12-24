@@ -69,6 +69,7 @@
 		BC73729242DCF94255DD7CFF /* RangerHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A3B4A7EEDA583860ED4176 /* RangerHome.swift */; };
 		C20B65A1D9D4CFD2A14C583F /* CleanupPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 753E455F133FE10CFE397026 /* CleanupPanel.swift */; };
 		C5ED53FF207DE5C78CEC31B2 /* RangerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ED0F6D76C1A9ED8157C8D9DA /* RangerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C6742BFB9AD9B2EB53009225 /* DockerLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E320D0FAD2C0BCC7A1592A /* DockerLock.swift */; };
 		C76809765564FD27C32BDA3D /* HistoryMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4CB81FFC036C4F735F4CDAA /* HistoryMetric.swift */; };
 		C9F00B9311A91D8F66D5F6BC /* ContainerCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46055038E80A90A1D5E9F16A /* ContainerCommand.swift */; };
 		CB6678D7DA132D43E67C6F3A /* MonitorClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7947FC87F69A9C61DE6E765B /* MonitorClient.swift */; };
@@ -169,6 +170,7 @@
 		981F6D7164D478673F07FA06 /* RangerHealthWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerHealthWidget.swift; sourceTree = "<group>"; };
 		9C2711A3566BD314C792AA62 /* RangerUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerUITests.swift; sourceTree = "<group>"; };
 		9C75FF58A02F7C3DB17DBB79 /* RunningCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunningCommands.swift; sourceTree = "<group>"; };
+		A9E320D0FAD2C0BCC7A1592A /* DockerLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerLock.swift; sourceTree = "<group>"; };
 		B4CB81FFC036C4F735F4CDAA /* HistoryMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMetric.swift; sourceTree = "<group>"; };
 		B5068B86042F58DAEDA39FEA /* LocalHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHistory.swift; sourceTree = "<group>"; };
 		BE7F971092A2A0EC4CF001BA /* ContainerLogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerLogs.swift; sourceTree = "<group>"; };
@@ -276,6 +278,7 @@
 				BE7F971092A2A0EC4CF001BA /* ContainerLogs.swift */,
 				27F01F3E05408073BE299691 /* Credentials.swift */,
 				CF4EE0E379ACCE35DAF7A44C /* DockerCleanup.swift */,
+				A9E320D0FAD2C0BCC7A1592A /* DockerLock.swift */,
 				09A140A6AB5FFB17DF3AB73A /* DockerResources.swift */,
 				8B6C46F232358D6460DA7C13 /* DockerSystem.swift */,
 				78FFA54FC5DE1B05D24438CF /* FleetStore.swift */,
@@ -525,6 +528,7 @@
 				6E0F0123DFEB989F6E6B86B9 /* ContainersTab.swift in Sources */,
 				09E263807D563B20800084E4 /* Credentials.swift in Sources */,
 				61FBE4EE5C9CB41323E3435B /* DockerCleanup.swift in Sources */,
+				C6742BFB9AD9B2EB53009225 /* DockerLock.swift in Sources */,
 				AA504D197D549569955E3E60 /* DockerResources.swift in Sources */,
 				73292CC60D843294A51A89AA /* DockerSystem.swift in Sources */,
 				05B6F7C27DB1545A3EEC09DE /* FleetStore.swift in Sources */,
