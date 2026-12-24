@@ -18,7 +18,12 @@ enum DockerScriptChecks {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
 
         var home: URL { root.appending(path: "home") }
-        var lock: URL { home.appending(path: ".ranger-docker.lock") }
+        var lock: URL { home.appending(path: ".ranger-docker-\(FakeDocker.serverName).lock") }
+        private static let serverName: String = {
+            var system = utsname()
+            uname(&system)
+            return withUnsafeBytes(of: &system.nodename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+        }()
 
         init(_ cases: String, flock: String? = nil) throws {
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -76,7 +81,7 @@ enum DockerScriptChecks {
             print("FAIL \(what): expected \(expected), got \(actual)")
         }
         let host = Host(id: UUID(), name: "NAS", url: URL(string: "ssh://ada@nas.example")!)
-        for shell in ["/bin/sh", "/bin/dash", "/bin/bash", "/bin/zsh"] {
+        for shell in ["/bin/sh", "/bin/dash", "/bin/bash", "/bin/zsh", "/bin/ksh"] {
             let slowDisk = try FakeDocker([info, events, "system*) exit 124 ;;"].joined(separator: "\n"))
             defer { try? FileManager.default.removeItem(at: slowDisk.root) }
             let answer = try slowDisk.run(DockerSystem.script, in: shell).output
@@ -115,7 +120,7 @@ enum DockerScriptChecks {
                 var held = docker.take(LOCK_EX)
                 expect(held != nil, true, "\(shell) lock of another cleanup")
                 var answer = try docker.run(script, in: shell)
-                expect(answer.output, "ranger-docker-locked\n", "\(shell) \(command) during a cleanup")
+                expect(answer.output, "\nranger-docker-locked\n", "\(shell) \(command) during a cleanup")
                 expect(answer.calls, [], "\(shell) Docker calls of the \(command) during a cleanup")
                 try held?.close()
                 held = docker.take(LOCK_SH)
@@ -130,12 +135,14 @@ enum DockerScriptChecks {
             // The client tries the lock while it runs, and leaves a process behind.
             let probing = try FakeDocker("""
             *)
-                flock -x -n 8 8<>"$HOME/.ranger-docker.lock" || echo held >> "$HOME/../calls"
+                flock -x -n 8 8<>"$HOME/.ranger-docker-$(uname -n).lock" || echo held >> "$HOME/../calls"
                 sleep 20 >/dev/null 2>&1 & ;;
             """, flock: flockCommand)
             defer { try? FileManager.default.removeItem(at: probing.root) }
-            for script in [restart, prune] {
-                expect(try probing.run(script, in: shell).calls.last, "held", "\(shell) lock while Docker works")
+            let cleanup = CleanupRequest([.stoppedContainers, .unusedNetworks], host: host).script
+            for (script, count) in [(restart, 1), (cleanup, 2)] {
+                try? FileManager.default.removeItem(at: probing.root.appending(path: "calls"))
+                expect(try probing.run(script, in: shell).calls.count { $0 == "held" }, count, "\(shell) lock while Docker works")
                 expect(probing.take(LOCK_EX) != nil, true, "\(shell) lock with a process that Docker left behind")
             }
 

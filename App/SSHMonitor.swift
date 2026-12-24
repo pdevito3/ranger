@@ -57,7 +57,7 @@ enum SSHMonitor {
         } catch let error as RangerError where [SSHConnection.connectionLost, SSHConnection.notConfirmed].contains(error) {
             throw RangerError("The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
         }
-        guard output != DockerLock.refusal + "\n" else {
+        guard !output.split(whereSeparator: \.isNewline).contains(Substring(DockerLock.refusal)) else {
             throw RangerError("Another Docker command from Ranger still runs on this server. Try again when it ends.")
         }
         return output

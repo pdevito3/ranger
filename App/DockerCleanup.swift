@@ -63,7 +63,7 @@ struct CleanupRequest: Equatable, Sendable {
         prune() {
             part=$1
             shift
-            output=$(docker "$@" --force 2>&1)
+            output=$(without_lock docker "$@" --force 2>&1)
             printf 'status=%s part=%s\\n' "$?" "$part"
             printf '%s\\n' "$output" | tail -n 5 | cut -c1-300
         }

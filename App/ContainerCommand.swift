@@ -36,7 +36,7 @@ extension ContainerAction {
         \(SSHProbe.shell)
         \(DockerLock.shared.script)
         # If the client wrote to a lost connection, it would end before Docker is done, and free the lock.
-        output=$(docker \(rawValue) \(try SSHProbe.arguments(ids)) 2>&1)
+        output=$(without_lock docker \(rawValue) \(try SSHProbe.arguments(ids)) 2>&1)
         printf '%s\\n' "$output"
         exit 0
         """

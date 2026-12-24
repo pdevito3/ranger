@@ -131,7 +131,7 @@ private extension CleanupPart {
         case .unusedImages: "Remove each image that no container uses. To use it again, you must download or build it again."
         case .unusedNetworks: "Remove each custom network that no running container uses."
         case .unusedVolumes: "Remove unused local volumes, also those with a name. Volumes with driver options, such as NFS, stay. Data will be lost."
-        case .buildCache: "Remove the cache of image builds. The next build can take longer."
+        case .buildCache: "Remove build cache that no image uses. The next build can take longer."
         }
     }
 }

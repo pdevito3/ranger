@@ -282,10 +282,10 @@ async def handle(process):
         process.exit(0)
         return
     docker = DOCKERS[process.get_extra_info("username")]
-    action = re.search(r"^output=\$\(docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1\)$", process.command, re.MULTILINE)
+    action = re.search(r"^output=\$\(without_lock docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1\)$", process.command, re.MULTILINE)
     logged = re.search(r"^for id in((?: [0-9a-f]{64})+); do$", process.command, re.MULTILINE)
     if docker.is_cleaning and "flock " in process.command:
-        process.stdout.write("ranger-docker-locked\n")
+        process.stdout.write("Welcome\nranger-docker-locked\n")
         process.exit(0)
     elif action:
         if action[1] == "restart":
