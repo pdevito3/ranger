@@ -387,12 +387,10 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must open at the newest line")
         capture("Container logs")
-        app.buttons["refresh-logs"].tap()
-        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20))
         search("warn", for: "Filter logs", in: app)
         let warning = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'WARN portainer_agent retried a slow query'")).firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(app.staticTexts["log-count"].label, "4 of 200 lines")
+        XCTAssertTrue(app.staticTexts["log-count"].label.wholeMatch(of: #/[45] of 2[0-9]{2} lines/#) != nil, app.staticTexts["log-count"].label)
         capture("Log filter")
         endSearch(in: app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -535,6 +533,112 @@ final class RangerUITests: XCTestCase {
         open("server-card-" + name, in: app)
         removeServer(in: app)
         XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLiveLogsOfAContainer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app)
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"], pause = app.buttons["pause-logs"], latest = app.buttons["latest-logs"]
+        func waitForState(_ label: String) {
+            let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: state)
+            XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 20), .completed, app.debugDescription)
+        }
+        func waitForNewLine() {
+            let line = newestLogLine(in: app).label
+            let isNew = NSPredicate { [self] _, _ in newestLogLine(in: app).label != line }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isNew, object: nil)], timeout: 15), .completed, app.debugDescription)
+        }
+
+        waitForState("Live")
+        waitForNewLine()
+        waitForNewLine()
+        XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must follow the newest line")
+        capture("Live logs")
+
+        XCTAssertFalse(latest.exists)
+        app.swipeDown()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        let seen = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' completed in '")).allElementsBoundByIndex.first { $0.isHittable }
+        let (label, frame) = try (XCTUnwrap(seen).label, XCTUnwrap(seen).frame)
+        capture("Logs scrolled up")
+        sleep(8)
+        XCTAssertEqual(app.staticTexts[label].frame, frame, "New lines must not move the page")
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(newestLogLine(in: app).isHittable)
+        waitForNewLine()
+
+        pause.tap()
+        waitForState("Paused")
+        let newest = newestLogLine(in: app).label
+        sleep(8)
+        XCTAssertEqual(newestLogLine(in: app).label, newest, "A pause must hold the lines")
+        capture("Paused logs")
+        pause.tap()
+        waitForState("Live")
+        waitForNewLine()
+
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
+    func testLogsComeBackAfterALostConnection() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "flaky")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("project-media", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"]
+        for label in ["Live", "Reconnecting", "Live"] {
+            let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: state)
+            XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 30), .completed, app.debugDescription)
+            XCTAssertTrue(newestLogLine(in: app).exists, "The lines must stay")
+            capture("Logs of an unstable server " + label)
+        }
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
+    func testLogsStateThatDockerReturnsNone() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "recreated")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"], failure = app.staticTexts["log-failure"]
+        func waitForFailure(_ label: String, state expected: String) {
+            let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: failure)
+            XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 30), .completed, app.debugDescription)
+            XCTAssertEqual(state.label, expected)
+            XCTAssertTrue(newestLogLine(in: app).isHittable, "The lines must stay")
+            capture("Logs " + expected + " with a failure")
+        }
+        waitForFailure("Docker did not return new lines.\nportainer_agent: No such container: 111111111111", state: "Unavailable")
+        for _ in 1...2 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        open("project-media", in: app)
+        open("open-logs", in: app)
+        waitForFailure("Some logs are unavailable.\njellyfin: No such container: 222222222222", state: "Live")
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
     }
 
     @MainActor

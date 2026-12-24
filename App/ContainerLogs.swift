@@ -61,7 +61,10 @@ struct ContainerLogs: Equatable, Sendable {
         }
     }
 
+    static let gap = "Some lines were skipped."
     static let limit = 2000
+    /// Dropping older lines moves the text, so more lines stay while the user reads them.
+    static let limitWhileReading = 10_000
     private static let firstLimit = 200
     private static let lineBytes = 2000
     private static let frameBytes = 480_000
@@ -77,7 +80,7 @@ struct ContainerLogs: Equatable, Sendable {
     private var marks: [String: Mark] = [:]
     private var nextID = 0
 
-    mutating func append(_ frame: Frame) {
+    mutating func append(_ frame: Frame, limit: Int = Self.limit) {
         let firstID = nextID
         failures = frame.failures
         for var line in frame.lines {
@@ -89,8 +92,8 @@ struct ContainerLogs: Equatable, Sendable {
             while index > 0, (1..<Self.longestDelay * Self.second).contains(lines[index - 1].time - line.time) { index -= 1 }
             lines.insert(line, at: index)
         }
-        if lines.count > Self.limit {
-            lines.removeFirst(lines.count - Self.limit)
+        if lines.count > limit {
+            lines.removeFirst(lines.count - limit)
             hasDroppedLines = true
         }
         marks.merge(frame.marks) { $1 }

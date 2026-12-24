@@ -55,6 +55,17 @@ struct ContainerLogTests {
         #expect(logs.hasDroppedLines)
     }
 
+    @Test func moreLinesStayWhileTheUserReadsThem() {
+        var logs = ContainerLogs()
+        for start in stride(from: 1, through: 2_001, by: 1_000) {
+            let rows = (start..<start + 1_000).map { "\(time($0)) 0 line \($0)" }
+            logs.append(.init(rows.joined(separator: "\n"), from: [web, db]), limit: ContainerLogs.limitWhileReading)
+        }
+        #expect(logs.lines.count == 3_000 && !logs.hasDroppedLines)
+        logs.append(.init("\(time(3_001)) 0 line 3001", from: [web, db]))
+        #expect(logs.lines.count == ContainerLogs.limit && logs.hasDroppedLines)
+    }
+
     @Test func skippedLinesShowAsAGap() {
         let first = ["\(time(1)) 0 one", "skipped", "mark 0 \(time(1)) 1"]
         #expect(!logs(first).lines[0].followsGap)
