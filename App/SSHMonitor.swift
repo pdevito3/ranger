@@ -50,6 +50,16 @@ enum SSHMonitor {
         if let failure = action.failure(in: output, for: containers) { throw RangerError(failure) }
     }
 
+    static func cleanUp(_ request: CleanupRequest) async throws -> CleanupResult {
+        do {
+            return try CleanupResult(await run(request.script, on: request.host, seconds: 600), of: request)
+        } catch let error as RangerError where error == SSHConnection.timedOut {
+            throw RangerError("Docker did not finish within 10 minutes. It can still be working. Refresh to see the disk use.")
+        } catch let error as RangerError where [SSHConnection.connectionLost, SSHConnection.notConfirmed].contains(error) {
+            throw RangerError("The connection ended before Docker finished. Docker can still be working. Refresh to see the disk use.")
+        }
+    }
+
     private static func run(_ command: String, on host: Host, seconds: Int64 = 30) async throws -> String {
         guard host.isSSH, let pin = host.fingerprint else { throw RangerError("Select a verified SSH host.") }
         return try await SSHConnection.run(command, url: host.url, password: Credentials.read(host.credentialKey),

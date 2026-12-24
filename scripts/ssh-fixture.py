@@ -5,6 +5,7 @@
 """Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
+import contextlib
 import itertools
 import json
 import math
@@ -99,6 +100,7 @@ class AccountDocker:
         self.networks = [("bridge", "bridge", "172.17.0.0/16", [1]), ("host", "host", "", []), ("none", "null", "", []),
                          ("media_default", "bridge", "172.20.0.0/16", [2, 3, 4, 5, 6]), ("old_frontend", "bridge", "172.21.0.0/16", [])]
         self.build_cache = 1_930
+        self.system_was_read = asyncio.Event()
         now = time.time()
         self.events = [(now - 60 * minutes, *event) for minutes, *event in [
             (1290, "image", "pull", "jellyfin/jellyfin:10.11"), (1289, "container", "create", "jellyfin"),
@@ -150,12 +152,38 @@ class AccountDocker:
             yield {"Type": kind, "TotalCount": str(count), "Active": str(count - idle), "Size": size(used), "Reclaimable": size(reclaimable) + share}
 
     def system(self):
+        self.system_was_read.set()
         engine = {"ServerVersion": "29.1.0", "OperatingSystem": "Debian GNU/Linux 12 (bookworm)", "NCPU": 4, "MemTotal": 8_100_000_000,
                   "Images": len(self.images), "KernelVersion": "6.1.0-example", "Architecture": "x86_64", "Driver": "overlay2",
                   "CgroupDriver": "systemd", "CgroupVersion": "2", "LoggingDriver": "json-file", "DockerRootDir": "/srv/storage/docker"}
         events = [{"time": int(moment), "type": kind, "action": action, "name": name} for moment, kind, action, name in self.events]
         return "\n".join(["engine=" + json.dumps(engine), *("event=" + json.dumps(event) for event in events), "events=ok",
                           *("disk=" + json.dumps(row) for row in self.disk_rows()), "disk=ok"]) + "\n"
+
+    def prune(self, part):
+        freed_megabytes = 0
+        if part == "stopped containers":
+            freed_megabytes = 12.5 * sum(not container.running for container in self.containers)
+            self.containers = [container for container in self.containers if container.running]
+        elif part.endswith("images"):
+            unused = {number: image for number, image in self.images.items() if not self.numbered(image.containers)
+                      and (part == "all unused images" or image.repository == "<none>")}
+            freed_megabytes = sum(image.megabytes for image in unused.values())
+            self.images = {number: image for number, image in self.images.items() if number not in unused}
+        elif part == "unused volumes":
+            freed_megabytes = sum(volume[1] for volume in self.volumes if not self.numbered(volume[2]))
+            self.volumes = [volume for volume in self.volumes if self.numbered(volume[2])]
+        elif part == "build cache":
+            freed_megabytes, self.build_cache = self.build_cache, 0
+        self.events.append((time.time(), part.split()[-1].removesuffix("s").replace("cache", "builder"), "prune", ""))
+        return freed_megabytes
+
+    def cleanup(self, command):
+        for part in re.findall(r"^prune '([a-z ]+)' ", command, re.MULTILINE):
+            if part == "unused networks":
+                yield f"status=1 part={part}\nError response from daemon: a prune operation is already running"
+            else:
+                yield f"status=0 part={part}\nTotal reclaimed space: {size(self.prune(part))}"
 
     def logs(self, ids):
         read = next(LOG_READS)
@@ -267,6 +295,14 @@ async def handle(process):
         process.exit(0)
     elif "# ranger-docker-system-v1" in process.command:
         process.stdout.write(docker.system())
+        process.exit(0)
+    elif "# ranger-docker-cleanup-v1" in process.command:
+        if "unused networks" not in process.command:
+            docker.system_was_read.clear()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(docker.system_was_read.wait(), 120)
+        await asyncio.sleep(15)
+        process.stdout.write("\n".join(docker.cleanup(process.command)) + "\n")
         process.exit(0)
     elif "# ranger-logs-v1" in process.command and logged:
         process.stdout.write(docker.logs(logged[1].split()))

@@ -1,17 +1,26 @@
 import SwiftUI
 
 struct SystemSection: View {
+    @EnvironmentObject private var fleet: FleetStore
+    let host: Host
     let state: Loading<DockerSystem>
     let query: String
+    @State private var selection = CleanupPart.selectedAtFirst
+    @State private var confirming: CleanupRequest?
 
     var body: some View {
-        LoadingContent(state: state, unavailable: "Docker unavailable", icon: "gauge.with.dots.needle.50percent") { system in
-            if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                EngineDetails(engine: system.engine)
-                DiskUseDetails(uses: system.diskUse)
+        VStack(spacing: 10) {
+            LoadingContent(state: state, unavailable: "Docker unavailable", icon: "gauge.with.dots.needle.50percent") { system in
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    EngineDetails(engine: system.engine)
+                    DiskUseDetails(uses: system.diskUse)
+                    CleanupPanel(host: host, selection: $selection, confirming: $confirming)
+                }
+                RecentEvents(events: system.events, query: query)
             }
-            RecentEvents(events: system.events, query: query)
         }
+        .confirms($confirming)
+        .onDisappear { fleet.dismissCleanupResult(of: host.id) }
     }
 }
 

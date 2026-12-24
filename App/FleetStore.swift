@@ -9,8 +9,9 @@ final class FleetStore: ObservableObject {
     @Published private(set) var errors: [UUID: String] = [:]
     @Published private(set) var historyWarnings: [UUID: String] = [:]
     @Published private(set) var refreshing: Set<UUID> = []
-    @Published private(set) var runningRequests: [ContainerRequest] = []
-    @Published private(set) var containerFailures: [ContainerFailure] = []
+    @Published private(set) var running = RunningCommands()
+    @Published private(set) var cleanupResults: [UUID: CleanupResult] = [:]
+    @Published private(set) var commandFailures: [CommandFailure] = []
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
     private var widgetEndpoints: [URL: WidgetEndpoint] = [:]
@@ -113,6 +114,7 @@ final class FleetStore: ObservableObject {
         snapshots[id] = nil
         liveReadings[id] = nil
         errors[id] = nil
+        cleanupResults[id] = nil
         lastAlerts[id.uuidString] = nil
         defaults.set(lastAlerts, forKey: "alertState")
     }
@@ -246,25 +248,50 @@ final class FleetStore: ObservableObject {
         }
     }
 
-    func runningAction(on containers: [ManagedContainer], of hostID: UUID) -> ContainerAction? {
-        runningRequests.first { $0.changes(anyOf: containers, on: hostID) }?.action
-    }
-
     func perform(_ request: ContainerRequest) {
-        guard runningAction(on: request.containers, of: request.host.id) == nil else { return }
-        runningRequests.append(request)
+        guard running.start(request) else { return }
         Task {
             do {
                 try await command(request.action, containers: request.containers, host: request.host)
             } catch {
-                containerFailures.append(ContainerFailure(request: request, reason: error.localizedDescription))
+                commandFailures.append(CommandFailure(title: "Could not \(request.action.rawValue) \(request.name) on \(request.host.name)",
+                                                      reason: error.localizedDescription))
             }
-            runningRequests.removeAll { $0 == request }
+            running.finish(request)
         }
     }
 
-    func dismissContainerFailure() {
-        if !containerFailures.isEmpty { containerFailures.removeFirst() }
+    func dismissCommandFailure() {
+        if !commandFailures.isEmpty { commandFailures.removeFirst() }
+    }
+
+    func cleanUp(_ request: CleanupRequest) {
+        let host = request.host
+        guard running.start(request) else { return }
+        cleanupResults[host.id] = nil
+        Task {
+            var reasons: [String]
+            do {
+                guard hosts.contains(host), host.sshControlsEnabled == true, errors[host.id] == nil, !request.parts.isEmpty else {
+                    throw RangerError("This cleanup is unavailable.")
+                }
+                let result = try await SSHMonitor.cleanUp(request)
+                if hosts.contains(where: { $0.id == host.id && $0.hasSameEndpoint(as: host) }) { cleanupResults[host.id] = result }
+                reasons = result.failures
+            } catch {
+                reasons = [error.localizedDescription]
+            }
+            if !reasons.isEmpty {
+                commandFailures.append(CommandFailure(title: "Could not finish the cleanup of \(host.name)", reason: reasons.joined(separator: "\n")))
+            }
+            record("Docker cleanup " + (reasons.isEmpty ? "finished" : "failed"))
+            running.finish(request)
+            await refreshAfterCommand(on: host.id)
+        }
+    }
+
+    func dismissCleanupResult(of hostID: UUID) {
+        cleanupResults[hostID] = nil
     }
 
     private func command(_ action: ContainerAction, containers: [ManagedContainer], host: Host) async throws {

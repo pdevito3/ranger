@@ -12,8 +12,8 @@ struct ContainerRequest: Equatable, Sendable {
     }
 }
 
-struct ContainerFailure: Equatable, Sendable {
-    let request: ContainerRequest
+struct CommandFailure: Equatable, Sendable {
+    let title: String
     let reason: String
 }
 
@@ -50,7 +50,6 @@ extension ContainerAction {
 
 extension String {
     var withoutDaemonPrefix: String {
-        let prefix = "Error response from daemon: "
-        return hasPrefix(prefix) ? String(dropFirst(prefix.count)) : self
+        String(trimmingPrefix("ERROR: ").trimmingPrefix("Error response from daemon: "))
     }
 }

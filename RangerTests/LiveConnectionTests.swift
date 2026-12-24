@@ -60,12 +60,12 @@ final class LiveConnectionTests: XCTestCase {
         let containers = [before]
         fleet.perform(ContainerRequest(action: .restart, name: "jellyfin", containers: containers, isWholeProject: false, host: host))
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(fleet.runningAction(on: containers, of: id), .restart)
+        XCTAssertEqual(fleet.running.action(on: containers, of: id), .restart)
         try save(as: "After")
-        let ended = NSPredicate { _, _ in fleet.runningAction(on: containers, of: id) == nil }
+        let ended = NSPredicate { _, _ in fleet.running.action(on: containers, of: id) == nil }
         await fulfillment(of: [expectation(for: ended, evaluatedWith: nil)], timeout: 60)
 
-        XCTAssertTrue(fleet.containerFailures.isEmpty)
+        XCTAssertTrue(fleet.commandFailures.isEmpty)
         XCTAssertNotEqual(jellyfin()?.status, before.status)
     }
 }

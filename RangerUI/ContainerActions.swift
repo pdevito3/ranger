@@ -11,8 +11,9 @@ struct ContainerActions: View {
 
     var body: some View {
         if snapshot.controlsEnabled == true {
-            let running = fleet.runningAction(on: containers, of: host.id)
-            let isUnavailable = running != nil || fleet.errors[host.id] != nil || snapshot.sample.isStale
+            let running = fleet.running.action(on: containers, of: host.id)
+            let isCleaning = fleet.running.cleanup(on: host.id) != nil
+            let isUnavailable = running != nil || isCleaning || fleet.errors[host.id] != nil || snapshot.sample.isStale
             HStack(spacing: 36) {
                 ForEach([ContainerAction.start, .restart, .stop], id: \.self) { action in
                     let targets = containers.accepting(action)
@@ -28,6 +29,10 @@ struct ContainerActions: View {
                 }
             }
             .disabled(isUnavailable)
+            if isCleaning {
+                Text("Container actions are unavailable while a cleanup runs on this server.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
         } else if host.isSSH {
             Text("To start, stop, or restart containers, turn on Allow container actions in Edit server.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -37,7 +42,7 @@ struct ContainerActions: View {
 
 extension View {
     func confirms(_ request: Binding<ContainerRequest?>) -> some View { modifier(RequestAlert(request: request)) }
-    func showsContainerFailures() -> some View { modifier(FailureAlert()) }
+    func showsCommandFailures() -> some View { modifier(FailureAlert()) }
 }
 
 private struct RequestAlert: ViewModifier {
@@ -60,18 +65,18 @@ private struct FailureAlert: ViewModifier {
     @State private var window: UIWindow?
 
     func body(content: Content) -> some View {
-        content.onChange(of: fleet.containerFailures, initial: true) { showNext() }
+        content.onChange(of: fleet.commandFailures, initial: true) { showNext() }
     }
 
     private func showNext() {
-        guard window == nil, let failure = fleet.containerFailures.first,
+        guard window == nil, let failure = fleet.commandFailures.first,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = UIWindow(windowScene: scene)
         let alert = UIAlertController(title: failure.title, message: failure.reason, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
             window.isHidden = true
             self.window = nil
-            fleet.dismissContainerFailure()
+            fleet.dismissCommandFailure()
         })
         window.windowLevel = .alert
         window.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
@@ -89,10 +94,6 @@ private extension ContainerRequest {
         let count = containers.count
         return "This changes \(isWholeProject ? count == 1 ? "1 container" : "\(count) containers" : "the container") on \(host.name)."
     }
-}
-
-private extension ContainerFailure {
-    var title: String { "Could not \(request.action.rawValue) \(request.name) on \(request.host.name)" }
 }
 
 private struct ActionLabel: View {

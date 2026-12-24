@@ -56,7 +56,7 @@ private struct HostDocker: View {
                 case .images: ImagesSection(state: images, query: query)
                 case .volumes: VolumesSection(state: volumes, query: query)
                 case .networks: NetworksSection(state: networks, query: query)
-                case .system: SystemSection(state: system, query: query)
+                case .system: SystemSection(host: host, state: system, query: query)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
@@ -69,6 +69,9 @@ private struct HostDocker: View {
             if section == .containers { await fleet.refresh(host) } else { await load() }
         }
         .task(id: section) { await load() }
+        .onChange(of: fleet.running.cleanup(on: host.id) == nil) { _, hasEnded in
+            if hasEnded, section == .system { Task { await load() } }
+        }
     }
 
     private func load() async {

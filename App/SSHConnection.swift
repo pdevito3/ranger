@@ -9,10 +9,10 @@ enum SSHConnection {
 
     static let timedOut = RangerError("The SSH request timed out.")
     static let tooLarge = RangerError("The SSH response exceeded the size limit.")
-    fileprivate static let notConfirmed = RangerError("The SSH server did not confirm the command completed successfully.")
+    static let notConfirmed = RangerError("The SSH server did not confirm the command completed successfully.")
     static let hostKeyMismatch = RangerError("SSH host key mismatch. Verify the fingerprint on the server.")
     static let passwordRefused = RangerError("SSH password authentication failed. Check the username and password.")
-    fileprivate static let connectionLost = RangerError("The connection to the server was lost.")
+    static let connectionLost = RangerError("The connection to the server was lost.")
     private static let unreachable = RangerError("Could not reach the server. Check the address, the port, and that SSH is running.")
 
     /// A server can block a phone that repeats a refused password.
