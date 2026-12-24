@@ -113,6 +113,13 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func openSystem(in app: XCUIApplication) {
+        let system = app.buttons["section-System"]
+        for _ in 0..<4 where !system.isHittable { app.buttons["section-Volumes"].swipeLeft() }
+        system.tap()
+    }
+
+    @MainActor
     func testSSHServerStoresReadingsOnPhone() throws {
         continueAfterFailure = false
         let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
@@ -413,6 +420,37 @@ final class RangerUITests: XCTestCase {
         open("open-logs", in: app)
         XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
         capture("Project logs")
+
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+        XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testDockerSystemOfAServer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "cleanup")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        XCTAssertTrue(app.buttons["container-portainer_agent"].waitForExistence(timeout: 20), app.debugDescription)
+
+        openSystem(in: app)
+        let total = app.descendants(matching: .any)["disk-total"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(["CPUs", "Memory", "Images"].map { value("stat-" + $0, in: app) }, ["4", "8.1 GB", "8"])
+        XCTAssertTrue(app.staticTexts["Root directory, /srv/storage/docker"].exists, app.debugDescription)
+        XCTAssertEqual(total.label, "57.2 GB, used")
+        XCTAssertEqual(app.descendants(matching: .any)["disk-Images"].firstMatch.label, "Images, 8 total, 6 in use, 4.1 GB, 805 MB reclaimable")
+        capture("Docker system")
+
+        search("backup", for: "Filter events", in: app)
+        XCTAssertTrue(total.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'event-'")).count, 2)
+        capture("Event filter")
+        endSearch(in: app)
 
         app.terminate()
         app.launch()

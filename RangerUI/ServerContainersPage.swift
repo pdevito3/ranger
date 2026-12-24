@@ -14,7 +14,7 @@ struct ServerContainersPage: View {
 }
 
 private enum DockerSection: String, CaseIterable {
-    case containers = "Containers", images = "Images", volumes = "Volumes", networks = "Networks"
+    case containers = "Containers", images = "Images", volumes = "Volumes", networks = "Networks", system = "System"
 
     var icon: String {
         switch self {
@@ -22,6 +22,7 @@ private enum DockerSection: String, CaseIterable {
         case .images: "square.3.layers.3d"
         case .volumes: "externaldrive.fill"
         case .networks: "network"
+        case .system: "gauge.with.dots.needle.50percent"
         }
     }
 
@@ -31,6 +32,7 @@ private enum DockerSection: String, CaseIterable {
         case .images: "Repository, tag, or ID"
         case .volumes: "Name or driver"
         case .networks: "Name, driver, or subnet"
+        case .system: "Filter events"
         }
     }
 }
@@ -43,6 +45,7 @@ private struct HostDocker: View {
     @State private var images = Loading<[DockerImage]>.loading(last: nil)
     @State private var volumes = Loading<[DockerVolume]>.loading(last: nil)
     @State private var networks = Loading<[DockerNetwork]>.loading(last: nil)
+    @State private var system = Loading<DockerSystem>.loading(last: nil)
 
     var body: some View {
         ScrollView {
@@ -53,6 +56,7 @@ private struct HostDocker: View {
                 case .images: ImagesSection(state: images, query: query)
                 case .volumes: VolumesSection(state: volumes, query: query)
                 case .networks: NetworksSection(state: networks, query: query)
+                case .system: SystemSection(state: system, query: query)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
@@ -73,6 +77,7 @@ private struct HostDocker: View {
         case .images: await $images.load { try await SSHMonitor.images(on: host) }
         case .volumes: await $volumes.load { try await SSHMonitor.volumes(on: host) }
         case .networks: await $networks.load { try await SSHMonitor.networks(on: host) }
+        case .system: await $system.load { try await SSHMonitor.system(on: host) }
         }
     }
 

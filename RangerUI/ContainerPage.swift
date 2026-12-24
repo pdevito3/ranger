@@ -75,7 +75,7 @@ struct ContainerPage: View {
     }
 }
 
-private struct DetailRow<Value: View>: View {
+struct DetailRow<Value: View>: View {
     let title: String
     let isLast: Bool
     let value: Value
@@ -98,7 +98,7 @@ private struct DetailRow<Value: View>: View {
     }
 }
 
-private extension DetailRow where Value == Text {
+extension DetailRow where Value == Text {
     init(_ title: String, _ text: String, isLast: Bool = false) {
         self.init(title, isLast: isLast) { Text(text).foregroundStyle(.secondary) }
     }

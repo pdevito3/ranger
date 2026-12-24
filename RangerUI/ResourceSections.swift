@@ -106,7 +106,7 @@ private struct UsageFilters<Resource: DockerResource>: View {
     }
 }
 
-private struct ResourceList<Resource: DockerResource, Row: View>: View {
+struct ResourceList<Resource: Identifiable, Row: View>: View {
     let resources: [Resource]
     let empty: String
     @ViewBuilder let row: (Resource) -> Row
