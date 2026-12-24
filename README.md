@@ -25,7 +25,17 @@ With **Allow container actions** on, **Cleanup** in the same section frees space
 
 A cleanup and a container action never run at the same time on a server that has `flock`. Each command holds a lock on the empty file `.ranger-docker-<server name>.lock` in the home directory of the SSH account until it ends, also when the connection is lost. Without `flock` or a home directory, Ranger prevents this only while it waits for the command. The lock does not cover other SSH accounts or commands from outside Ranger.
 
-Tap **Logs** on a container or a Compose project to read its last 200 log lines. Project actions, project logs and the running count leave out containers that `docker compose run` made. Ranger cuts lines longer than 2,000 bytes. Logs and Docker lists stay in memory and are never saved on the phone. Ranger hides the logs when you leave the app.
+Tap **Logs** on a container or a Compose project to read its last 200 log lines and then each new line as it arrives. Project actions, project logs and the running count leave out containers that `docker compose run` made. Ranger cuts lines longer than 2,000 bytes. Docker lists stay in memory and are never saved on the phone.
+
+## Live logs
+
+While the logs page is open, Ranger asks Docker for new lines every 2 seconds over one more SSH connection. The page follows the newest line. When you scroll up it stays where you are, and **Latest** goes back to the newest line. The pause button holds the page and closes the connection. When you continue, or come back to the app, Ranger reads the lines that it missed. If the connection is lost, the lines stay and Ranger connects again with the same delays as for live readings. The line at the bottom says **Live** only while Docker returns logs. If Docker returns none, for example because the container was created again under a new ID, that line shows the reason. To see the logs of the new container, go back and open it.
+
+Ranger keeps the newest 2,000 lines, or 10,000 while you are scrolled up, so that the text you read does not move. It can read up to 2,000 new lines of a container, and up to 480 KB in total, at a time. If more lines arrive, the page shows **Some lines were skipped** at that place.
+
+The menu next to the pause button copies the lines or shares them as a text file, for example to save it to Files. Both use the lines that match the filter. Touch and hold a line to copy only that line. Each copied line starts with its time in UTC, and lines of a Compose project also have the name of their container.
+
+Logs can hold secrets, so Ranger keeps them in memory and hides them when you leave the app. It writes a file only when you share one. AirDrop or another app can still read that file after the share sheet closes, so Ranger deletes it the next time you share logs, open a logs page or start the app.
 
 ## Live readings
 
