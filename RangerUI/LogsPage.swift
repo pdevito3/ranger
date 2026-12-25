@@ -109,13 +109,15 @@ private struct HostLogs: View {
                 ScrollView {
                     VStack(spacing: 10) { content(shown) }
                         .padding(.horizontal, 16).padding(.vertical, 8)
-                        .frame(minHeight: page.size.height, alignment: .top)
+                        .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .top)
                         .modifier(EndOfScroll(isFollowed: $followsEnd))
                         .id(Self.end)
                 }
                 .defaultScrollAnchor(.bottom)
                 .hardTopEdge()
                 .onChange(of: shown.last?.id) { if followsEnd { scroll.scrollTo(Self.end, anchor: .bottom) } }
+                // A filter replaces most lines, and the old position has no meaning then. A new view starts at the end.
+                .id(query)
                 .overlay(alignment: .bottomTrailing) {
                     if !followsEnd, !shown.isEmpty {
                         Button("Latest", systemImage: "arrow.down") { withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) } }
@@ -231,19 +233,20 @@ private struct HostLogs: View {
 private struct EndOfScroll: ViewModifier {
     private struct Place: Equatable {
         let height: CGFloat
+        let pageHeight: CGFloat
         let hidden: CGFloat
     }
 
     @Binding var isFollowed: Bool
-    @State private var place = Place(height: 0, hidden: 0)
+    @State private var place = Place(height: 0, pageHeight: 0, hidden: 0)
 
     func body(content: Content) -> some View {
         content.onGeometryChange(for: Place.self) { content in
-            Place(height: content.size.height,
-                  hidden: content.frame(in: .scrollView).maxY - (content.bounds(of: .scrollView)?.height ?? 0))
+            let pageHeight = content.bounds(of: .scrollView)?.height ?? 0
+            return Place(height: content.size.height, pageHeight: pageHeight, hidden: content.frame(in: .scrollView).maxY - pageHeight)
         } action: { new in
             let isAtEnd = new.hidden < 24
-            let userScrolledUp = new.height == place.height && new.hidden > place.hidden
+            let userScrolledUp = new.height == place.height && new.pageHeight == place.pageHeight && new.hidden > place.hidden
             if isAtEnd {
                 isFollowed = true
             } else if userScrolledUp {

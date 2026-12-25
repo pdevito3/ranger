@@ -614,6 +614,18 @@ final class RangerUITests: XCTestCase {
         waitForState("Live")
         waitForNewLine()
 
+        for text in ["retried", "no line has this text"] {
+            search(text, for: "Filter logs", in: app)
+            sleep(1)
+            capture("Log filter " + text)
+            endSearch(in: app)
+            sleep(2)
+            capture("Logs after the filter " + text)
+            XCTAssertFalse(latest.exists, "The page must return to the newest line after the filter " + text)
+            XCTAssertTrue(newestLogLine(in: app).isHittable, app.debugDescription)
+            waitForNewLine()
+        }
+
         app.terminate()
         app.launch()
         open("server-card-" + name, in: app)
