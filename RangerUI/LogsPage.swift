@@ -126,10 +126,14 @@ private struct HostLogs: View {
                 .id(shortenings)
                 .overlay(alignment: .bottomTrailing) {
                     if !followsEnd, !shown.isEmpty {
-                        Button("Latest", systemImage: "arrow.down") { withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) } }
-                            .buttonStyle(LatestButtonStyle())
-                            .padding(16)
-                            .accessibilityIdentifier("latest-logs")
+                        Button("Latest", systemImage: "arrow.down") {
+                            // New lines can arrive before the page is at the end, and it must follow them.
+                            followsEnd = true
+                            withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) }
+                        }
+                        .buttonStyle(LatestButtonStyle())
+                        .padding(16)
+                        .accessibilityIdentifier("latest-logs")
                     }
                 }
             }

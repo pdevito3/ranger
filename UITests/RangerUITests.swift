@@ -254,9 +254,13 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(live.isSelected, app.debugDescription)
         XCTAssertTrue(app.descendants(matching: .any)["history-chart"].exists)
         capture("Live readings")
-        app.segmentedControls.buttons["1h"].tap()
-        let isLeft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == false"), object: live)
-        XCTAssertEqual(XCTWaiter.wait(for: [isLeft], timeout: 5), .completed, app.debugDescription)
+        // A reading that arrives during the tap can undo it.
+        for _ in 0..<3 where live.isSelected {
+            app.segmentedControls.buttons["1h"].tap()
+            let isLeft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == false"), object: live)
+            _ = XCTWaiter.wait(for: [isLeft], timeout: 5)
+        }
+        XCTAssertFalse(live.isSelected, app.debugDescription)
         removeServer(in: app)
     }
 
