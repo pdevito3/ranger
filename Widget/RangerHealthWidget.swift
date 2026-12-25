@@ -31,7 +31,14 @@ private struct HealthProvider: AppIntentTimelineProvider {
     }
 
     private func refresh(_ host: WidgetHostSummary) async -> WidgetHostSummary {
-        guard let endpoint = host.endpoint else { return host }
+        switch host.endpoint {
+        case nil: host
+        case .collector(let endpoint): await read(host, from: endpoint)
+        case .ssh(let endpoint): await SSHReader.read(host, from: endpoint)
+        }
+    }
+
+    private func read(_ host: WidgetHostSummary, from endpoint: CollectorEndpoint) async -> WidgetHostSummary {
         var request = URLRequest(url: endpoint.url.appendingPathComponent("v1/summary"))
         request.setValue("Bearer " + endpoint.token, forHTTPHeaderField: "Authorization")
         do {
@@ -46,7 +53,7 @@ private struct HealthProvider: AppIntentTimelineProvider {
         }
     }
 
-    private func lastReadKey(_ endpoint: WidgetEndpoint) -> String { "lastRead." + endpoint.url.absoluteString }
+    private func lastReadKey(_ endpoint: CollectorEndpoint) -> String { "lastRead." + endpoint.url.absoluteString }
 }
 
 private extension WidgetHostSummary {

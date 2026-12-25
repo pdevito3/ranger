@@ -23,6 +23,7 @@
 		26BE354D116334A14765EF54 /* LiveConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBECA23347BA92ED78937A6 /* LiveConnectionTests.swift */; };
 		2C4642091FBFDCD8922626A4 /* HostDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 158B582CA50AB9AAD0F27376 /* HostDetails.swift */; };
 		2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7226DE61903FE150DA1C5A00 /* Assets.xcassets */; };
+		3243A23912701D9CA0546D84 /* SSHWidgetRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440FACD97AF4A0C6830DCA10 /* SSHWidgetRecord.swift */; };
 		33E50CB230D8993CB23A7357 /* ServerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0423338E47E78957F5EA0E2C /* ServerCard.swift */; };
 		34EA5DBD6459E9300540C927 /* ContainerActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB53C4268647C2194C184AD3 /* ContainerActions.swift */; };
 		37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
@@ -53,6 +54,7 @@
 		6E0F0123DFEB989F6E6B86B9 /* ContainersTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE62B2600E47D439998D77B3 /* ContainersTab.swift */; };
 		705C0B1DE614068D85AE88FE /* ReadingText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02B5D0BF1DD46C4F33AC8558 /* ReadingText.swift */; };
 		73292CC60D843294A51A89AA /* DockerSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B6C46F232358D6460DA7C13 /* DockerSystem.swift */; };
+		7AEAE406289B912C655CECF5 /* SSHWidgetRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666B0EEDD9CAA17F839C4EB9 /* SSHWidgetRecordTests.swift */; };
 		7D46C1F1EA4778CD0B39C817 /* LocalHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD29DA143144D87846D1CE53 /* LocalHistory.swift */; };
 		7FDD5CDB44C85600CC9FE04D /* ContainerInventory.swift in Sources */ = {isa = PBXBuildFile; fileRef = D291E615A02AE8EE2315333D /* ContainerInventory.swift */; };
 		81E67D832BAE7D1092544948 /* WidgetCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D9DB008961DC704CE0E04C /* WidgetCache.swift */; };
@@ -83,6 +85,7 @@
 		C76809765564FD27C32BDA3D /* HistoryMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4CB81FFC036C4F735F4CDAA /* HistoryMetric.swift */; };
 		C9F00B9311A91D8F66D5F6BC /* ContainerCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46055038E80A90A1D5E9F16A /* ContainerCommand.swift */; };
 		CB6678D7DA132D43E67C6F3A /* MonitorClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7947FC87F69A9C61DE6E765B /* MonitorClient.swift */; };
+		D14C6AE806CC7499B7C253C0 /* SSHWidgetRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440FACD97AF4A0C6830DCA10 /* SSHWidgetRecord.swift */; };
 		D86ADA9E6D039D0F936984A4 /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C96E71E020AA9503BDAFA15 /* Credentials.swift */; };
 		DAB7895AF4C7177A6E2DF942 /* SSHProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */; };
 		E058F1D4FD32670BADDB0EEC /* RunningCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C75FF58A02F7C3DB17DBB79 /* RunningCommands.swift */; };
@@ -92,6 +95,7 @@
 		E5477FA684632DEB99C60F02 /* MonitorTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA5390370E364F452CBED47 /* MonitorTransport.swift */; };
 		EC456CE05DF1191DE4615124 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 67458A594071B6DA00B9D927 /* NIOSSH */; };
 		ED133D056AD29A717C7553DE /* RangerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C9C74634F3D7C1EB17510A /* RangerApp.swift */; };
+		EEB65780835AF5A93B121273 /* SSHReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF9CC8747ADA2ECC5FA4D04B /* SSHReader.swift */; };
 		F25E2A425749D6510304A80D /* SSHConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78BACD31D1F627384449284B /* SSHConnection.swift */; };
 		FAE90817C63C0EA990B9050E /* ContainerLogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7F971092A2A0EC4CF001BA /* ContainerLogs.swift */; };
 /* End PBXBuildFile section */
@@ -156,6 +160,7 @@
 		36217F9AF3E851F11E78A12B /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
 		376C26DC2F561ABC28137551 /* RangerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerSettings.swift; sourceTree = "<group>"; };
 		438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingContent.swift; sourceTree = "<group>"; };
+		440FACD97AF4A0C6830DCA10 /* SSHWidgetRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHWidgetRecord.swift; sourceTree = "<group>"; };
 		46055038E80A90A1D5E9F16A /* ContainerCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerCommand.swift; sourceTree = "<group>"; };
 		48479596BF1B217C308164C8 /* SFTPTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTests.swift; sourceTree = "<group>"; };
 		5B2ECCDE94B523AD36C894CE /* SFTPFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPFiles.swift; sourceTree = "<group>"; };
@@ -163,6 +168,7 @@
 		5C405259D97717102C1EF719 /* ContainerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerRow.swift; sourceTree = "<group>"; };
 		5D9F119A55ABF64C943D0D25 /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
 		63284C868DF74004853EAB8F /* ResourceSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceSections.swift; sourceTree = "<group>"; };
+		666B0EEDD9CAA17F839C4EB9 /* SSHWidgetRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHWidgetRecordTests.swift; sourceTree = "<group>"; };
 		68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHMonitor.swift; sourceTree = "<group>"; };
 		6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerResourceTests.swift; sourceTree = "<group>"; };
 		6F93C9944E9674F500B71C44 /* ComposeProjectPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeProjectPage.swift; sourceTree = "<group>"; };
@@ -191,6 +197,7 @@
 		CA8A6270FD3694ACDC3A50D7 /* ConnectionNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionNotice.swift; sourceTree = "<group>"; };
 		CE62B2600E47D439998D77B3 /* ContainersTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainersTab.swift; sourceTree = "<group>"; };
 		CF4EE0E379ACCE35DAF7A44C /* DockerCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerCleanup.swift; sourceTree = "<group>"; };
+		CF9CC8747ADA2ECC5FA4D04B /* SSHReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHReader.swift; sourceTree = "<group>"; };
 		D0E1F5148AEBEE18CFB1AE45 /* ContainerPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerPage.swift; sourceTree = "<group>"; };
 		D291E615A02AE8EE2315333D /* ContainerInventory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerInventory.swift; sourceTree = "<group>"; };
 		D950C30911BF0BF61842DA11 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -268,6 +275,7 @@
 				5D9F119A55ABF64C943D0D25 /* ModelTests.swift */,
 				48479596BF1B217C308164C8 /* SFTPTests.swift */,
 				5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */,
+				666B0EEDD9CAA17F839C4EB9 /* SSHWidgetRecordTests.swift */,
 			);
 			path = RangerTests;
 			sourceTree = "<group>";
@@ -278,6 +286,7 @@
 				981F6D7164D478673F07FA06 /* RangerHealthWidget.swift */,
 				F88A733875AD4189BD4D50FF /* ServerChoice.swift */,
 				EAE080571DB33A397FDA7E8E /* ServerWidgetView.swift */,
+				CF9CC8747ADA2ECC5FA4D04B /* SSHReader.swift */,
 			);
 			path = Widget;
 			sourceTree = "<group>";
@@ -295,6 +304,7 @@
 				78BACD31D1F627384449284B /* SSHConnection.swift */,
 				F5C720336145E0D410063CE9 /* SSHProbe.swift */,
 				2875E157A7871821B7BE30D3 /* SSHSamples.swift */,
+				440FACD97AF4A0C6830DCA10 /* SSHWidgetRecord.swift */,
 				F5D9DB008961DC704CE0E04C /* WidgetCache.swift */,
 				06483D636DF9A3EE236FB493 /* WidgetHostSummary.swift */,
 			);
@@ -518,6 +528,7 @@
 				165FAC841AEEF24095317124 /* ModelTests.swift in Sources */,
 				ADDD38F791AEAD413E4374CC /* SFTPTests.swift in Sources */,
 				DAB7895AF4C7177A6E2DF942 /* SSHProbeTests.swift in Sources */,
+				7AEAE406289B912C655CECF5 /* SSHWidgetRecordTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -543,7 +554,9 @@
 				8954D12780B810F6652550EF /* ReadingViews.swift in Sources */,
 				F25E2A425749D6510304A80D /* SSHConnection.swift in Sources */,
 				A9123EA264A2F4D211CA2582 /* SSHProbe.swift in Sources */,
+				EEB65780835AF5A93B121273 /* SSHReader.swift in Sources */,
 				3ACA97A6FD840B89874709B3 /* SSHSamples.swift in Sources */,
+				3243A23912701D9CA0546D84 /* SSHWidgetRecord.swift in Sources */,
 				82017073F8531AA8CB2461A3 /* ServerChoice.swift in Sources */,
 				4838FC6AC8D296440944C339 /* ServerWidgetView.swift in Sources */,
 				37E08E1D360575681A4342AC /* WidgetCache.swift in Sources */,
@@ -600,6 +613,7 @@
 				8BAD327B7DE9A786FA68ABC7 /* SSHProbe.swift in Sources */,
 				A6B26F5D1239E2695B19FF8A /* SSHSamples.swift in Sources */,
 				431889C6955DA1985A30F1FE /* SSHShell.swift in Sources */,
+				D14C6AE806CC7499B7C253C0 /* SSHWidgetRecord.swift in Sources */,
 				33E50CB230D8993CB23A7357 /* ServerCard.swift in Sources */,
 				E1326765955105560456269A /* ServerContainersPage.swift in Sources */,
 				18EF8152D2D5592567C4E194 /* SystemSection.swift in Sources */,
@@ -641,7 +655,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Ranger;
@@ -658,7 +672,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ranger.app/Ranger";
@@ -675,7 +689,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.widget;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).widget";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -692,7 +706,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ranger.app/Ranger";
@@ -711,7 +725,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -727,7 +741,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Ranger;
@@ -744,7 +758,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger.widget;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).widget";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -763,7 +777,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.paul.ranger;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -827,6 +841,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				RANGER_BUNDLE_IDENTIFIER = com.paul.ranger;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -886,6 +901,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				RANGER_BUNDLE_IDENTIFIER = com.paul.ranger;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

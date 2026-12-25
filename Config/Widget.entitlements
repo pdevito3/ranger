@@ -5,6 +5,7 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<string>$(AppIdentifierPrefix)$(RANGER_BUNDLE_IDENTIFIER)</string>
 		<string>$(AppIdentifierPrefix)com.paul.ranger.health-summary</string>
 	</array>
 </dict>

@@ -14,7 +14,7 @@ final class FleetStore: ObservableObject {
     @Published private(set) var commandFailures: [CommandFailure] = []
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
-    private var widgetEndpoints: [URL: WidgetEndpoint] = [:]
+    private var collectorEndpoints: [URL: CollectorEndpoint] = [:]
     private var histories: [UUID: LocalHistory] = [:]
     private static func historyFile(_ host: Host) -> URL {
         URL.applicationSupportDirectory.appending(path: "SSHHistory/\(host.credentialKey.uuidString).json")
@@ -45,7 +45,7 @@ final class FleetStore: ObservableObject {
             }
         }
         for row in (try? WidgetCache.read()) ?? [] {
-            if let endpoint = row.endpoint { widgetEndpoints[endpoint.url] = endpoint }
+            if case .collector(let endpoint) = row.endpoint { collectorEndpoints[endpoint.url] = endpoint }
         }
     }
 
@@ -184,7 +184,7 @@ final class FleetStore: ObservableObject {
                     guard !Task.isCancelled else { return }
                     let status = try JSONDecoder().decode(Snapshot.self, from: data)
                     let token = try JSONDecoder().decode(WidgetAccess.self, from: data).widgetToken
-                    widgetEndpoints[host.url] = token.map { WidgetEndpoint(url: host.url, token: $0) }
+                    collectorEndpoints[host.url] = token.map { CollectorEndpoint(url: host.url, token: $0) }
                     show(status, of: host, schedule: &schedule)
                     answered()
                     failures = 0
@@ -391,8 +391,13 @@ final class FleetStore: ObservableObject {
     func health(of host: Host) -> WidgetHostSummary.Health { summary(host).health(at: .now) }
 
     private func summary(_ host: Host) -> WidgetHostSummary {
-        WidgetHostSummary(host: host, snapshot: snapshots[host.id], isOffline: errors[host.id] != nil,
-                          endpoint: host.isSSH ? nil : widgetEndpoints[host.url])
+        WidgetHostSummary(id: host.id, name: host.name, snapshot: snapshots[host.id], isOffline: errors[host.id] != nil,
+                          endpoint: endpoint(of: host))
+    }
+
+    private func endpoint(of host: Host) -> WidgetEndpoint? {
+        guard host.isSSH else { return collectorEndpoints[host.url].map(WidgetEndpoint.collector) }
+        return host.fingerprint.map { .ssh(SSHEndpoint(url: host.url, fingerprint: $0, credentialKey: host.credentialKey)) }
     }
 
     private func publishWidget() {
@@ -410,18 +415,6 @@ final class FleetStore: ObservableObject {
         let header = "Ranger \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")\nServers: \(hosts.count)\n"
         try (header + events.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
         return file
-    }
-}
-
-extension WidgetHostSummary {
-    init(host: Host, snapshot: Snapshot?, isOffline: Bool, endpoint: WidgetEndpoint?) {
-        let sample = snapshot?.sample, system = snapshot?.system
-        self.init(name: host.name, observedAt: sample.map { Date(timeIntervalSince1970: $0.timestamp) }, isOffline: isOffline,
-                  temperatureCelsius: sample?.temperature, alertCount: snapshot?.alerts.count ?? 0, endpoint: endpoint,
-                  freshnessWindow: sample?.freshFor, id: host.id, osID: system?.osID, cpuPercent: sample?.cpuPercent,
-                  memoryPercent: sample?.memoryPercent, diskPercent: sample?.diskPercent, cores: system?.cores,
-                  memoryBytes: system?.memoryBytes, diskBytes: system?.diskBytes, uptimeSeconds: system?.uptimeSeconds,
-                  load: sample?.load, network: sample?.network, diskIO: sample?.diskIO)
     }
 }
 
