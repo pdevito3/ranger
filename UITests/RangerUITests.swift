@@ -606,6 +606,20 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(newestLogLine(in: app).isHittable)
         waitForNewLine()
 
+        // A tap on the status bar goes to the oldest line without a drag.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: 20)).tap()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(5)
+        capture("Logs after a tap on the status bar")
+        XCTAssertTrue(latest.exists, "The page must stay at the oldest line")
+        app.searchFields["Filter logs"].tap()
+        sleep(1)
+        endSearch(in: app)
+        sleep(2)
+        XCTAssertTrue(latest.exists, "The search field must not end the reading of older lines")
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+
         pause.tap()
         waitForState("Paused")
         let newest = newestLogLine(in: app).label
