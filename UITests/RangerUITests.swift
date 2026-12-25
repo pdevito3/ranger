@@ -673,8 +673,12 @@ final class RangerUITests: XCTestCase {
         }
         XCTAssertTrue(count.waitForExistence(timeout: 20), app.debugDescription)
         for round in 1...5 {
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: 20)).tap()
-            XCTAssertTrue(latest.waitForExistence(timeout: 10), app.debugDescription)
+            // New lines that arrive at the moment of the tap keep the page at the end.
+            for _ in 0..<4 where !latest.exists {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: 20)).tap()
+                _ = latest.waitForExistence(timeout: 5)
+            }
+            XCTAssertTrue(latest.exists, app.debugDescription)
             let isLong = NSPredicate { _, _ in Int(count.label.filter(\.isNumber)) ?? 0 > 2_300 }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isLong, object: nil)], timeout: 60), .completed, count.label)
             latest.tap()

@@ -95,6 +95,7 @@ private struct HostLogs: View {
     @State private var followsEnd = true
     @State private var isSearching = false
     @State private var isSettling = false
+    @State private var isKeyboardMoving = false
     @State private var shortenings = 0
     @State private var copied: Copied?
     @State private var shared: SharedFile?
@@ -113,7 +114,7 @@ private struct HostLogs: View {
                     VStack(spacing: 10) { content(shown) }
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .top)
-                        .modifier(EndOfScroll(isFollowed: $followsEnd, isSettling: $isSettling) { scroll.scrollTo(Self.end, anchor: .bottom) })
+                        .modifier(EndOfScroll(isFollowed: $followsEnd, isSettling: $isSettling, isKeyboardMoving: isKeyboardMoving) { scroll.scrollTo(Self.end, anchor: .bottom) })
                         .id(Self.end)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -141,6 +142,7 @@ private struct HostLogs: View {
         }
         .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter logs")
         .onChange(of: isSearching) { isSettling = followsEnd }
+        .onKeyboardMove { isKeyboardMoving = $0 }
         .autocorrectionDisabled().textInputAutocapitalization(.never)
         .keepsToolbarDuringSearch()
         .task(id: session) { if session.isRunning { await follow() } }
@@ -248,11 +250,13 @@ private struct EndOfScroll: ViewModifier {
     private struct Rest: Equatable {
         let place: Place
         let isSettling: Bool
+        let isKeyboardMoving: Bool
     }
 
     @Binding var isFollowed: Bool
     /// The search field moves the page when it opens or closes, and that is not a scroll by the user.
     @Binding var isSettling: Bool
+    let isKeyboardMoving: Bool
     let scrollToEnd: () -> Void
     @State private var place = Place(height: 0, pageHeight: 0, hidden: 0)
 
@@ -270,17 +274,28 @@ private struct EndOfScroll: ViewModifier {
             }
             place = new
         }
-        .task(id: Rest(place: place, isSettling: isSettling)) {
+        .task(id: Rest(place: place, isSettling: isSettling, isKeyboardMoving: isKeyboardMoving)) {
             guard isSettling else { return }
-            try? await Task.sleep(for: .milliseconds(400))
+            // iOS does not always report the end of a keyboard movement, so this wait has a limit too.
+            try? await Task.sleep(for: .milliseconds(isKeyboardMoving ? 2_000 : 400))
             guard !Task.isCancelled else { return }
             scrollToEnd()
-            isSettling = false
+            // If this scroll moves the page, a new task starts and waits again.
+            try? await Task.sleep(for: .milliseconds(100))
+            if !Task.isCancelled { isSettling = false }
         }
     }
 }
 
 private extension View {
+    func onKeyboardMove(_ action: @escaping (Bool) -> Void) -> some View {
+        let center = NotificationCenter.default
+        return onReceive(center.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in action(true) }
+            .onReceive(center.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in action(true) }
+            .onReceive(center.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in action(false) }
+            .onReceive(center.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in action(false) }
+    }
+
     @ViewBuilder
     func keepsToolbarDuringSearch() -> some View {
         if #available(iOS 17.1, *) { searchPresentationToolbarBehavior(.avoidHidingContent) } else { self }
