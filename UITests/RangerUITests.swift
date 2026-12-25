@@ -656,6 +656,46 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    func testLatestLogsOfABusyContainer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "busy")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"], count = app.staticTexts["log-count"], latest = app.buttons["latest-logs"]
+        func newestLineBottom() throws -> CGFloat? {
+            func rows(_ element: XCUIElementSnapshot) -> [CGRect] {
+                (element.label.contains(" completed in ") ? [element.frame] : []) + element.children.flatMap(rows)
+            }
+            return try rows(app.snapshot()).filter { $0.minY > 180 && $0.minY < state.frame.minY }.map(\.maxY).max()
+        }
+        XCTAssertTrue(count.waitForExistence(timeout: 20), app.debugDescription)
+        for round in 1...5 {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: 20)).tap()
+            XCTAssertTrue(latest.waitForExistence(timeout: 10), app.debugDescription)
+            let isLong = NSPredicate { _, _ in Int(count.label.filter(\.isNumber)) ?? 0 > 2_300 }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isLong, object: nil)], timeout: 60), .completed, count.label)
+            latest.tap()
+            var bottoms: [CGFloat?] = []
+            for _ in 0..<10 {
+                usleep(300_000)
+                bottoms.append(try newestLineBottom())
+                if bottoms.last == .some(nil) { capture("Empty logs page \(round)") }
+            }
+            let end = state.frame.minY
+            XCTAssertTrue(bottoms.dropFirst(2).allSatisfy { $0.map { end - $0 < 60 } ?? false }, "The page must show the newest line: \(bottoms), end \(end)")
+            XCTAssertFalse(latest.exists)
+            capture("Latest of a busy container \(round)")
+        }
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
     func testLogsComeBackAfterALostConnection() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

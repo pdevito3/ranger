@@ -25,6 +25,7 @@ SYSTEMS = {
     "flaky": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
     "cleanup": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
     "recreated": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
+    "busy": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
 }
 
 
@@ -71,13 +72,13 @@ class Image(NamedTuple):
 LOG_START = time.time()
 STORED_LINES = 200
 SECONDS_PER_LINE = 3
+SECONDS_PER_BUSY_LINE = 0.005
 
 
-def log_lines(container, number, last):
-    steps = STORED_LINES + int((time.time() - LOG_START) / SECONDS_PER_LINE)
-    for step in range(1, steps + 1):
-        seconds = int(LOG_START) + SECONDS_PER_LINE * (step - STORED_LINES)
-        nanoseconds = seconds * 10**9 + number * 400_000_000
+def log_lines(container, number, last, interval):
+    steps = STORED_LINES + int((time.time() - LOG_START) / interval)
+    for step in range(max(1, steps - 5_000), steps + 1):
+        nanoseconds = int(LOG_START) * 10**9 + int(interval * 10**9) * (step - STORED_LINES) + number * 400_000_000
         if nanoseconds > last:
             text = f"{container.name} request {step} completed in {step * 7 % 90 + 3} ms"
             if step % 50 == 4:
@@ -89,13 +90,14 @@ def log_frames(system, docker, logs):
     containers = [next(container for container in docker.containers if container.id == log.split(",")[1]) for log in logs]
     last = [int(log.split(",")[2].replace("-", "0")) for log in logs]
     limit = 2000 if any(last) else 200
+    interval = SECONDS_PER_BUSY_LINE if system == "busy" else SECONDS_PER_LINE
     for frame in itertools.count():
         lines, state = [], []
         for number, container in enumerate(containers):
             if system == "recreated" and container.name in ("jellyfin", "portainer_agent") and frame > 2:
                 state.append(f"failed {number} Error response from daemon: No such container: {container.id}")
                 continue
-            new = list(log_lines(container, number, last[number]))
+            new = list(log_lines(container, number, last[number], interval))
             last[number] = new[-1][0] if new else last[number]
             lines += new
             state.append(f"mark {number} {last[number]} 1")

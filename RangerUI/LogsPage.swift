@@ -95,6 +95,7 @@ private struct HostLogs: View {
     @State private var followsEnd = true
     @State private var isSearching = false
     @State private var isSettling = false
+    @State private var shortenings = 0
     @State private var copied: Copied?
     @State private var shared: SharedFile?
     @State private var shareFailure: String?
@@ -120,6 +121,8 @@ private struct HostLogs: View {
                 .onChange(of: shown.last?.id) { if followsEnd { scroll.scrollTo(Self.end, anchor: .bottom) } }
                 // A filter replaces most lines, and the old position has no meaning then. A new view starts at the end.
                 .id(query)
+                // A scroll in the update that drops many lines can end below the last line, on an empty page.
+                .id(shortenings)
                 .overlay(alignment: .bottomTrailing) {
                     if !followsEnd, !shown.isEmpty {
                         Button("Latest", systemImage: "arrow.down") { withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) } }
@@ -186,7 +189,9 @@ private struct HostLogs: View {
                 var received = logs ?? ContainerLogs()
                 for try await frame in try SSHMonitor.logs(of: containers, after: received, on: host) {
                     guard !Task.isCancelled, feed.isRunning else { return }
+                    let count = received.lines.count
                     received.append(frame, limit: followsEnd ? ContainerLogs.limit : ContainerLogs.limitWhileReading)
+                    if received.lines.count < count { shortenings += 1 }
                     logs = received
                     feed = LogFeed(received.failures, of: containers.count)
                     failures = 0
