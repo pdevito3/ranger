@@ -55,6 +55,13 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Widget, Shared]
+    dependencies:
+      - package: swift-nio-ssh
+        product: NIOSSH
+      - package: swift-nio
+        product: NIOPosix
+      - package: swift-nio
+        product: NIOCore
     entitlements:
       path: Config/Widget.entitlements
       properties:
