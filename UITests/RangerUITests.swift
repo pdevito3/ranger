@@ -133,6 +133,19 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func firstLogCount(in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Last 2[0-9]{2} lines'")).firstMatch
+    }
+
+    @MainActor
+    private func newestLogLine(in app: XCUIApplication) -> XCUIElement {
+        // The number of lines on the page can change between two queries, so one snapshot gives the label.
+        func labels(_ element: XCUIElementSnapshot) -> [String] { [element.label] + element.children.flatMap(labels) }
+        let lines = ((try? app.snapshot()).map(labels) ?? []).filter { $0.contains(" completed in ") }
+        return app.staticTexts[lines.last ?? "no log line"].firstMatch
+    }
+
+    @MainActor
     func testSSHServerStoresReadingsOnPhone() throws {
         continueAfterFailure = false
         let fingerprint = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
@@ -241,8 +254,13 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(live.isSelected, app.debugDescription)
         XCTAssertTrue(app.descendants(matching: .any)["history-chart"].exists)
         capture("Live readings")
-        app.segmentedControls.buttons["1h"].tap()
-        XCTAssertFalse(live.isSelected)
+        // A reading that arrives during the tap can undo it.
+        for _ in 0..<3 where live.isSelected {
+            app.segmentedControls.buttons["1h"].tap()
+            let isLeft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == false"), object: live)
+            _ = XCTWaiter.wait(for: [isLeft], timeout: 5)
+        }
+        XCTAssertFalse(live.isSelected, app.debugDescription)
         removeServer(in: app)
     }
 
@@ -378,22 +396,38 @@ final class RangerUITests: XCTestCase {
         open("section-Containers", in: app)
         open("container-portainer_agent", in: app)
         open("open-logs", in: app)
-        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
-        let newest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "portainer_agent request 200 ")).firstMatch
-        XCTAssertTrue(newest.isHittable, "The page must open at the newest line")
+        XCTAssertTrue(firstLogCount(in: app).waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must open at the newest line")
         capture("Container logs")
-        app.buttons["refresh-logs"].tap()
-        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20))
         search("warn", for: "Filter logs", in: app)
         let warning = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'WARN portainer_agent retried a slow query'")).firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(app.staticTexts["log-count"].label, "1 of 200 lines")
+        XCTAssertTrue(app.staticTexts["log-count"].label.wholeMatch(of: #/[45] of 2[0-9]{2} lines/#) != nil, app.staticTexts["log-count"].label)
         capture("Log filter")
-        let firstRead = warning.label
-        let start = warning.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 350)))
-        let isReadAgain = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", firstRead), object: warning)
-        XCTAssertEqual(XCTWaiter.wait(for: [isReadAgain], timeout: 15), .completed, "A pull must read the logs again")
+        app.buttons["pause-logs"].tap()
+        XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 5), app.debugDescription)
+        let count = try XCTUnwrap(app.staticTexts["log-count"].label.split(separator: " ").first)
+        app.buttons["log-actions"].tap()
+        capture("Log actions")
+        app.buttons["Copy \(count) lines"].tap()
+        XCTAssertTrue(app.staticTexts["Copied \(count) lines"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("Copied logs")
+        warning.press(forDuration: 1.5)
+        XCTAssertTrue(app.buttons["Copy line"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("Log line actions")
+        app.buttons["Copy line"].tap()
+        XCTAssertTrue(app.staticTexts["Copied 1 line"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["log-actions"].tap()
+        app.buttons["Share as file"].tap()
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'portainer_agent [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}[.][0-9]{2}([.]log)?'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 20), app.debugDescription)
+        capture("Share sheet")
+        // The share sheet belongs to another process, and it can lose a tap while it opens.
+        for _ in 0..<3 where file.exists {
+            app.buttons["header.closeButton"].tap()
+            _ = file.waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(file.exists, app.debugDescription)
         endSearch(in: app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -431,7 +465,7 @@ final class RangerUITests: XCTestCase {
         app.tabBars.buttons["Containers"].tap()
         XCTAssertTrue(app.staticTexts["4/5 running"].waitForExistence(timeout: 20), app.debugDescription)
         open("open-logs", in: app)
-        XCTAssertTrue(app.staticTexts["Last 200 lines"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(firstLogCount(in: app).waitForExistence(timeout: 20), app.debugDescription)
         capture("Project logs")
 
         app.terminate()
@@ -535,6 +569,193 @@ final class RangerUITests: XCTestCase {
         open("server-card-" + name, in: app)
         removeServer(in: app)
         XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLiveLogsOfAContainer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app)
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"], pause = app.buttons["pause-logs"], latest = app.buttons["latest-logs"]
+        func waitForState(_ label: String) {
+            let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: state)
+            XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 20), .completed, app.debugDescription)
+        }
+        func waitForNewLine() {
+            let line = newestLogLine(in: app).label
+            let isNew = NSPredicate { [self] _, _ in newestLogLine(in: app).label != line }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isNew, object: nil)], timeout: 15), .completed, app.debugDescription)
+        }
+
+        waitForState("Live")
+        waitForNewLine()
+        waitForNewLine()
+        XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must follow the newest line")
+        capture("Live logs")
+
+        XCTAssertFalse(latest.exists)
+        app.swipeDown()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        let seen = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' completed in '")).allElementsBoundByIndex.first { $0.isHittable }
+        let (label, frame) = try (XCTUnwrap(seen).label, XCTUnwrap(seen).frame)
+        capture("Logs scrolled up")
+        sleep(8)
+        XCTAssertEqual(app.staticTexts[label].frame, frame, "New lines must not move the page")
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(newestLogLine(in: app).isHittable)
+        waitForNewLine()
+
+        // A tap on the status bar goes to the oldest line without a drag.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: 20)).tap()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(5)
+        capture("Logs after a tap on the status bar")
+        XCTAssertTrue(latest.exists, "The page must stay at the oldest line")
+        app.searchFields["Filter logs"].tap()
+        sleep(1)
+        endSearch(in: app)
+        sleep(2)
+        XCTAssertTrue(latest.exists, "The search field must not end the reading of older lines")
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+
+        pause.tap()
+        waitForState("Paused")
+        let newest = newestLogLine(in: app).label
+        sleep(8)
+        XCTAssertEqual(newestLogLine(in: app).label, newest, "A pause must hold the lines")
+        capture("Paused logs")
+        app.searchFields["Filter logs"].tap()
+        sleep(1)
+        endSearch(in: app)
+        sleep(2)
+        capture("Paused logs after an empty filter")
+        XCTAssertFalse(latest.exists, "The search field must not move the page")
+        XCTAssertLessThanOrEqual(newestLogLine(in: app).frame.maxY, state.frame.minY, "The newest line must be completely visible")
+        pause.tap()
+        waitForState("Live")
+        waitForNewLine()
+
+        for text in ["", "retried", "no line has this text", ""] {
+            if text.isEmpty { app.searchFields["Filter logs"].tap() } else { search(text, for: "Filter logs", in: app) }
+            sleep(1)
+            capture("Log filter '\(text)'")
+            endSearch(in: app)
+            sleep(2)
+            capture("Logs after the filter '\(text)'")
+            XCTAssertFalse(latest.exists, "The page must return to the newest line after the filter '\(text)'")
+            XCTAssertTrue(newestLogLine(in: app).isHittable, app.debugDescription)
+            waitForNewLine()
+        }
+        app.swipeDown()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(5)
+        XCTAssertTrue(latest.exists, "A scroll after a filter must hold")
+
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
+    func testLatestLogsOfABusyContainer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "busy")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"], count = app.staticTexts["log-count"], latest = app.buttons["latest-logs"]
+        func newestLineBottom() throws -> CGFloat? {
+            func rows(_ element: XCUIElementSnapshot) -> [CGRect] {
+                (element.label.contains(" completed in ") ? [element.frame] : []) + element.children.flatMap(rows)
+            }
+            return try rows(app.snapshot()).filter { $0.minY > 180 && $0.minY < state.frame.minY }.map(\.maxY).max()
+        }
+        XCTAssertTrue(count.waitForExistence(timeout: 20), app.debugDescription)
+        for round in 1...5 {
+            // New lines that arrive at the moment of the tap keep the page at the end.
+            for _ in 0..<4 where !latest.exists {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 80, dy: 20)).tap()
+                _ = latest.waitForExistence(timeout: 5)
+            }
+            XCTAssertTrue(latest.exists, app.debugDescription)
+            let isLong = NSPredicate { _, _ in Int(count.label.filter(\.isNumber)) ?? 0 > 2_300 }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isLong, object: nil)], timeout: 60), .completed, count.label)
+            latest.tap()
+            var bottoms: [CGFloat?] = []
+            for _ in 0..<10 {
+                usleep(300_000)
+                bottoms.append(try newestLineBottom())
+                if bottoms.last == .some(nil) { capture("Empty logs page \(round)") }
+            }
+            let end = state.frame.minY
+            XCTAssertTrue(bottoms.dropFirst(2).allSatisfy { $0.map { end - $0 < 60 } ?? false }, "The page must show the newest line: \(bottoms), end \(end)")
+            XCTAssertFalse(latest.exists)
+            capture("Latest of a busy container \(round)")
+        }
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
+    func testLogsComeBackAfterALostConnection() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "flaky")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("project-media", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"]
+        for label in ["Live", "Reconnecting", "Live"] {
+            let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: state)
+            XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 30), .completed, app.debugDescription)
+            XCTAssertTrue(newestLogLine(in: app).exists, "The lines must stay")
+            capture("Logs of an unstable server " + label)
+        }
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
+    func testLogsStateThatDockerReturnsNone() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "recreated")
+        app.tabBars.buttons["Containers"].tap()
+        open("container-server-" + name, in: app)
+        open("container-portainer_agent", in: app)
+        open("open-logs", in: app)
+        let state = app.staticTexts["log-state"], failure = app.staticTexts["log-failure"]
+        func waitForFailure(_ label: String, state expected: String) {
+            let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: failure)
+            XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 30), .completed, app.debugDescription)
+            XCTAssertEqual(state.label, expected)
+            XCTAssertTrue(newestLogLine(in: app).isHittable, "The lines must stay")
+            capture("Logs " + expected + " with a failure")
+        }
+        waitForFailure("Docker did not return new lines.\nportainer_agent: No such container: 111111111111", state: "Unavailable")
+        for _ in 1...2 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        open("project-media", in: app)
+        open("open-logs", in: app)
+        waitForFailure("Some logs are unavailable.\njellyfin: No such container: 222222222222", state: "Live")
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
     }
 
     @MainActor

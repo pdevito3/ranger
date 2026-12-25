@@ -85,7 +85,7 @@ struct HostEditor: View {
                     Section {
                         Toggle("Allow container actions", isOn: $controlsEnabled)
                     } footer: {
-                        Text("Allow this device to start, stop and restart Docker containers. File access follows the SSH account’s permissions.")
+                        Text("Allow this device to start, stop and restart Docker containers, and to delete unused Docker data. File access follows the SSH account’s permissions.")
                     }
                 } else {
                     Section {

@@ -352,7 +352,7 @@ private final class SSHFrames: ChannelInboundHandler {
     private func waitForFrame(on loop: EventLoop) {
         idle?.cancel()
         idle = loop.scheduleTask(in: Self.longestPause) { [result] in
-            result.fail(RangerError("The server stopped sending readings."))
+            result.fail(RangerError("The server stopped answering."))
         }
     }
 

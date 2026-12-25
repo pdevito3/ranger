@@ -24,6 +24,8 @@ SYSTEMS = {
     "ubuntu": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
     "flaky": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
     "cleanup": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
+    "recreated": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
+    "busy": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
 }
 
 
@@ -67,7 +69,40 @@ class Image(NamedTuple):
     containers: list
 
 
-LOG_READS = itertools.count(1)
+LOG_START = time.time()
+STORED_LINES = 200
+SECONDS_PER_LINE = 3
+SECONDS_PER_BUSY_LINE = 0.005
+
+
+def log_lines(container, number, last, interval):
+    steps = STORED_LINES + int((time.time() - LOG_START) / interval)
+    for step in range(max(1, steps - 5_000), steps + 1):
+        nanoseconds = int(LOG_START) * 10**9 + int(interval * 10**9) * (step - STORED_LINES) + number * 400_000_000
+        if nanoseconds > last:
+            text = f"{container.name} request {step} completed in {step * 7 % 90 + 3} ms"
+            if step % 50 == 4:
+                text = f"\x1b[33mWARN\x1b[0m {container.name} retried a slow query \udcff"
+            yield nanoseconds, number, text
+
+
+def log_frames(system, docker, logs):
+    containers = [next(container for container in docker.containers if container.id == log.split(",")[1]) for log in logs]
+    last = [int(log.split(",")[2].replace("-", "0")) for log in logs]
+    limit = 2000 if any(last) else 200
+    interval = SECONDS_PER_BUSY_LINE if system == "busy" else SECONDS_PER_LINE
+    for frame in itertools.count():
+        lines, state = [], []
+        for number, container in enumerate(containers):
+            if system == "recreated" and container.name in ("jellyfin", "portainer_agent") and frame > 2:
+                state.append(f"failed {number} Error response from daemon: No such container: {container.id}")
+                continue
+            new = list(log_lines(container, number, last[number], interval))
+            last[number] = new[-1][0] if new else last[number]
+            lines += new
+            state.append(f"mark {number} {last[number]} 1")
+        rows = [" ".join(map(str, line)) for line in sorted(lines)[-limit:]]
+        yield "\n".join(rows + state + ["frame=end"]) + "\n"
 
 
 def size(megabytes):
@@ -186,18 +221,6 @@ class AccountDocker:
             else:
                 yield f"status=0 part={part}\nTotal reclaimed space: {size(self.prune(part))}"
 
-    def logs(self, ids):
-        read = next(LOG_READS)
-        containers = [next(container for container in self.containers if container.id == id) for id in ids]
-        lines = []
-        for step in range(200 // len(containers)):
-            for number, container in enumerate(containers):
-                text = f"{container.name} request {step + 1} completed in {step * 7 % 90 + 3} ms"
-                if step == 3:
-                    text = f"\x1b[33mWARN\x1b[0m {container.name} retried a slow query, read {read}"
-                lines.append(f"2026-01-01T00:{step // 60:02}:{step % 60:02}.{number:09}Z {number} {text}")
-        return "\n".join(lines) + " \udcff\n"
-
     def control(self, action, ids):
         for container in (container for id in ids for container in self.containers if container.id == id):
             if action == "start" and container.name == "nightly-backup":
@@ -248,9 +271,9 @@ def frames(system, docker):
 DOCKERS = {system: AccountDocker() for system in SYSTEMS}
 
 
-async def stream(process):
+async def stream(process, frames):
     system = process.get_extra_info("username")
-    for number, frame in enumerate(frames(system, DOCKERS[system])):
+    for number, frame in enumerate(frames):
         if system == "flaky" and number == 4:
             process.get_extra_info("connection").abort()
         if process.channel.is_closing():
@@ -283,7 +306,6 @@ async def handle(process):
         return
     docker = DOCKERS[process.get_extra_info("username")]
     action = re.search(r"^output=\$\(without_lock docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1\)$", process.command, re.MULTILINE)
-    logged = re.search(r"^for id in((?: [0-9a-f]{64})+); do$", process.command, re.MULTILINE)
     if docker.is_cleaning and "flock " in process.command:
         process.stdout.write("Welcome\nranger-docker-locked\n")
         process.exit(0)
@@ -313,11 +335,11 @@ async def handle(process):
         docker.is_cleaning = False
         process.stdout.write("\n".join(docker.cleanup(process.command)) + "\n")
         process.exit(0)
-    elif "# ranger-logs-v1" in process.command and logged:
-        process.stdout.write(docker.logs(logged[1].split()))
-        process.exit(0)
+    elif "# ranger-logs-v2" in process.command:
+        logs = re.search(r"^logs='(.+)'$", process.command, re.MULTILINE)[1].split()
+        await stream(process, log_frames(process.get_extra_info("username"), docker, logs))
     elif "# ranger-sample-v1" in process.command:
-        await stream(process)
+        await stream(process, frames(process.get_extra_info("username"), docker))
     else:
         process.exit(1)
 

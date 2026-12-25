@@ -7,6 +7,8 @@ struct RangerApp: App {
     @Environment(\.scenePhase) private var phase
     private let refreshID = "com.paul.ranger.refresh"
 
+    init() { LogExport.removeFiles() }
+
     var body: some Scene {
         WindowGroup {
             RangerHome().environmentObject(store)

@@ -93,4 +93,24 @@ final class LiveConnectionTests: XCTestCase {
         let lost = await reason { _ = try await SSHMonitor.cleanUp(CleanupRequest([.buildCache], host: flaky)) }
         XCTAssertEqual(lost, "The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
     }
+
+    func testLogsContinueInANewConnection() async throws {
+        let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let host = try Host.ssh(id: UUID(), name: "Fixture", address: "127.0.0.1", username: "ranger", port: 18766, fingerprint: pin, controlsEnabled: false)
+        try Credentials.save("simulator-only", for: host.credentialKey)
+        defer { Credentials.remove(host.credentialKey) }
+        let container = ManagedContainer(id: String(repeating: "1", count: 64), name: "web", image: "web", state: "running")
+        var logs = ContainerLogs()
+        for _ in 1...2 {
+            let known = logs.lines.count
+            for try await frame in try SSHMonitor.logs(of: [container], after: logs, on: host) {
+                logs.append(frame)
+                if logs.lines.count > max(known, 200) { break }
+            }
+        }
+        let steps = logs.lines.compactMap { $0.text.firstMatch(of: #/request (\d+)/#).flatMap { Int($0.1) } }
+        XCTAssertGreaterThan(steps.count, 190)
+        XCTAssertEqual(steps, Array(Set(steps)).sorted())
+        XCTAssertEqual(logs.lines.map(\.time), Array(Set(logs.lines.map(\.time))).sorted())
+    }
 }

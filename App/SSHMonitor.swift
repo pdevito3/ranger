@@ -34,8 +34,11 @@ enum SSHMonitor {
         try DockerSystem(await run(DockerSystem.script, on: host, seconds: 75))
     }
 
-    static func logs(of containers: [ManagedContainer], on host: Host) async throws -> ContainerLogs {
-        try ContainerLogs(await run(ContainerLogs.script(ids: containers.map(\.id)), on: host), names: containers.map(\.name))
+    static func logs(of containers: [ManagedContainer], after logs: ContainerLogs,
+                     on host: Host) throws -> AsyncMapSequence<AsyncThrowingStream<String, Error>, ContainerLogs.Frame> {
+        let command = try logs.script(for: containers), login = try login(to: host)
+        return SSHConnection.frames(of: command, url: host.url, password: login.password, fingerprint: login.pin)
+            .map { ContainerLogs.Frame($0, from: containers) }
     }
 
     static func perform(_ action: ContainerAction, on containers: [ManagedContainer], host: Host) async throws {
@@ -64,8 +67,12 @@ enum SSHMonitor {
     }
 
     private static func run(_ command: String, on host: Host, seconds: Int64 = 30) async throws -> String {
+        let login = try login(to: host)
+        return try await SSHConnection.run(command, url: host.url, password: login.password, fingerprint: login.pin, timeout: .seconds(seconds))
+    }
+
+    private static func login(to host: Host) throws -> (password: String, pin: String) {
         guard host.isSSH, let pin = host.fingerprint else { throw RangerError("Select a verified SSH host.") }
-        return try await SSHConnection.run(command, url: host.url, password: Credentials.read(host.credentialKey),
-                                           fingerprint: pin, timeout: .seconds(seconds))
+        return (try Credentials.read(host.credentialKey), pin)
     }
 }
