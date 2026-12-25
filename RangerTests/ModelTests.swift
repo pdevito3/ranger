@@ -159,7 +159,8 @@ struct ModelTests {
         """
         let hosts = try JSONDecoder().decode([WidgetHostSummary].self, from: Data(json.utf8))
         let nas = try #require(hosts.first)
-        #expect(nas.temperatureCelsius == 41 && nas.alertCount == 2 && nas.endpoint?.token == "widget-token")
+        #expect(nas.temperatureCelsius == 41 && nas.alertCount == 2)
+        #expect(nas.endpoint == .collector(CollectorEndpoint(url: try #require(URL(string: "https://nas.example")), token: "widget-token")))
         #expect(nas.id == nil && nas.cpuPercent == nil && nas.network == nil)
         #expect(WidgetContent(cache: .success(hosts), choice: nil) == .server(nas))
         #expect(hosts.last?.health(at: .now) == .offline)
@@ -182,15 +183,16 @@ struct ModelTests {
                              cpuPercent: 12, network: Throughput(down: 1, up: 2), diskIO: Throughput(down: 3, up: 4))
         let snapshot = Snapshot(sample: sample, history: [], alerts: ["Hot"], containers: [], controlsEnabled: false,
                                 containersError: nil, system: SystemInfo(osID: "debian", cores: 4, memoryBytes: 8, diskBytes: 9, uptimeSeconds: 60))
-        let published = WidgetHostSummary(host: host, snapshot: snapshot, isOffline: false, endpoint: nil)
+        let endpoint = WidgetEndpoint.ssh(SSHEndpoint(url: host.url, fingerprint: "SHA256:A", credentialKey: host.credentialKey))
+        let published = WidgetHostSummary(id: host.id, name: host.name, snapshot: snapshot, isOffline: false, endpoint: endpoint)
         let received = try JSONDecoder().decode(WidgetHostSummary.self, from: JSONEncoder().encode(published))
         #expect(received == WidgetHostSummary(
             name: "NAS", observedAt: Date(timeIntervalSince1970: 100), isOffline: false, temperatureCelsius: 41, alertCount: 1,
-            freshnessWindow: 90, id: host.id, osID: "debian", cpuPercent: 12, memoryPercent: 34, diskPercent: 17, cores: 4,
+            endpoint: endpoint, freshnessWindow: 90, id: host.id, osID: "debian", cpuPercent: 12, memoryPercent: 34, diskPercent: 17, cores: 4,
             memoryBytes: 8, diskBytes: 9, uptimeSeconds: 60, load: 0.5,
             network: Throughput(down: 1, up: 2), diskIO: Throughput(down: 3, up: 4)))
 
-        let unread = WidgetHostSummary(host: host, snapshot: nil, isOffline: false, endpoint: nil)
+        let unread = WidgetHostSummary(id: host.id, name: host.name, snapshot: nil, isOffline: false, endpoint: nil)
         #expect(unread.health(at: .now) == .unknown && unread.cpuPercent == nil && unread.temperatureCelsius == nil)
     }
 

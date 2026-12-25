@@ -1,12 +1,38 @@
 import Foundation
 
-struct WidgetEndpoint: Codable, Equatable {
+struct CollectorEndpoint: Codable, Equatable {
     let url: URL
     let token: String
 }
 
+struct SSHEndpoint: Codable, Equatable {
+    let url: URL
+    let fingerprint: String
+    let credentialKey: UUID
+}
+
+enum WidgetEndpoint: Codable, Equatable {
+    case collector(CollectorEndpoint)
+    case ssh(SSHEndpoint)
+
+    init(from decoder: Decoder) throws {
+        if let collector = try? CollectorEndpoint(from: decoder) {
+            self = .collector(collector)
+        } else {
+            self = .ssh(try SSHEndpoint(from: decoder))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        switch self {
+        case .collector(let endpoint): try endpoint.encode(to: encoder)
+        case .ssh(let endpoint): try endpoint.encode(to: encoder)
+        }
+    }
+}
+
 struct WidgetHostSummary: Codable, Equatable {
-    let name: String
+    var name: String
     let observedAt: Date?
     private(set) var isOffline: Bool
     let temperatureCelsius: Double?
@@ -60,6 +86,18 @@ struct WidgetHostSummary: Codable, Equatable {
                           temperatureCelsius: sample.temperature, alertCount: sample.alertCount, endpoint: endpoint,
                           freshnessWindow: sample.freshFor, id: id, osID: osID, memoryPercent: sample.memoryPercent,
                           diskPercent: sample.diskPercent, load: sample.load)
+    }
+}
+
+extension WidgetHostSummary {
+    init(id: UUID?, name: String, snapshot: Snapshot?, isOffline: Bool, endpoint: WidgetEndpoint?) {
+        let sample = snapshot?.sample, system = snapshot?.system
+        self.init(name: name, observedAt: sample.map { Date(timeIntervalSince1970: $0.timestamp) }, isOffline: isOffline,
+                  temperatureCelsius: sample?.temperature, alertCount: snapshot?.alerts.count ?? 0, endpoint: endpoint,
+                  freshnessWindow: sample?.freshFor, id: id, osID: system?.osID, cpuPercent: sample?.cpuPercent,
+                  memoryPercent: sample?.memoryPercent, diskPercent: sample?.diskPercent, cores: system?.cores,
+                  memoryBytes: system?.memoryBytes, diskBytes: system?.diskBytes, uptimeSeconds: system?.uptimeSeconds,
+                  load: sample?.load, network: sample?.network, diskIO: sample?.diskIO)
     }
 }
 

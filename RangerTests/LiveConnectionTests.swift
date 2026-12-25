@@ -21,6 +21,22 @@ final class LiveConnectionTests: XCTestCase {
         XCTAssertEqual(uptimes[2] - uptimes[0], 4, accuracy: 1)
     }
 
+    func testOneSampleHasEveryValueAndEndsAtItsLimit() async throws {
+        let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let endpoint = SSHEndpoint(url: try Host.sshURL(address: "127.0.0.1", username: "ranger", port: 18766), fingerprint: pin, credentialKey: UUID())
+        let sample = try await SSHMonitor.sample(of: endpoint, password: "simulator-only", within: .seconds(20))
+        XCTAssertNotNil(sample.reading.cpuPercent)
+        XCTAssertNotNil(sample.reading.network)
+        XCTAssertTrue(sample.containers.count == 7 && sample.system.osID == "debian")
+
+        do {
+            _ = try await SSHMonitor.sample(of: endpoint, password: "simulator-only", within: .seconds(1))
+            XCTFail("Two frames take 2 seconds")
+        } catch {
+            XCTAssertEqual(error as? RangerError, SSHConnection.timedOut)
+        }
+    }
+
     func testOnlyARefusedPasswordNeedsNewSettings() async throws {
         for (username, password, needsNewSettings) in [("ranger", "wrong", true), ("flaky", "simulator-only", false)] {
             do {
