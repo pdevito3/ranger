@@ -143,6 +143,12 @@ private struct HostLogs: View {
         .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter logs")
         .onChange(of: isSearching) { isSettling = followsEnd }
         .onKeyboardMove { isKeyboardMoving = $0 }
+        .task(id: isKeyboardMoving) {
+            // iOS does not always report the end of a keyboard movement.
+            guard isKeyboardMoving else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { isKeyboardMoving = false }
+        }
         .autocorrectionDisabled().textInputAutocapitalization(.never)
         .keepsToolbarDuringSearch()
         .task(id: session) { if session.isRunning { await follow() } }
@@ -275,9 +281,8 @@ private struct EndOfScroll: ViewModifier {
             place = new
         }
         .task(id: Rest(place: place, isSettling: isSettling, isKeyboardMoving: isKeyboardMoving)) {
-            guard isSettling else { return }
-            // iOS does not always report the end of a keyboard movement, so this wait has a limit too.
-            try? await Task.sleep(for: .milliseconds(isKeyboardMoving ? 2_000 : 400))
+            guard isSettling, !isKeyboardMoving else { return }
+            try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             scrollToEnd()
             // If this scroll moves the page, a new task starts and waits again.

@@ -648,6 +648,10 @@ final class RangerUITests: XCTestCase {
             XCTAssertTrue(newestLogLine(in: app).isHittable, app.debugDescription)
             waitForNewLine()
         }
+        app.swipeDown()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(5)
+        XCTAssertTrue(latest.exists, "A scroll after a filter must hold")
 
         app.terminate()
         app.launch()
