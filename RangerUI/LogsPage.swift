@@ -93,6 +93,7 @@ private struct HostLogs: View {
     @State private var feed = LogFeed.connecting(failure: nil)
     @State private var query = ""
     @State private var followsEnd = true
+    @State private var isScrolling = !EndOfScroll.knowsPhases
     @State private var copied: Copied?
     @State private var shared: SharedFile?
     @State private var shareFailure: String?
@@ -110,14 +111,16 @@ private struct HostLogs: View {
                     VStack(spacing: 10) { content(shown) }
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .top)
-                        .modifier(EndOfScroll(isFollowed: $followsEnd))
+                        .modifier(EndOfScroll(isFollowed: $followsEnd, isScrolling: isScrolling) { scroll.scrollTo(Self.end, anchor: .bottom) })
                         .id(Self.end)
                 }
                 .defaultScrollAnchor(.bottom)
                 .hardTopEdge()
+                .onScrolling { isScrolling = $0 }
                 .onChange(of: shown.last?.id) { if followsEnd { scroll.scrollTo(Self.end, anchor: .bottom) } }
                 // A filter replaces most lines, and the old position has no meaning then. A new view starts at the end.
                 .id(query)
+                .onChange(of: query) { isScrolling = !EndOfScroll.knowsPhases }
                 .overlay(alignment: .bottomTrailing) {
                     if !followsEnd, !shown.isEmpty {
                         Button("Latest", systemImage: "arrow.down") { withAnimation { scroll.scrollTo(Self.end, anchor: .bottom) } }
@@ -237,7 +240,18 @@ private struct EndOfScroll: ViewModifier {
         let hidden: CGFloat
     }
 
+    private struct Rest: Equatable {
+        let place: Place
+        let isFollowed: Bool
+        let isScrolling: Bool
+    }
+
+    /// Before iOS 18, a scroll by the user is only visible as a change of the position.
+    static var knowsPhases: Bool { if #available(iOS 18, *) { true } else { false } }
+
     @Binding var isFollowed: Bool
+    let isScrolling: Bool
+    let scrollToEnd: () -> Void
     @State private var place = Place(height: 0, pageHeight: 0, hidden: 0)
 
     func body(content: Content) -> some View {
@@ -246,13 +260,19 @@ private struct EndOfScroll: ViewModifier {
             return Place(height: content.size.height, pageHeight: pageHeight, hidden: content.frame(in: .scrollView).maxY - pageHeight)
         } action: { new in
             let isAtEnd = new.hidden < 24
-            let userScrolledUp = new.height == place.height && new.pageHeight == place.pageHeight && new.hidden > place.hidden
+            let userScrolledUp = isScrolling && new.height == place.height && new.pageHeight == place.pageHeight && new.hidden > place.hidden
             if isAtEnd {
                 isFollowed = true
             } else if userScrolledUp {
                 isFollowed = false
             }
             place = new
+        }
+        // The keyboard and the search field move the page in steps, and a scroll before the last step has no effect.
+        .task(id: Rest(place: place, isFollowed: isFollowed, isScrolling: isScrolling)) {
+            guard isFollowed, !isScrolling, place.hidden > 1 else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+            if !Task.isCancelled { scrollToEnd() }
         }
     }
 }
@@ -261,6 +281,11 @@ private extension View {
     @ViewBuilder
     func keepsToolbarDuringSearch() -> some View {
         if #available(iOS 17.1, *) { searchPresentationToolbarBehavior(.avoidHidingContent) } else { self }
+    }
+
+    @ViewBuilder
+    func onScrolling(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) { onScrollPhaseChange { _, phase in action(phase != .idle) } } else { self }
     }
 
     @ViewBuilder

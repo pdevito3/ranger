@@ -139,8 +139,10 @@ final class RangerUITests: XCTestCase {
 
     @MainActor
     private func newestLogLine(in app: XCUIApplication) -> XCUIElement {
-        let lines = app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' completed in '"))
-        return lines.element(boundBy: lines.count - 1)
+        // The number of lines on the page can change between two queries, so one snapshot gives the label.
+        func labels(_ element: XCUIElementSnapshot) -> [String] { [element.label] + element.children.flatMap(labels) }
+        let lines = ((try? app.snapshot()).map(labels) ?? []).filter { $0.contains(" completed in ") }
+        return app.staticTexts[lines.last ?? "no log line"].firstMatch
     }
 
     @MainActor
@@ -610,18 +612,25 @@ final class RangerUITests: XCTestCase {
         sleep(8)
         XCTAssertEqual(newestLogLine(in: app).label, newest, "A pause must hold the lines")
         capture("Paused logs")
+        app.searchFields["Filter logs"].tap()
+        sleep(1)
+        endSearch(in: app)
+        sleep(2)
+        capture("Paused logs after an empty filter")
+        XCTAssertFalse(latest.exists, "The search field must not move the page")
+        XCTAssertLessThanOrEqual(newestLogLine(in: app).frame.maxY, state.frame.minY, "The newest line must be completely visible")
         pause.tap()
         waitForState("Live")
         waitForNewLine()
 
-        for text in ["retried", "no line has this text"] {
-            search(text, for: "Filter logs", in: app)
+        for text in ["", "retried", "no line has this text", ""] {
+            if text.isEmpty { app.searchFields["Filter logs"].tap() } else { search(text, for: "Filter logs", in: app) }
             sleep(1)
-            capture("Log filter " + text)
+            capture("Log filter '\(text)'")
             endSearch(in: app)
             sleep(2)
-            capture("Logs after the filter " + text)
-            XCTAssertFalse(latest.exists, "The page must return to the newest line after the filter " + text)
+            capture("Logs after the filter '\(text)'")
+            XCTAssertFalse(latest.exists, "The page must return to the newest line after the filter '\(text)'")
             XCTAssertTrue(newestLogLine(in: app).isHittable, app.debugDescription)
             waitForNewLine()
         }
