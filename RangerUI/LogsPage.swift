@@ -95,7 +95,7 @@ private struct HostLogs: View {
     @State private var followsEnd = true
     @State private var isSearching = false
     @State private var isSettling = false
-    @State private var isKeyboardMoving = false
+    @State private var keyboard = KeyboardMovement()
     @State private var shortenings = 0
     @State private var copied: Copied?
     @State private var shared: SharedFile?
@@ -114,7 +114,7 @@ private struct HostLogs: View {
                     VStack(spacing: 10) { content(shown) }
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .top)
-                        .modifier(EndOfScroll(isFollowed: $followsEnd, isSettling: $isSettling, isKeyboardMoving: isKeyboardMoving) { scroll.scrollTo(Self.end, anchor: .bottom) })
+                        .modifier(EndOfScroll(isFollowed: $followsEnd, isSettling: $isSettling, keyboard: keyboard) { scroll.scrollTo(Self.end, anchor: .bottom) })
                         .id(Self.end)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -142,13 +142,7 @@ private struct HostLogs: View {
         }
         .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter logs")
         .onChange(of: isSearching) { isSettling = followsEnd }
-        .onKeyboardMove { isKeyboardMoving = $0 }
-        .task(id: isKeyboardMoving) {
-            // iOS does not always report the end of a keyboard movement.
-            guard isKeyboardMoving else { return }
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { isKeyboardMoving = false }
-        }
+        .background { KeyboardObserver(keyboard: keyboard) }
         .autocorrectionDisabled().textInputAutocapitalization(.never)
         .keepsToolbarDuringSearch()
         .task(id: session) { if session.isRunning { await follow() } }
@@ -246,6 +240,28 @@ private struct HostLogs: View {
     }
 }
 
+/// An open menu loads the keyboard again when the page updates, and iOS then reports a new movement.
+/// If the page reads this state in its own body, that repeats without an end.
+@Observable
+private final class KeyboardMovement {
+    var isActive = false
+}
+
+private struct KeyboardObserver: View {
+    let keyboard: KeyboardMovement
+
+    var body: some View {
+        Color.clear
+            .onKeyboardMove { keyboard.isActive = $0 }
+            .task(id: keyboard.isActive) {
+                // iOS does not always report the end of a keyboard movement.
+                guard keyboard.isActive else { return }
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { keyboard.isActive = false }
+            }
+    }
+}
+
 private struct EndOfScroll: ViewModifier {
     private struct Place: Equatable {
         let height: CGFloat
@@ -262,7 +278,7 @@ private struct EndOfScroll: ViewModifier {
     @Binding var isFollowed: Bool
     /// The search field moves the page when it opens or closes, and that is not a scroll by the user.
     @Binding var isSettling: Bool
-    let isKeyboardMoving: Bool
+    let keyboard: KeyboardMovement
     let scrollToEnd: () -> Void
     @State private var place = Place(height: 0, pageHeight: 0, hidden: 0)
 
@@ -280,8 +296,8 @@ private struct EndOfScroll: ViewModifier {
             }
             place = new
         }
-        .task(id: Rest(place: place, isSettling: isSettling, isKeyboardMoving: isKeyboardMoving)) {
-            guard isSettling, !isKeyboardMoving else { return }
+        .task(id: Rest(place: place, isSettling: isSettling, isKeyboardMoving: keyboard.isActive)) {
+            guard isSettling, !keyboard.isActive else { return }
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             scrollToEnd()
