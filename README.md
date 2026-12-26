@@ -57,7 +57,7 @@ Enable alert notifications in Settings. A high-temperature alert requires observ
 
 ## Alerts while Ranger is closed
 
-iOS decides when Ranger can check a server in the background, so its own alerts can come late. A server can run the Ranger alert sender, a container with the label `ranger.sender=1`. It sends alerts through Apple at any time. An alert from it says only that a server has news. Open Ranger for the details.
+iOS decides when Ranger can check a server in the background, so its own alerts can come late. A server can run the Ranger alert sender, a container with the label `ranger.sender=1`. It sends alerts through Apple at any time. The alert shows the name of the server and its problems, and asks iOS to read the widget again. Apple cannot read these details. The sender encrypts them for this phone, and a small extension of Ranger opens them. If the extension cannot open them, for example before the first unlock after a restart of the phone, the alert says only that a server has news.
 
 There is nothing to set up in the app. When alert notifications are on and Ranger finds the container, it registers this iPhone with `docker exec` over the SSH login of the server. It registers again once a day, and when the container or the address of the phone at Apple changes. It sends the address of the phone at Apple, the public key of the phone, the team and bundle ID of the app, and a random ID for the server. The private key stays in the Keychain of the phone. A new phone gets a test alert.
 

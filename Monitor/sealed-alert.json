@@ -1,0 +1,11 @@
+{
+  "privateKey": "OEeTPbIHcytLMaqRTFwE8gAA9bxy4cHB2t7/cekCZU4=",
+  "sealed": "2edugfuOdUgGmck+/MI1+SiDch10usFMDRcZXPNHR1Hss3n2iB5UkJO0X+VkJnbCi3lu3Q7tO2V/20pxjxra9f5ICpnOkS3ZC/OreBKRbJO64xF9aZRd36xqSEqmp6J9udwGKthtX5ekcpqihfHZ8DsGTOxY1Hin1kgAUq1wCoRmgpI7AcPGCjYnbg1LeP/1MpzPq8yGdnsfilIozVuxyCy6z3TtLDQDdrrktY/lnDWqoLn47HhEzrizRPA/KcneQXrGwRk=",
+  "alert": {
+    "server": "0F3E6C1A-5D0B-4C52-9A59-3B1A2C4D5E6F",
+    "problems": [
+      "web stopped with exit code 1",
+      "Temperature at or above 80°C for 300 seconds"
+    ]
+  }
+}
