@@ -391,7 +391,7 @@ def main():
             look = Look(time.time(), docker.containers(timeout), events, events_lost)
             if answered is False:
                 logging.warning("Docker answers again")
-            answered = True
+            answered, back = True, None
         except ERRORS as error:
             if answered is not False:
                 logging.warning("Docker does not answer, container alerts wait: %s", error)
