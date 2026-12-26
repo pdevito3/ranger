@@ -50,7 +50,7 @@ These cases give no alert:
 - One crash, if the restart policy starts the container again.
 - A container of `docker compose run`, or one that ends with an error before a sample sees it running.
 
-An alert opens when two samples in a row show the problem. One news item has all open problems. "All is OK again" follows when no problem is left and the last one stayed away for 5 minutes. This time doubles each time that the same problem comes back, up to 1 hour. After a day without the problem, it is 5 minutes again. If a reading is missing or Docker does not answer, its alerts stay as they are.
+An alert opens when two samples in a row show the problem. One news item has all open problems, also one that went away a short time ago and can come back. "All is OK again" follows when no problem is left and the last one stayed away for 5 minutes. This time doubles each time that the same problem comes back, up to 1 hour. After a day without the problem, it is 5 minutes again. If a reading is missing or Docker does not answer, its alerts stay as they are.
 
 A stop in the last minute before a shutdown of Docker looks like a part of that shutdown. If the container is still off after the restart, the monitor reports it. Docker remembers only its last 256 events. If you stop a container while the monitor is off, the monitor can report that stop later.
 

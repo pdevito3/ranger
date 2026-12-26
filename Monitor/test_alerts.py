@@ -97,6 +97,9 @@ class Phases(unittest.TestCase):
         self.assertEqual(self.run_steps(["a", "a", "ab", "ab"] + ["b"] * 12 + [""] * 11),
                          [(30, ["A"]), (90, ["A", "B"]), (480 + 300, [])])
 
+    def test_news_lists_a_problem_that_can_come_back(self):
+        self.assertEqual(self.run_steps(["a", "a", "b", "b"] + ["ab"] * 3), [(30, ["A"]), (90, ["A", "B"])])
+
     def test_flapping_makes_few_alerts(self):
         day = ["a" if number * 30 % 900 < 90 else "" for number in range(2880)]
         self.assertEqual(len(self.run_steps(day)), 5)

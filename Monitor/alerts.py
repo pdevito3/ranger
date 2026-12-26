@@ -143,6 +143,6 @@ def step(tracked, problems, now, unknown=()):
             alert.phase, alert.since, closed = "closed", now, True
         elif alert.phase == "closed" and now - alert.since >= DAY:
             del tracked[key]
-    if opened:
-        return [alert.text for alert in tracked.values() if alert.phase == "open"]
-    return [] if closed and not any(alert.phase in ("open", "clearing") for alert in tracked.values()) else None
+    # A problem that is clearing can come back without news, so the news must still list it.
+    current = [alert.text for alert in tracked.values() if alert.phase in ("open", "clearing")]
+    return current if opened or closed and not current else None
