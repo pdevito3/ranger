@@ -70,6 +70,19 @@ class ContainerRules(unittest.TestCase):
         alerts.forget_shutdown(self.memory, self.now)
         self.assertEqual(self.look("exited"), [])
 
+    def test_update_with_a_look_between_the_old_and_the_new_container(self):
+        self.look("running")
+        self.assertEqual(self.look(None), [])
+        self.assertEqual(self.look(None), [])
+        crash = Event("2", self.now, "die", exit=1)
+        self.assertEqual(self.look("exited", crash, ident="2"), ["web stopped with exit code 1"])
+
+    def test_name_that_is_gone_for_long_is_forgotten(self):
+        self.look("running")
+        self.look(None)
+        self.assertEqual(self.look(None, after=alerts.GONE_SECONDS), [])
+        self.assertEqual(self.memory, {})
+
     def test_not_a_service(self):
         self.assertEqual(self.look("exited"), [])
         self.assertEqual(self.look("exited", self.event("die", exit=127)), [])

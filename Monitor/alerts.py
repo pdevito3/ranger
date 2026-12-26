@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 LOOP_SECONDS, LOOP_CRASHES = 600, 3
+GONE_SECONDS = 600
 SHUTDOWN = 60
 HOLD, LONGEST_HOLD, DAY = 300, 3600, 86400
 
@@ -48,6 +49,7 @@ class Seen:
     asked: float | None = None
     exit: int | None = None
     crashes: list = field(default_factory=list)
+    last_look: float = 0
 
     def apply(self, event):
         """Docker can report an event a second time. The result must stay the same."""
@@ -90,6 +92,7 @@ def check_containers(memory, look):
             continue
         old = by_id.get(container.id) or memory.get(container.name)
         seen = old if old and old.id == container.id else Seen(container.id, ran=bool(old and old.ran))
+        seen.last_look = look.at
         kept[container.name] = seen
         for event in look.events:
             if event.container == container.id:
@@ -99,6 +102,10 @@ def check_containers(memory, look):
             # A crash of an unhealthy container is a new problem, not a new text for the old one.
             key = "container:" + container.name + (":health" if text == "is unhealthy" else "")
             problems.append(Problem(key, f"{container.name} {text}"))
+    for name, seen in memory.items():
+        # An update removes the old container before the new one has its name.
+        if name not in kept and seen.ran and abs(look.at - seen.last_look) < GONE_SECONDS:
+            kept[name] = Seen(id="", ran=True, last_look=seen.last_look)
     return kept, problems
 
 
