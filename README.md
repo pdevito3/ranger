@@ -63,7 +63,7 @@ There is nothing to set up in the app. When alert notifications are on and Range
 
 **Settings** shows the state of each server: if alerts are on, what the sender cannot read, or why Apple refused the test alert. While the sender runs, Ranger makes no alert of its own for containers, disk usage and high temperature, unless the sender cannot read that value, Apple refused the phone, or the phone could not renew its registration for two days. Ranger also reports a container that restarts, because the sender reports only restarts after a failure. If the sender stops, Ranger makes these alerts again and says that the sender does not run. Tap an alert to open its server.
 
-When you remove a server or change its address or account, Ranger first tells the sender to forget the phone, and then deletes the login. If the server is off at that time, its sender can continue to send alerts. To stop them, add the server and remove it again.
+When you remove a server or change its address or account, Ranger first tells the sender to forget the phone, and then deletes the login. If the server is off at that time, its sender can continue to send alerts. After you remove a server, such an alert arrives without a sound and says that it is from a removed server. After you change the address, such an alert still shows the name of the entry. To stop them, add the server and remove it again.
 
 ## SFTP files
 

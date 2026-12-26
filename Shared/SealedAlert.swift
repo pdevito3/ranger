@@ -15,12 +15,18 @@ struct SealedAlert: Decodable, Equatable {
     }
 
     func content(for push: UNNotificationContent, servers: [WidgetHostSummary]) -> UNNotificationContent {
-        guard let server = servers.first(where: { $0.id == server }),
-              let content = push.mutableCopy() as? UNMutableNotificationContent else { return push }
-        content.title = server.name
-        content.body = if !problems.isEmpty { problems.joined(separator: "\n") }
-            else if test == true { "Alerts are on. This is a test." }
-            else { "All is OK again." }
+        guard let content = push.mutableCopy() as? UNMutableNotificationContent else { return push }
+        if let server = servers.first(where: { $0.id == server }) {
+            content.title = server.name
+            content.body = if !problems.isEmpty { problems.joined(separator: "\n") }
+                else if test == true { "Alerts are on. This is a test." }
+                else { "All is OK again." }
+        } else {
+            // To hide a push completely, an app needs an entitlement that Apple gives on request.
+            content.body = "A server that you removed from Ranger still sends alerts. To stop them, add the server and remove it again."
+            content.sound = nil
+            content.interruptionLevel = .passive
+        }
         return content
     }
 }

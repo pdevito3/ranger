@@ -61,6 +61,12 @@ struct SealedAlertTests {
         #expect(try shown(#"{"server":"\#(Self.attic)","problems":[],"test":true}"#).body == "Alerts are on. This is a test.")
     }
 
+    @Test func anAlertOfARemovedServerIsQuietAndNamesNoServer() throws {
+        let alert = try shown(#"{"server":"\#(UUID())","problems":["web stopped with exit code 1"]}"#)
+        #expect(alert.title == "Ranger" && alert.body.hasPrefix("A server that you removed from Ranger still sends alerts."))
+        #expect(alert.sound == nil && alert.interruptionLevel == .passive)
+    }
+
     @Test func theKeyOfThisPhoneOpensAnAlertAndTheGeneralTextStaysForOthers() throws {
         let before = try WidgetCache.read()
         defer { try? WidgetCache.write(before) }
