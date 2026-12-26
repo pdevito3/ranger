@@ -13,6 +13,7 @@ final class FleetStore: ObservableObject {
     @Published private(set) var cleanupResults: [UUID: CleanupResult] = [:]
     @Published private(set) var commandFailures: [CommandFailure] = []
     @Published private(set) var visit: ServerVisit?
+    let alertRegistrar = AlertRegistrar()
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
     private var collectorEndpoints: [URL: CollectorEndpoint] = [:]
@@ -91,7 +92,7 @@ final class FleetStore: ObservableObject {
         stopFeed(key)
         if let old, !sameEndpoint { forgetStatus(old) }
         persist()
-        if let old, !sameEndpoint { Credentials.remove(old.credentialKey) }
+        if let old, !sameEndpoint { alertRegistrar.removeLogin(of: old) }
         record("Saved server configuration")
         Task { await refresh(host) }
     }
@@ -99,7 +100,7 @@ final class FleetStore: ObservableObject {
     func remove(_ item: Host) {
         guard let index = hosts.firstIndex(where: { $0.id == item.id }) else { return }
         let host = hosts.remove(at: index)
-        Credentials.remove(host.credentialKey)
+        alertRegistrar.removeLogin(of: host)
         stopFeed(host.id)
         forgetStatus(host)
         persist()
@@ -123,6 +124,7 @@ final class FleetStore: ObservableObject {
     func startLive() {
         guard !isLive else { return }
         isLive = true
+        alertRegistrar.start()
         for host in hosts {
             stopFeed(host.id)
             Task { await refresh(host) }
@@ -205,7 +207,8 @@ final class FleetStore: ObservableObject {
     private func observe(_ sample: ServerSample, of host: Host) -> Snapshot? {
         histories[host.id, default: LocalHistory()].observe(
             sample.reading, system: sample.system, containers: sample.containers, containersError: sample.containersError,
-            controlsEnabled: host.sshControlsEnabled == true, at: Date().timeIntervalSince1970)
+            controlsEnabled: host.sshControlsEnabled == true, expectsAlertSender: alertRegistrar.registration(of: host) != nil,
+            at: Date().timeIntervalSince1970)
         let status = histories[host.id]?.snapshot
         if let reading = status?.sample { liveReadings[host.id, default: LiveReadings()].append(reading) }
         return status
@@ -215,7 +218,8 @@ final class FleetStore: ObservableObject {
         guard let status else { return }
         snapshots[host.id] = status
         if errors[host.id] != nil { errors[host.id] = nil }
-        var alerts = status.alerts
+        if isLive { alertRegistrar.update(host, with: status.inventory) }
+        var alerts = status.localAlerts(with: alertRegistrar.registration(of: host))
         if status.sample.isStale { alerts.append("Monitor samples are stale.") }
         guard schedule.isDue(.init(status), at: Date().timeIntervalSince1970) else { return }
         if host.isSSH { saveHistory(of: host) }
@@ -338,10 +342,17 @@ final class FleetStore: ObservableObject {
             if try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
                 lastAlerts = [:]
                 defaults.set(lastAlerts, forKey: "alertState")
+                alertRegistrar.start()
                 await refresh()
             }
         } catch { record("Notification authorization failed") }
     }
+
+    func serverAlerts(of host: Host) -> ServerAlerts {
+        alertRegistrar.state(of: host, inventory: errors[host.id] == nil ? snapshots[host.id]?.inventory : nil)
+    }
+
+    func turnOnAlerts(of host: Host) { alertRegistrar.tryAgain(host, with: snapshots[host.id]?.inventory) }
 
     func open(serverOfAlert identifier: String) {
         guard let host = hosts.first(where: { $0.id == UUID(uuidString: identifier) }) else { return }

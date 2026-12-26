@@ -5,6 +5,7 @@
 """Loopback SSH server for the simulator. Returns synthetic Linux readings."""
 
 import asyncio
+import base64
 import contextlib
 import itertools
 import json
@@ -26,7 +27,10 @@ SYSTEMS = {
     "cleanup": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
     "recreated": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
     "busy": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
+    "alerts": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
+    "refused": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
 }
+WORK = Path(sys.argv[1]).parent
 
 
 class Container:
@@ -41,6 +45,8 @@ class Container:
         if self.started:
             self.up = f"Up {max(2, int(time.monotonic() - self.started))} seconds"
         labels = {"org.opencontainers.image.title": self.name}
+        if self.name == "ranger":
+            labels["ranger.sender"] = "1"
         if self.project:
             labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.run_of or self.name,
                        "com.docker.compose.oneoff": str(bool(self.run_of)),
@@ -109,8 +115,36 @@ def size(megabytes):
     return f"{megabytes / 1000:.4g}GB" if megabytes >= 1000 else f"{megabytes:.4g}MB" if megabytes else "0B"
 
 
+class Sender:
+    """Answers as `ranger_monitor.py register` and `unregister` in the alert container, without Apple."""
+
+    def __init__(self, account):
+        self.account, self.phones, self.refusals = account, {}, int(account == "refused")
+
+    def answer(self, command, request):
+        request = json.loads(base64.b64decode(request, validate=True))
+        if command == "unregister":
+            self.phones.pop(request["server"], None)
+            answer = {}
+        else:
+            expected = {"server", "token", "key", "topic", "team", "environment"}
+            if (set(request) != expected or not re.fullmatch("[0-9a-f]{64}", request["token"])
+                    or len(base64.b64decode(request["key"], validate=True)) != 32 or request["environment"] != "sandbox"):
+                return "failed=The registration is not valid."
+            is_new = request["server"] not in self.phones
+            self.phones = {server: phone for server, phone in self.phones.items() if phone["token"] != request["token"]}
+            self.phones[request["server"]] = request
+            apple = {"status": 200, "reason": None}
+            if is_new and self.refusals:
+                self.refusals, apple = self.refusals - 1, {"status": 403, "reason": "InvalidProviderToken"}
+            answer = {"containers": True, "temperature": self.account != "refused", "disk": True, "apple": apple if is_new else None}
+        (WORK / f"phones-{self.account}.json").write_text(json.dumps(self.phones))
+        return json.dumps(answer)
+
+
 class AccountDocker:
-    def __init__(self):
+    def __init__(self, account):
+        self.sender = Sender(account)
         self.containers = [
             Container(1, "portainer_agent", "portainer/agent:2.33.5", "9001->9001", up="Up 10 hours", cpu=0.04, memory="18.4MiB"),
             Container(2, "jellyfin", "jellyfin/jellyfin:10.11", "8096->8096", "media", health="healthy", cpu=3.62, memory="612.8MiB"),
@@ -121,6 +155,8 @@ class AccountDocker:
             Container(6, "nightly-backup", "restic/restic:0.18.1", project="media", up=""),
             Container(7, "media-paperless-run-1", "ghcr.io/paperless-ngx/paperless-ngx:latest", project="media", up="", run_of="paperless"),
         ]
+        if account in ("alerts", "refused"):
+            self.containers.append(Container(8, "ranger", "ghcr.io/example/ranger-monitor:1", up="Up 2 days", cpu=0.02, memory="16.2MiB"))
         self.images = dict(enumerate([
             Image("codeberg.org/forgejo/forgejo", "16", 194, "2 weeks ago", [3]),
             Image("codeberg.org/forgejo/forgejo", "<none>", 193, "3 months ago", []),
@@ -239,6 +275,8 @@ def level(name, low, high, period):
 
 def frames(system, docker):
     os_id, os_name, uptime = SYSTEMS[system]
+    if system == "alerts":
+        docker.containers[-1].running = not (WORK / "stop-sender").exists()
     received = sent = read = written = busy = 0
     ticks, last = 1, time.monotonic()
     for frame in itertools.count():
@@ -268,7 +306,7 @@ def frames(system, docker):
         written += round(elapsed * level(system + " written", 20, 1_900, 60))
 
 
-DOCKERS = {system: AccountDocker() for system in SYSTEMS}
+DOCKERS = {system: AccountDocker(system) for system in SYSTEMS}
 
 
 async def stream(process, frames):
@@ -335,6 +373,16 @@ async def handle(process):
         docker.is_cleaning = False
         process.stdout.write("\n".join(docker.cleanup(process.command)) + "\n")
         process.exit(0)
+    elif "# ranger-alert-sender-v1" in process.command:
+        if not any(container.name == "ranger" and container.running for container in docker.containers):
+            process.stdout.write("ranger-sender-missing\n")
+            process.exit(0)
+            return
+        await asyncio.sleep(1)
+        for command, request in re.findall(r"tell (register|unregister) ([A-Za-z0-9+/=]+)", process.command):
+            answer = docker.sender.answer(command, request)
+        process.stdout.write(answer + "\n")
+        process.exit(0)
     elif "# ranger-logs-v2" in process.command:
         logs = re.search(r"^logs='(.+)'$", process.command, re.MULTILINE)[1].split()
         await stream(process, log_frames(process.get_extra_info("username"), docker, logs))
@@ -346,7 +394,7 @@ async def handle(process):
 
 async def main():
     key = asyncssh.generate_private_key("ssh-ed25519")
-    root = Path(sys.argv[1]).parent / "sftp"
+    root = WORK / "sftp"
     root.mkdir()
     (root / "device-notes.txt").write_text("fixture notes")
     (root / "reports").mkdir()

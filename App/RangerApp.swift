@@ -12,7 +12,7 @@ struct RangerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RangerHome().environmentObject(store)
+            RangerHome().environmentObject(store).environmentObject(store.alertRegistrar)
         }
         .onChange(of: phase, initial: true) { _, next in
             switch next {
@@ -20,14 +20,21 @@ struct RangerApp: App {
             case .background:
                 store.stopLive()
                 schedule()
+                #if targetEnvironment(simulator) && DEBUG
+                if SimulatorStandIn.token != nil { Task { await refreshInBackground() } }
+                #endif
             default: break
             }
         }
         .backgroundTask(.appRefresh(refreshID)) {
             await schedule()
-            await store.refresh()
-            await store.finishDeliveries()
+            await refreshInBackground()
         }
+    }
+
+    private func refreshInBackground() async {
+        await store.refresh()
+        await store.finishDeliveries()
     }
 
     private func schedule() {
