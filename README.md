@@ -55,6 +55,16 @@ The widget reads the server itself, so you do not have to open Ranger. It asks i
 
 Enable alert notifications in Settings. A high-temperature alert requires observations at or above 80 °C spanning five minutes. One cooler reading, a failed check, a missing reading, or an interval longer than two minutes breaks the streak. The same five-minute rule applies to memory usage at or above 90%. Disk usage at or above 90% raises an immediate alert. On an SSH host, a root file system at or above 90% also raises an alert when it is not the disk that the card shows. On SSH hosts with Docker inventory access, Ranger alerts when Docker reports a container as unhealthy, restarting or dead. Exited jobs and containers still starting their health checks do not trigger alerts.
 
+## Alerts while Ranger is closed
+
+iOS decides when Ranger can check a server in the background, so its own alerts can come late. A server can run the Ranger alert sender, a container with the label `ranger.sender=1`. It sends alerts through Apple at any time. An alert from it says only that a server has news. Open Ranger for the details.
+
+There is nothing to set up in the app. When alert notifications are on and Ranger finds the container, it registers this iPhone with `docker exec` over the SSH login of the server. It registers again once a day, and when the container or the address of the phone at Apple changes. It sends the address of the phone at Apple, the public key of the phone, the team and bundle ID of the app, and a random ID for the server. The private key stays in the Keychain of the phone. A new phone gets a test alert.
+
+**Settings** shows the state of each server: if alerts are on, what the sender cannot read, or why Apple refused the test alert. While the sender runs, Ranger makes no alert of its own for containers, disk usage and high temperature, unless the sender cannot read that value or Apple refused the phone. If the sender stops, Ranger makes these alerts again and says that the sender does not run. Tap an alert to open its server.
+
+When you remove a server or change its address or account, Ranger first tells the sender to forget the phone, and then deletes the login. If the server is off at that time, its sender can continue to send alerts. To stop them, add the server and remove it again.
+
 ## SFTP files
 
 Open an SSH host in **Metrics** and tap **Browse files** to start in the account’s SFTP directory. Tap a folder to navigate, or tap a regular file to download and share it or save it to Files. **Upload file** copies a file from the iOS document picker into the current folder. Uploads preserve existing files of the same name. An interrupted upload can leave a hidden `.ranger-*.part` file on the server. The SSH server must provide the SFTP subsystem.
