@@ -198,7 +198,7 @@ struct RangerSettings: View {
                     HStack {
                         Label("Alert notifications", systemImage: "bell.badge")
                         Spacer()
-                        Text(notificationLabel).font(.subheadline).foregroundStyle(.secondary)
+                        Text(notificationLabel).font(.subheadline).foregroundStyle(Color.secondary)
                     }
                 }
                 .disabled(notificationStatus == .authorized || notificationStatus == .provisional || notificationStatus == .ephemeral)
