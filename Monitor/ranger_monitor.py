@@ -372,8 +372,10 @@ def register(text):
     except ERRORS:
         containers = False
     reading = collect()
-    return dict(containers=containers, temperature=reading["temperature"] is not None,
-                disk=reading["diskPercent"] is not None, apple=answer and dict(status=answer[0], reason=answer[1]))
+    # Without a path, the reading is about the file system of the container.
+    disk = reading["diskPercent"] is not None and "RANGER_DISK_PATH" in os.environ
+    return dict(containers=containers, temperature=reading["temperature"] is not None, disk=disk,
+                apple=answer and dict(status=answer[0], reason=answer[1]))
 
 
 def unregister(text):

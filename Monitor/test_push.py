@@ -126,9 +126,13 @@ class Phones(unittest.TestCase):
         push.deliver(self.history, self.apple, self.now + 60 * minutes)
         return [message["problems"] for message in self.pushed()]
 
+    def test_answer_says_that_the_disk_of_the_server_is_readable(self):
+        with patch.dict(os.environ, RANGER_DISK_PATH="/"):
+            self.assertTrue(self.command("register")["disk"])
+
     def test_first_registration_sends_a_test_push(self):
         with patch.object(monitor, "collect", return_value=dict(temperature=None, diskPercent=0)):
-            self.assertEqual(self.command("register"), {"containers": False, "temperature": False, "disk": True,
+            self.assertEqual(self.command("register"), {"containers": False, "temperature": False, "disk": False,
                                                         "apple": {"status": 200, "reason": None}})
         request, = self.take_requests()
         headers, body = request["headers"], request["body"]
