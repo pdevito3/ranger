@@ -139,7 +139,7 @@ services:
       - ranger-docker
     mem_limit: 96m
     pids_limit: 32
-    restart: unless-stopped
+    restart: always
 
   # Gives ranger the container list and the events, and nothing else. A read-only socket does not limit that.
   ranger-docker:
@@ -160,7 +160,7 @@ services:
     networks:
       - ranger-docker
     mem_limit: 32m
-    restart: unless-stopped
+    restart: always
 
 networks:
   ranger-docker:
@@ -171,7 +171,7 @@ volumes:
 ```
 
 3. Set `RANGER_APNS_KEY` to the text of the `.p8` file and `RANGER_APNS_KEY_ID` to the 10 characters of the key ID. The key also works if a web form replaces its line ends with spaces, or removes them.
-4. Start the services. When Ranger registers your iPhone, a test alert arrives.
+4. Start the services. They use `restart: always`, because Docker does not start an `unless-stopped` container again after a crash of Docker itself. When Ranger registers your iPhone, a test alert arrives.
 
 Apple and other people who can see the push read only "One of your servers has news." The monitor encrypts the problems with a key that only your iPhone can use. A push shows at most 20 problems.
 
@@ -181,7 +181,7 @@ The monitor sends each iPhone only the latest news:
 | --- | --- |
 | 200 | It sends nothing more until the next news. |
 | 410, `BadDeviceToken` or `DeviceTokenNotForTopic` | It deletes the registration. Ranger can register the iPhone again. |
-| Any other answer | It logs the reason and tries again after 15 minutes. |
+| Any other answer, or a late one | It logs the reason and tries again after 15 minutes. |
 | No connection | It tries again at each sample. |
 
 The app runs `python /app/ranger_monitor.py register <base64 of JSON>` and `python /app/ranger_monitor.py unregister <base64 of JSON>`. The answer of `register` tells if the monitor can read the containers, the temperature and the disk. It also has the answer of Apple to the test push. The field `apple` is null if an earlier push already reached the iPhone, because then no test push goes out. Add each server only once in Ranger, because a new entry for the same iPhone replaces the old one.

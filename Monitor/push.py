@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from uuid import UUID
 
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -22,7 +22,9 @@ MOST_PROBLEMS, MOST_TEXT = 20, 2800  # Apple accepts 4096 bytes, and sealing and
 SIGNATURE_SECONDS = 2400  # Apple accepts a signature for an hour, and wants the same one for 20 minutes.
 WAIT_SECONDS = 900
 TEST_SECONDS = 30
+LATE = "Apple did not answer in time"
 STORE_SECONDS = 30 * 86400  # Apple stores the latest push for a phone that is off, for 30 days at most.
+SAME_PHONE = "server = ? AND token = ? AND key = ? AND topic = ? AND team = ? AND environment = ?"
 
 
 def decode(text):
@@ -120,13 +122,14 @@ class Apple:
                   *[f"header = {quoted(name + ': ' + value)}" for name, value in headers.items()]]
         try:
             done = subprocess.run(["curl", "--config", "-", "--http2", "--silent", "--show-error", "--max-time", "10",
-                                   "--write-out", "\n%{http_code}"],
+                                   "--write-out", "\n%{http_code} %{time_appconnect}"],
                                   input="\n".join(config), text=True, capture_output=True, timeout=15)
         except subprocess.TimeoutExpired:
-            return None, "No answer in 15 seconds"
+            return None, LATE
+        answer, _, result = done.stdout.rpartition("\n")
+        status, connected = result.split()
         if done.returncode:
-            return None, done.stderr.strip()
-        answer, _, status = done.stdout.rpartition("\n")
+            return None, LATE if float(connected) else done.stderr.strip()
         try:
             return int(status), json.loads(answer or "{}").get("reason")
         except (ValueError, AttributeError):
@@ -136,7 +139,7 @@ class Apple:
 def push(history, apple, phone, body, now, told, shows_problems, retry_at):
     status, reason = apple.send(phone, body, now)
     # If the phone registered again during the request, the answer is not about the new registration.
-    row, values = "WHERE server = ? AND token = ? AND retry_at = ?", (phone.server, phone.token, retry_at)
+    row, values = f"WHERE {SAME_PHONE} AND retry_at = ?", (*astuple(phone), retry_at)
     with history.connection() as db:
         if status == 200:
             db.execute("UPDATE registration SET told = ?, shows_problems = ?, retry_at = 0 " + row,
@@ -144,7 +147,10 @@ def push(history, apple, phone, body, now, told, shows_problems, retry_at):
         elif status == 410 or reason in ("BadDeviceToken", "DeviceTokenNotForTopic"):
             db.execute("DELETE FROM registration " + row, values)
         else:
-            db.execute("UPDATE registration SET retry_at = ? " + row, (now + WAIT_SECONDS if status else 0, *values))
+            # After a late answer, the phone possibly shows the push.
+            late = reason == LATE
+            db.execute("UPDATE registration SET retry_at = ?, shows_problems = shows_problems OR ? " + row,
+                       (now + WAIT_SECONDS if status or late else 0, late and shows_problems, *values))
     return status, reason
 
 
@@ -153,17 +159,19 @@ def register(history, apple, phone, now):
         body = sealed_push(phone, [], test=True)
     except ValueError:
         raise ValueError("The app sent no valid key") from None
-    fields = phone.server, phone.token, phone.key, phone.topic, phone.team, phone.environment
     retry_at = now + TEST_SECONDS
     with history.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         told, shows_problems = db.execute(
-            "SELECT told, shows_problems FROM registration WHERE server = ? AND token = ? AND key = ? AND topic = ? "
-            "AND team = ? AND environment = ? AND retry_at = 0", fields).fetchone() or (None, False)
-        db.execute("DELETE FROM registration WHERE server = ? OR token = ?", fields[:2])
+            f"SELECT told, shows_problems FROM registration WHERE {SAME_PHONE} AND retry_at = 0", astuple(phone)
+        ).fetchone() or (None, False)
+        if told is None:
+            shows_problems = db.execute("SELECT coalesce(max(shows_problems), 0) FROM registration "
+                                        "WHERE server = ? OR token = ?", (phone.server, phone.token)).fetchone()[0]
+        db.execute("DELETE FROM registration WHERE server = ? OR token = ?", (phone.server, phone.token))
         # News would replace the test push or arrive before it, so it waits.
         db.execute("INSERT INTO registration VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                   (*fields, told, shows_problems, retry_at if told is None else 0))
+                   (*astuple(phone), told, shows_problems, retry_at if told is None else 0))
     return push(history, apple, phone, body, now, 0, False, retry_at) if told is None else None
 
 

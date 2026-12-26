@@ -197,6 +197,41 @@ class Phones(unittest.TestCase):
         self.answer(200)
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
 
+    def test_late_answer_to_old_details_does_not_end_the_new_registration(self):
+        self.register_and_drop_test_push()
+        self.answer(400, "DeviceTokenNotForTopic", delay=2)
+        self.news("web is unhealthy")
+        thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now))
+        thread.start()
+        self.wait_for_request()
+        time.sleep(0.5)
+        self.answer(200)
+        self.register(topic="com.example.other")
+        thread.join()
+        self.take_requests()
+        self.assertEqual(self.deliver(), [["web is unhealthy"]])
+
+    def test_failed_registration_does_not_lose_all_is_ok(self):
+        self.register_and_drop_test_push()
+        self.news("web is unhealthy")
+        self.deliver()
+        self.answer(503)
+        self.register(token=OTHER_TOKEN)
+        self.take_requests()
+        self.news()
+        self.answer(200)
+        self.assertEqual(self.deliver(60), [[]])
+
+    def test_apple_that_answers_late_gets_no_repeat_at_each_sample(self):
+        self.register_and_drop_test_push()
+        self.answer(200, delay=11)
+        self.news("web is unhealthy")
+        self.assertEqual(self.deliver(), [["web is unhealthy"]])
+        self.assertEqual(self.deliver(14), [])
+        self.answer(200)
+        self.news()
+        self.assertEqual(self.deliver(16), [[]])
+
     def test_news_goes_once_to_each_phone(self):
         self.register_and_drop_test_push()
         self.register(server=OTHER_SERVER, token=OTHER_TOKEN)
