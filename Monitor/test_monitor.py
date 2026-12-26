@@ -1,12 +1,18 @@
+import contextlib
 import http.client
+from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import smtplib
+import socketserver
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -45,11 +51,21 @@ class Alerts(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.history = monitor.History(Path(directory.name) / "samples.db")
+        env = {"RANGER_SMTP_HOST": "mail.example", "RANGER_SMTP_FROM": "server@example.com",
+               "RANGER_SMTP_TO": "operator@example.com", "RANGER_SMTP_USER": ""}
+        for patcher in (patch.dict(os.environ, env), patch("ranger_monitor.smtplib.SMTP")):
+            self.smtp = patcher.start()
+            self.addCleanup(patcher.stop)
+        self.transport = self.smtp.return_value.__enter__.return_value
 
     def record(self, timestamp, temp, disk=50):
         sample = dict(timestamp=timestamp, temperature=temp, diskPercent=disk, memoryPercent=None, load=None)
-        self.history.record(sample, monitor.Rules(60, 80, 180, 90), True)
+        self.news = self.history.record(sample, monitor.Rules(60, 80, 180, 90))
         return self.history.snapshot()["alerts"]
+
+    def mails(self):
+        monitor.deliver(self.history)
+        return [call.args[0].get_content().strip() for call in self.transport.send_message.call_args_list]
 
     def test_sustained_heat_across_restart_and_transitions(self):
         self.assertFalse(self.record(0, 80))
@@ -57,12 +73,13 @@ class Alerts(unittest.TestCase):
         self.history = monitor.History(self.history.path)
         self.assertFalse(self.record(120, 82))
         self.assertIn("Temperature", self.record(180, 83)[0])
+        self.assertEqual(self.mails(), [])
         self.record(240, 83)
-        self.assertFalse(self.record(300, 70))
-        with self.history.connection() as db:
-            rows = db.execute("SELECT body FROM mail ORDER BY id").fetchall()
-        self.assertEqual(len(rows), 2)
-        self.assertIn("cleared", rows[-1][0])
+        hot = "Temperature at or above 80°C for 180 seconds"
+        self.assertEqual(self.mails(), [hot])
+        for second in range(300, 660, 60):
+            self.assertFalse(self.record(second, 70))
+            self.assertEqual(self.mails(), [hot] if second < 600 else [hot, "All is OK again"])
 
     def test_gaps_and_missing_sensor_reset_duration(self):
         self.record(0, 90)
@@ -72,34 +89,126 @@ class Alerts(unittest.TestCase):
         self.assertFalse(self.record(360, 90))
         self.assertFalse(self.record(480, 90))
 
+    def test_missing_reading_does_not_open_or_close_an_alert(self):
+        for second in (0, 60, 120):
+            self.assertEqual(self.record(second, None, None), ["Temperature sensor unavailable", "Disk usage unavailable"])
+            self.assertIsNone(self.news)
+        self.record(180, 40, 95)
+        self.record(240, 40, 95)
+        self.assertEqual(self.news, ["Disk usage at or above 90%"])
+        for second in range(300, 1200, 60):
+            self.record(second, 40, None)
+            self.assertIsNone(self.news)
+
     def test_peer_outage_after_repeated_failure_and_recovery(self):
         peer = monitor.Peer("nas.example", 443, "peer-token", 3)
         for minute, reachable in enumerate([False, True, False, None, False, False, None, True]):
             sample = dict(timestamp=minute * 60, temperature=40, diskPercent=10, memoryPercent=None, load=None)
-            self.history.record(sample, monitor.Rules(), True, peer, reachable)
+            news = self.history.record(sample, monitor.Rules(), peer, reachable)
             self.assertEqual(bool(self.history.snapshot()["alerts"]), minute in (5, 6))
+            self.assertEqual(news, ["Peer nas.example:443 unavailable or stale"] if minute == 6 else None)
             self.history = monitor.History(self.history.path)
 
     def test_smtp_failure_retries_same_alert(self):
         self.record(0, 20, 95)
-        env = {"RANGER_SMTP_HOST": "mail.example", "RANGER_SMTP_FROM": "server@example.com",
-               "RANGER_SMTP_TO": "operator@example.com", "RANGER_SMTP_USER": ""}
-        with patch.dict(os.environ, env), patch("ranger_monitor.smtplib.SMTP") as smtp:
-            transport = smtp.return_value.__enter__.return_value
-            transport.send_message.side_effect = [smtplib.SMTPException("offline"), None]
-            with self.assertRaises(smtplib.SMTPException):
-                monitor.deliver(self.history)
+        self.record(60, 20, 95)
+        self.transport.send_message.side_effect = [smtplib.SMTPException("offline"), None]
+        with self.assertRaises(smtplib.SMTPException):
             monitor.deliver(self.history)
-            monitor.deliver(self.history)
-            self.assertEqual(transport.send_message.call_count, 2)
-            for call in transport.send_message.call_args_list:
-                self.assertIn("Disk usage", call.args[0].get_content())
-            self.assertEqual(transport.starttls.call_count, 2)
+        self.assertEqual(self.mails(), ["Disk usage at or above 90%"] * 2)
+        self.assertEqual(self.mails(), ["Disk usage at or above 90%"] * 2)
+        self.assertEqual(self.transport.starttls.call_count, 2)
+
+    def test_mail_outage_sends_only_the_present_state(self):
+        self.record(0, 20, 95)
+        self.record(60, 20, 95)
+        for second in range(120, 500, 60):
+            self.record(second, 20)
+        self.assertEqual(self.mails(), [])
+        for second in range(500, 681, 60):
+            self.record(second, 90, 95)
+        self.assertEqual(self.mails(), ["Disk usage at or above 90%"])
+        self.record(740, 90, 95)
+        self.assertEqual(self.mails()[1:], ["Disk usage at or above 90%\nTemperature at or above 80°C for 180 seconds"])
 
     def test_disk_alert_and_retention(self):
         self.assertTrue(self.record(0, 50, 91))
         self.assertTrue(self.record(86401, 50, None))
         self.assertEqual(len(self.history.snapshot()["history"]), 1)
+
+    def test_database_of_an_older_version(self):
+        path = self.history.path.with_name("old.db")
+        with contextlib.closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE samples (at REAL PRIMARY KEY, body TEXT NOT NULL,
+                    hot_since REAL, rule TEXT NOT NULL, alerts TEXT NOT NULL);
+                CREATE TABLE peer (target TEXT PRIMARY KEY, failures INTEGER NOT NULL);
+                CREATE TABLE mail (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+                INSERT INTO mail (body) VALUES ('old message');
+            """)
+            sample = dict(timestamp=60, temperature=90, diskPercent=50, memoryPercent=None, load=None)
+            db.execute("INSERT INTO samples VALUES (60, ?, 0, '[60, 80, 180]', '[]')", (json.dumps(sample),))
+        self.history = monitor.History(path)
+        self.record(120, 90)
+        self.assertEqual(len(self.history.snapshot()["history"]), 2)
+        self.record(180, 90)
+        self.record(240, 90)
+        self.assertEqual(self.mails(), ["Temperature at or above 80°C for 180 seconds"])
+
+
+class FakeDocker(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """A Docker Engine API with one container. Like Docker, it repeats the events that it remembers."""
+    daemon_threads = True
+
+    def __init__(self, path):
+        self.state, self.events, self.commands, self.looks = "running", [], [], 0
+        self.stalled = self.cut = False
+        super().__init__(str(path), FakeDockerHandler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def add_event(self, action, **attributes):
+        self.events.append(json.dumps(dict(Action=action, timeNano=time.time_ns(),
+                                           Actor=dict(ID="a" * 64, Attributes=attributes))).encode() + b"\n")
+
+    def handle_error(self, request, client_address):
+        pass
+
+
+class FakeDockerHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.server.stalled:
+            time.sleep(15)
+        elif self.path.startswith("/events?"):
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.close_connection = True
+            until = float(re.search(r"&until=([\d.]+)", self.path)[1])
+            time.sleep(max(0, until - time.time()))
+            for line in self.server.events:
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
+            if self.server.cut and "&filters=" in self.path:
+                self.server.cut = False
+                return self.wfile.write(b'ff\r\n{"Action"')
+            self.wfile.write(b"0\r\n\r\n")
+        else:
+            self.server.looks += 1
+            body = json.dumps([dict(Id="a" * 64, Names=["/web"], Image="nginx", State=self.server.state, Status="",
+                                    Labels={})]).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def do_POST(self):
+        self.server.commands.append(self.path)
+        self.send_response(304 if self.path.endswith("/start") else 204)
+        self.end_headers()
 
 
 class Endpoint(unittest.TestCase):
@@ -109,17 +218,13 @@ class Endpoint(unittest.TestCase):
         self.root = Path(directory.name)
         self.container_id = "a" * 64
         self.token = "abcd" * 8
-        cli = self.root / "docker"
-        cli.write_text("#!" + sys.executable + "\n"
-                       "import sys, json, os\n"
-                       "with open(os.environ['COMMANDS'], 'a') as f: f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                       "if sys.argv[1] == 'ps': print(json.dumps(dict(ID='a'*64, Names='web', Image='nginx', State='running')))\n")
-        cli.chmod(0o700)
+        self.docker = FakeDocker(self.root / "docker.sock")
+        self.addCleanup(self.docker.server_close)
+        self.addCleanup(self.docker.shutdown)
 
-    def start(self, controls, **settings):
-        env = dict(PATH=str(self.root), RANGER_PORT="0", RANGER_TOKEN=self.token,
-                   RANGER_DB=str(self.root / "history.db"), COMMANDS=str(self.root / "commands"),
-                   RANGER_CONTROL=str(int(controls)), **settings)
+    def launch(self, **settings):
+        env = dict(RANGER_DB=str(self.root / "history.db"), DOCKER_HOST=f"unix://{self.root}/docker.sock",
+                   RANGER_DISK_PERCENT="100", **settings)
         process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("ranger_monitor.py"))],
                                    env=env, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
         def cleanup():
@@ -127,9 +232,19 @@ class Endpoint(unittest.TestCase):
             process.wait(timeout=5)
             process.stderr.close()
         self.addCleanup(cleanup)
+        return process
+
+    def start(self, controls, **settings):
+        process = self.launch(RANGER_PORT="0", RANGER_TOKEN=self.token, RANGER_CONTROL=str(int(controls)), **settings)
         line = process.stderr.readline()
         self.assertIn("127.0.0.1:", line)
         self.port = int(line.rstrip().split(":")[-1])
+
+    def wait_for(self, condition):
+        deadline = time.monotonic() + 10
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "The condition did not become true in time")
+            time.sleep(0.05)
 
     def fetch(self, method, path, auth=True, token=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -160,13 +275,34 @@ class Endpoint(unittest.TestCase):
                 self.fail("Local heat alert did not arrive while the peer TLS handshake was stalled")
 
     def test_stalled_inventory_returns_host_metrics(self):
-        cli = self.root / "docker"
-        cli.write_text("#!" + sys.executable + "\nimport time\ntime.sleep(15)\n")
-        self.start(False)
+        self.docker.stalled = True
+        self.start(False, RANGER_INTERVAL="1")
         code, status = self.fetch("GET", "/v1/status")
         self.assertEqual(code, 200)
         self.assertIsNotNone(status["containersError"])
         self.assertIsNotNone(status["sample"]["diskPercent"])
+        self.assertEqual(self.fetch("GET", "/v1/health"), (200, {"fresh": True}))
+        self.assertGreater(len(self.fetch("GET", "/v1/status")[1]["history"]), 1)
+
+    def test_no_port_without_a_token(self):
+        with socket.socket() as unused:
+            unused.bind(("127.0.0.1", 0))
+            port = unused.getsockname()[1]
+        process = self.launch(RANGER_PORT=str(port), RANGER_INTERVAL="1")
+        self.wait_for(lambda: self.docker.looks >= 2)
+        self.assertIsNone(process.poll())
+        with self.assertRaises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", port), 1)
+
+    def test_connection_that_ends_in_the_middle_of_an_answer(self):
+        process = self.launch(RANGER_INTERVAL="1")
+        self.wait_for(lambda: self.docker.looks)
+        self.docker.add_event("die", exitCode="7")
+        self.docker.state, self.docker.cut = "exited", True
+        lines = [process.stderr.readline() for _ in range(3)]
+        self.assertIn("does not answer", lines[0])
+        self.assertIn("answers again", lines[1])
+        self.assertIn("News: web stopped with exit code 7", lines[2])
 
     def test_read_only(self):
         self.start(False)
@@ -179,7 +315,7 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(status["containers"][0]["id"], self.container_id)
         self.assertFalse(status["controlsEnabled"])
         self.assertEqual(self.fetch("POST", "/v1/containers/" + self.container_id + "/stop")[0], 403)
-        (self.root / "docker").unlink()
+        (self.root / "docker.sock").unlink()
         code, status = self.fetch("GET", "/v1/status")
         self.assertEqual(code, 200)
         self.assertIsNotNone(status["containersError"])
@@ -204,9 +340,8 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(self.fetch("POST", path.replace("a" * 64, "b" * 64) + "/stop")[0], 404)
         for action in ["start", "stop", "restart"]:
             self.assertEqual(self.fetch("POST", path + "/" + action), (200, {"ok": True}))
-        commands = [json.loads(line) for line in (self.root / "commands").read_text().splitlines()]
-        self.assertEqual([cmd for cmd in commands if cmd[0] != "ps"],
-                         [[action, self.container_id] for action in ["start", "stop", "restart"]])
+        self.assertEqual(self.docker.commands,
+                         [f"/containers/{self.container_id}/{action}" for action in ["start", "stop", "restart"]])
 
 
 if __name__ == "__main__":

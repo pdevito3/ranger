@@ -14,14 +14,16 @@ import smtplib
 import socket
 import sqlite3
 import ssl
-import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from alerts import SHUTDOWN, Look, Problem, Seen, Tracked, check_containers, forget_shutdown, step
+from docker_api import ERRORS, Docker
 
 
 @dataclass(frozen=True)
@@ -89,23 +91,24 @@ def collect(sysfs=Path("/sys"), meminfo=Path("/proc/meminfo")):
 
 
 def evaluate(sample, rules, previous, hot_since):
-    alerts = []
+    """Return the start of the heat, the problems, and a text for each reading that is missing."""
+    problems, missing = [], {}
     now = sample["timestamp"]
     temp = sample["temperature"]
     if temp is None or temp < rules.temperature:
         hot_since = None
         if temp is None:
-            alerts.append("Temperature sensor unavailable")
+            missing["temperature"] = "Temperature sensor unavailable"
     else:
         if previous is None or not 0 < now - previous <= 2 * rules.interval or hot_since is None:
             hot_since = now
         if now - hot_since >= rules.duration:
-            alerts.append(f"Temperature at or above {rules.temperature:g}°C for {rules.duration:g} seconds")
+            problems.append(Problem("temperature", f"Temperature at or above {rules.temperature:g}°C for {rules.duration:g} seconds"))
     if sample["diskPercent"] is None:
-        alerts.append("Disk usage unavailable")
+        missing["disk"] = "Disk usage unavailable"
     elif sample["diskPercent"] >= rules.disk:
-        alerts.append(f"Disk usage at or above {rules.disk:g}%")
-    return hot_since, alerts
+        problems.append(Problem("disk", f"Disk usage at or above {rules.disk:g}%"))
+    return hot_since, problems, missing
 
 
 @dataclass(frozen=True)
@@ -148,7 +151,11 @@ class History:
                 CREATE TABLE IF NOT EXISTS samples (at REAL PRIMARY KEY, body TEXT NOT NULL,
                     hot_since REAL, rule TEXT NOT NULL, alerts TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS peer (target TEXT PRIMARY KEY, failures INTEGER NOT NULL);
-                CREATE TABLE IF NOT EXISTS mail (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS state (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS receiver (name TEXT PRIMARY KEY, told INTEGER NOT NULL,
+                    shows_problems INTEGER NOT NULL);
+                DROP TABLE IF EXISTS mail;
             """)
 
     @contextlib.contextmanager
@@ -156,15 +163,16 @@ class History:
         with contextlib.closing(sqlite3.connect(self.path)) as db, db:
             yield db
 
-    def record(self, sample, rules, send_mail, peer=None, reachable=None):
+    def record(self, sample, rules, peer=None, reachable=None, look=None):
+        """Store the sample and return the news. `look` is None if Docker did not answer."""
         now = sample["timestamp"]
         rule = json.dumps([rules.interval, rules.temperature, rules.duration])
         with self.connection() as db:
             # Discard future-dated samples after a system clock correction.
             db.execute("DELETE FROM samples WHERE at > ?", (now,))
-            row = db.execute("SELECT at, hot_since, rule, alerts FROM samples ORDER BY at DESC LIMIT 1").fetchone()
-            previous, hot_since, old_rule, previous_alerts = row or (None, None, None, "[]")
-            hot_since, alerts = evaluate(sample, rules, previous, hot_since if rule == old_rule else None)
+            row = db.execute("SELECT at, hot_since, rule FROM samples ORDER BY at DESC LIMIT 1").fetchone()
+            previous, hot_since, old_rule = row or (None, None, None)
+            hot_since, problems, missing = evaluate(sample, rules, previous, hot_since if rule == old_rule else None)
             if peer:
                 target = f"{peer.host}:{peer.port}"
                 db.execute("DELETE FROM peer WHERE target != ?", (target,))
@@ -174,16 +182,40 @@ class History:
                     failures = 0 if reachable else failures + 1
                 db.execute("INSERT OR REPLACE INTO peer VALUES (?, ?)", (target, failures))
                 if failures >= peer.failures:
-                    alerts.append(f"Peer {target} unavailable or stale")
+                    problems.append(Problem("peer", f"Peer {target} unavailable or stale"))
             else:
                 db.execute("DELETE FROM peer")
             db.execute("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?, ?)",
-                       (now, json.dumps(sample), hot_since, rule, json.dumps(alerts)))
+                       (now, json.dumps(sample), hot_since, rule,
+                        json.dumps([problem.text for problem in problems] + list(missing.values()))))
             db.execute("DELETE FROM samples WHERE at < ?", (now - 86400,))
-            if send_mail and json.loads(previous_alerts) != alerts:
-                body = (time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(now)) + "\n" +
-                        "\n".join(alerts or ["All monitored alerts cleared"]))
-                db.execute("INSERT INTO mail (body) VALUES (?)", (body,))
+            return self.update_alerts(db, now, problems, list(missing), look)
+
+    def update_alerts(self, db, now, problems, unknown, look):
+        row = db.execute("SELECT body FROM state").fetchone()
+        state = json.loads(row[0]) if row else {"looked": now, "seen": {}, "tracked": {}}
+        looked = state["looked"]
+        seen = {name: Seen(**fields) for name, fields in state["seen"].items()}
+        tracked = {key: Tracked(**fields) for key, fields in state["tracked"].items()}
+        if look:
+            if look.restarted:
+                forget_shutdown(seen, looked)
+            seen, found = check_containers(seen, look)
+            looked, problems = look.at, problems + found
+        else:
+            unknown = unknown + ["container:"]
+        news = step(tracked, problems, now, unknown)
+        db.execute("INSERT OR REPLACE INTO state VALUES (1, ?)", (json.dumps(dict(
+            looked=looked, seen={name: asdict(value) for name, value in seen.items()},
+            tracked={key: asdict(value) for key, value in tracked.items()})),))
+        if news is not None:
+            db.execute("INSERT INTO news (body) VALUES (?)", (json.dumps(news),))
+            db.execute("DELETE FROM news WHERE id < (SELECT max(id) FROM news)")
+        return news
+
+    def looked(self):
+        with self.connection() as db:
+            return json.loads(db.execute("SELECT body FROM state").fetchone()[0])["looked"]
 
     def snapshot(self):
         with self.connection() as db:
@@ -192,35 +224,36 @@ class History:
         return dict(sample=history[-1], history=history, alerts=json.loads(rows[-1][1]))
 
 
+def news_text(news):
+    return "\n".join(news or ["All is OK again"])
+
+
 def deliver(history):
+    """Send only the latest news. "All is OK again" goes only to a receiver that shows a problem."""
     with history.connection() as db:
-        pending = db.execute("SELECT id, body FROM mail ORDER BY id LIMIT 1").fetchone()
-    if not pending:
+        news = db.execute("SELECT id, body FROM news ORDER BY id DESC LIMIT 1").fetchone()
+        told, shows_problems = db.execute(
+            "SELECT told, shows_problems FROM receiver WHERE name = 'mail'").fetchone() or (0, False)
+    if not news or news[0] <= told:
         return
+    problems = json.loads(news[1])
+    if problems or shows_problems:
+        send_mail(news_text(problems))
+    with history.connection() as db:
+        db.execute("INSERT OR REPLACE INTO receiver VALUES ('mail', ?, ?)", (news[0], bool(problems)))
+
+
+def send_mail(text):
     msg = EmailMessage()
     msg["Subject"] = "Ranger alert update: " + socket.gethostname()
     msg["From"] = os.environ["RANGER_SMTP_FROM"]
     msg["To"] = os.environ["RANGER_SMTP_TO"]
-    msg.set_content(pending[1])
+    msg.set_content(text)
     with smtplib.SMTP(os.environ["RANGER_SMTP_HOST"], int(os.getenv("RANGER_SMTP_PORT", "587")), timeout=10) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         if os.getenv("RANGER_SMTP_USER"):
             smtp.login(os.environ["RANGER_SMTP_USER"], os.environ["RANGER_SMTP_PASSWORD"])
         smtp.send_message(msg)
-    with history.connection() as db:
-        db.execute("DELETE FROM mail WHERE id = ?", (pending[0],))
-
-
-def docker(*args, timeout=20):
-    return subprocess.run(["docker", *args], check=True, text=True, timeout=timeout,
-                          capture_output=True).stdout
-
-
-def containers():
-    output = docker("ps", "-a", "--no-trunc", "--format", "{{json .}}", timeout=4)
-    rows = [json.loads(line) for line in output.splitlines() if line]
-    return [dict(id=row["ID"], name=row["Names"], image=row["Image"], state=row["State"])
-            for row in rows]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -260,8 +293,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "Unknown endpoint"})
         status = self.server.history.snapshot()
         try:
-            rows, error = containers(), None
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            rows, error = [dict(id=row.id, name=row.name, image=row.image, state=row.state)
+                           for row in self.server.docker.containers()], None
+        except ERRORS:
             rows, error = [], "Docker inventory unavailable"
         self.reply(200, dict(status, widgetToken=self.server.widget_token, containers=rows, containersError=error,
                              controlsEnabled=self.server.controls))
@@ -276,17 +310,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "Container controls disabled"})
         container_id, command = action.groups()
         try:
-            if not any(row["id"] == container_id for row in containers()):
+            if not any(row.id == container_id for row in self.server.docker.containers()):
                 return self.reply(404, {"error": "Container no longer exists"})
-            docker(command, container_id)
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            self.server.docker.control(container_id, command)
+        except ERRORS:
             return self.reply(502, {"error": "Docker did not confirm the operation"})
         self.reply(200, {"ok": True})
 
 
+def serve(history, docker, token, max_age):
+    server = ThreadingHTTPServer(("127.0.0.1", int(os.getenv("RANGER_PORT", "8765"))), Handler)
+    server.authorization = ("Bearer " + token).encode()
+    server.widget_token = hmac.digest(token.encode(), b"ranger/widget-summary/v1", "sha256").hex()
+    server.widget_authorization = ("Bearer " + server.widget_token).encode()
+    server.controls = os.getenv("RANGER_CONTROL") == "1"
+    server.history = history
+    server.docker = docker
+    server.max_age = max_age
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    logging.warning("Ranger listening on 127.0.0.1:%d", server.server_port)
+
+
 def main():
     token = os.environ.get("RANGER_TOKEN", "")
-    if not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", token):
+    if token and not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", token):
         raise SystemExit("Set RANGER_TOKEN to at least 32 URL-safe characters")
     rules = Rules(int(os.getenv("RANGER_INTERVAL", "60")), float(os.getenv("RANGER_TEMP_C", "80")),
                   int(os.getenv("RANGER_HOT_SECONDS", "300")), float(os.getenv("RANGER_DISK_PERCENT", "90")))
@@ -297,11 +344,12 @@ def main():
                 raise SystemExit("Set RANGER_SMTP_" + name)
     history = History(os.environ.get("RANGER_DB", "ranger.sqlite3"))
     peer = Peer.configured()
+    docker = Docker(os.getenv("DOCKER_HOST") or "unix:///var/run/docker.sock")
 
     executor = ThreadPoolExecutor(max_workers=1) if peer else None
     probe = None
 
-    def sample():
+    def sample(look=None):
         nonlocal probe
         reachable = None
         if probe is not None and probe.done():
@@ -311,30 +359,43 @@ def main():
             probe = executor.submit(peer.reachable)
         reading = collect()
         reading["freshFor"] = max(300, 2 * rules.interval + 5)
-        history.record(reading, rules, email, peer, reachable)
+        news = history.record(reading, rules, peer, reachable, look)
+        if news is not None:
+            logging.warning("News: %s", news_text(news).replace("\n", "; "))
 
     sample()
-    with ThreadingHTTPServer(("127.0.0.1", int(os.getenv("RANGER_PORT", "8765"))), Handler) as server:
-        server.authorization = ("Bearer " + token).encode()
-        server.widget_token = hmac.digest(token.encode(), b"ranger/widget-summary/v1", "sha256").hex()
-        server.widget_authorization = ("Bearer " + server.widget_token).encode()
-        server.controls = os.getenv("RANGER_CONTROL") == "1"
-        server.history = history
-        server.max_age = 2 * rules.interval + 5
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        if email:
-            def mail_loop():
-                while True:
-                    try:
-                        deliver(history)
-                    except Exception:
-                        logging.exception("SMTP delivery failed, message remains queued")
-                    time.sleep(15)
-            threading.Thread(target=mail_loop, daemon=True).start()
-        logging.warning("Ranger listening on 127.0.0.1:%d", server.server_port)
-        while True:
-            time.sleep(rules.interval)
-            sample()
+    if token:
+        serve(history, docker, token, 2 * rules.interval + 5)
+    if email:
+        def mail_loop():
+            while True:
+                try:
+                    deliver(history)
+                except Exception:
+                    logging.exception("SMTP delivery failed, the next attempt sends the latest state")
+                time.sleep(15)
+        threading.Thread(target=mail_loop, daemon=True).start()
+
+    # A Docker that does not answer must not stop the sampling of the host.
+    timeout = min(10, rules.interval / 2)
+    answered = None
+    while True:
+        deadline = time.monotonic() + rules.interval
+        try:
+            looked = history.looked()
+            restarted = not answered and docker.restarted_after(looked, timeout)
+            # Repeat the last minute. A stop request can come before a sample and the end of the container after it.
+            events = docker.events(min(looked, time.time()) - SHUTDOWN, max(0, deadline - time.monotonic()), timeout)
+            look = Look(time.time(), docker.containers(timeout), events, restarted)
+            if answered is False:
+                logging.warning("Docker answers again")
+            answered = True
+        except ERRORS as error:
+            if answered is not False:
+                logging.warning("Docker does not answer, container alerts wait: %s", error)
+            answered, look = False, None
+            time.sleep(max(0, deadline - time.monotonic()))
+        sample(look)
 
 
 if __name__ == "__main__":
