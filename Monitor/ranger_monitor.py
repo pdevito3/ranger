@@ -348,7 +348,6 @@ def open_docker():
 
 
 def load_push():
-    """Only the image has the packages that push needs, so the import is not at the top."""
     try:
         import push
     except ImportError:
@@ -384,7 +383,6 @@ def unregister(text):
 
 
 def command(args):
-    """The app runs these commands in the container, over SSH."""
     commands = dict(register=register, unregister=unregister)
     if len(args) != 2 or args[0] not in commands:
         raise SystemExit("Usage: ranger_monitor.py [register|unregister <base64 of JSON>]")

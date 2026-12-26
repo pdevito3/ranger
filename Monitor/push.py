@@ -61,8 +61,7 @@ class Registration:
                    request["team"], request["environment"])
 
 
-def payload(phone, problems, **more):
-    """Return the body of a push. Only the phone can read the problems."""
+def sealed_push(phone, problems, **more):
     for count in range(min(len(problems), MOST_PROBLEMS), -1, -1):
         rest = [f"and {len(problems) - count} more"] if count < len(problems) else []
         text = json.dumps(dict(server=phone.server, problems=problems[:count] + rest, **more)).encode()
@@ -82,11 +81,15 @@ def quoted(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def private_key(p8_text):
+    """Read the text of a .p8 file, also if its line ends are missing or are spaces."""
+    return load_der_private_key(base64.b64decode(re.sub(r"-----[^-]+-----|\s", "", p8_text), validate=True), None)
+
+
 class Apple:
     def __init__(self, key, key_id):
-        """A web form can replace the line ends of the .p8 text with spaces, or remove them."""
         try:
-            self.key = load_der_private_key(base64.b64decode(re.sub(r"-----[^-]+-----|\s", "", key), validate=True), None)
+            self.key = private_key(key)
         except ValueError:
             self.key = None
         if not isinstance(self.key, ec.EllipticCurvePrivateKey) or self.key.curve.name != "secp256r1":
@@ -106,7 +109,6 @@ class Apple:
         return signature
 
     def send(self, phone, body, now):
-        """Return the status and the reason. The status is None if there was no answer."""
         headers = {"authorization": "bearer " + self.signature(phone.team, now), "apns-topic": phone.topic,
                    "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": phone.server,
                    "apns-expiration": str(int(now) + 86400)}
@@ -143,9 +145,8 @@ def push(history, apple, phone, body, now, told, shows_problems):
 
 
 def register(history, apple, phone, now):
-    """Return the answer of Apple to a test push, or None if an earlier push already reached the phone."""
     try:
-        body = payload(phone, [], test=True)
+        body = sealed_push(phone, [], test=True)
     except ValueError:
         raise ValueError("The app sent no valid key") from None
     same = phone.server, phone.token
@@ -169,12 +170,11 @@ def unregister(history, server):
 def deliver(history, apple, now):
     news_id, problems = history.latest_news()
     with history.connection() as db:
-        # A later time than the longest wait comes from a clock that was wrong.
         rows = db.execute("SELECT * FROM registration WHERE coalesce(told, 0) < ? AND (? OR shows_problems) "
                           "AND retry_at NOT BETWEEN ? AND ?", (news_id, bool(problems), now, now + WAIT_SECONDS)).fetchall()
     for *fields, told, shows_problems, retry_at in rows:
         phone = Registration(*fields)
-        status, reason = push(history, apple, phone, payload(phone, problems), now, news_id, bool(problems))
+        status, reason = push(history, apple, phone, sealed_push(phone, problems), now, news_id, bool(problems))
         answer = f"Apple answered {status} {reason or ''}".rstrip() if status else "no connection to Apple"
         if answer != apple.logged:
             logging.warning("Push: %s", answer if status else f"{answer}, {reason}")

@@ -83,8 +83,7 @@ class Phones(unittest.TestCase):
             answer["body"] = json.dumps(dict(reason=reason))
         (self.root / "answer.json").write_text(json.dumps(answer))
 
-    def requests(self):
-        """Return the requests since the last call."""
+    def take_requests(self):
         file = self.root / "requests.jsonl"
         lines = file.read_text().splitlines() if file.exists() else []
         file.write_text("")
@@ -97,7 +96,7 @@ class Phones(unittest.TestCase):
             time.sleep(0.05)
 
     def pushed(self):
-        return [unsealed(request["body"]["sealed"]) for request in self.requests()]
+        return [unsealed(request["body"]["sealed"]) for request in self.take_requests()]
 
     def command(self, name, **changes):
         request = dict(server=SERVER, token=TOKEN, key=base64.b64encode(PHONE_KEY.public_key().public_bytes_raw()).decode(),
@@ -112,10 +111,9 @@ class Phones(unittest.TestCase):
     def register(self, **changes):
         return self.command("register", **changes)["apple"]
 
-    def registered(self):
-        """Register a phone and forget its test push."""
+    def register_and_drop_test_push(self):
         self.assertEqual(self.register(), {"status": 200, "reason": None})
-        self.requests()
+        self.take_requests()
 
     def news(self, *problems):
         with self.history.connection() as db:
@@ -129,7 +127,7 @@ class Phones(unittest.TestCase):
         with patch.object(monitor, "collect", return_value=dict(temperature=None, diskPercent=0)):
             self.assertEqual(self.command("register"), {"containers": False, "temperature": False, "disk": True,
                                                         "apple": {"status": 200, "reason": None}})
-        request, = self.requests()
+        request, = self.take_requests()
         headers, body = request["headers"], request["body"]
         self.assertEqual({name: headers[name] for name in (":path", "apns-topic", "apns-push-type", "apns-collapse-id")},
                          {":path": "/3/device/" + TOKEN, "apns-topic": "com.example.invalid", "apns-push-type": "alert",
@@ -150,7 +148,7 @@ class Phones(unittest.TestCase):
         SIGNING_KEY.public_key().verify(numbers, f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
 
     def test_later_registration_is_silent(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.assertIsNone(self.register())
         self.news("web is unhealthy")
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
@@ -158,7 +156,7 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.deliver(), [])
 
     def test_new_token_or_new_server_entry_replaces_the_old_one(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.news("web is unhealthy")
         self.deliver()
         self.assertIsNone(self.register(token=OTHER_TOKEN))
@@ -166,14 +164,14 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.deliver(), [])
         self.news()
         push.deliver(self.history, self.apple, self.now)
-        request, = self.requests()
+        request, = self.take_requests()
         self.assertEqual(request["headers"][":path"], "/3/device/" + OTHER_TOKEN)
         self.assertEqual(unsealed(request["body"]["sealed"]), {"server": OTHER_SERVER, "problems": []})
 
     def test_news_goes_once_to_each_phone(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.register(server=OTHER_SERVER, token=OTHER_TOKEN)
-        self.requests()
+        self.take_requests()
         self.news("web is unhealthy")
         self.assertEqual(self.deliver(), [["web is unhealthy"]] * 2)
         self.assertEqual(self.deliver(), [])
@@ -183,13 +181,13 @@ class Phones(unittest.TestCase):
 
     def test_new_phone_gets_the_problems_that_are_open(self):
         self.news("web is unhealthy")
-        self.registered()
+        self.register_and_drop_test_push()
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
 
     def test_new_phone_gets_no_all_is_ok(self):
         self.news("web is unhealthy")
         self.news()
-        self.registered()
+        self.register_and_drop_test_push()
         self.assertEqual(self.deliver(), [])
 
     def test_news_waits_for_the_test_push(self):
@@ -207,7 +205,7 @@ class Phones(unittest.TestCase):
         for status, reason in ((410, "Unregistered"), (400, "BadDeviceToken"), (400, "DeviceTokenNotForTopic")):
             with self.subTest(reason):
                 self.answer(200)
-                self.registered()
+                self.register_and_drop_test_push()
                 self.answer(status, reason)
                 self.news("web is unhealthy")
                 self.assertEqual(self.deliver(), [["web is unhealthy"]])
@@ -220,7 +218,7 @@ class Phones(unittest.TestCase):
                        dict(status=503, body="<html>")):
             with self.subTest(answer):
                 self.answer(200)
-                self.registered() if answer["status"] == 403 else self.register()
+                self.register_and_drop_test_push() if answer["status"] == 403 else self.register()
                 self.answer(**answer)
                 self.news("web is unhealthy")
                 self.assertEqual(self.deliver(), [["web is unhealthy"]])
@@ -231,7 +229,7 @@ class Phones(unittest.TestCase):
                 self.assertIn(f"Apple answered {answer['status']}", self.log.getvalue())
 
     def test_wait_ends_after_a_clock_correction(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.answer(503)
         self.news("web is unhealthy")
         self.deliver(10000)
@@ -247,7 +245,7 @@ class Phones(unittest.TestCase):
         self.assertIsNone(self.register())
 
     def test_outage_sends_only_the_present_state(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.stop_apple()
         for problems in (["web is unhealthy"], ["web is unhealthy", "db is unhealthy"], ["db is unhealthy"]):
             self.news(*problems)
@@ -257,7 +255,7 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.log.getvalue().count("no connection to Apple"), 1)
 
     def test_problem_that_ends_during_an_outage(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.stop_apple()
         self.news("web is unhealthy")
         self.deliver()
@@ -273,7 +271,7 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
 
     def test_unregister(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.news("web is unhealthy")
         self.assertEqual(self.command("unregister", server=OTHER_SERVER), {})
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
@@ -283,12 +281,12 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.deliver(), [])
 
     def test_signature_is_reused_for_40_minutes(self):
-        self.registered()
+        self.register_and_drop_test_push()
         tokens = []
         for minute in (0, 39, 41):
             self.news("web is unhealthy")
             push.deliver(self.history, self.apple, self.now + 60 * minute)
-            tokens.append(self.requests()[0]["headers"]["authorization"])
+            tokens.append(self.take_requests()[0]["headers"]["authorization"])
         self.assertEqual(tokens[0], tokens[1])
         self.assertNotEqual(tokens[1], tokens[2])
 
@@ -321,19 +319,19 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.deliver(), [])
 
     def test_long_news_fits_in_a_push(self):
-        self.registered()
+        self.register_and_drop_test_push()
         problems = [f"container-{number} stopped with exit code 137" for number in range(25)]
         self.news(*problems)
         self.assertEqual(self.deliver(), [problems[:20] + ["and 5 more"]])
         self.news(*[str(number) * 300 for number in range(10)])
         push.deliver(self.history, self.apple, self.now)
-        body = self.requests()[0]["body"]
+        body = self.take_requests()[0]["body"]
         self.assertLessEqual(len(json.dumps(body)), 4096)
         shown = unsealed(body["sealed"])["problems"]
         self.assertEqual(shown[-1], f"and {11 - len(shown)} more")
 
     def test_no_secret_in_the_log_or_the_process_list(self):
-        self.registered()
+        self.register_and_drop_test_push()
         self.answer(200, delay=2)
         self.news("web is unhealthy")
         thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now))
@@ -341,7 +339,7 @@ class Phones(unittest.TestCase):
         self.wait_for_request()
         processes = subprocess.run(["ps", "-axww", "-o", "args"], text=True, capture_output=True, check=True).stdout
         thread.join()
-        request, = self.requests()
+        request, = self.take_requests()
         self.stop_apple()
         self.news()
         self.deliver()
@@ -352,7 +350,7 @@ class Phones(unittest.TestCase):
             self.assertNotIn(text, self.log.getvalue())
 
     def test_the_monitor_pushes_what_it_finds(self):
-        self.registered()
+        self.register_and_drop_test_push()
         env = dict(os.environ, RANGER_INTERVAL="1", RANGER_DISK_PERCENT="0.0001")
         main = f"import push, ranger_monitor; push.ORIGINS.update({push.ORIGINS!r}); ranger_monitor.main()"
         process = subprocess.Popen([sys.executable, "-c", main], env=env, cwd=Path(__file__).parent, stderr=subprocess.PIPE)

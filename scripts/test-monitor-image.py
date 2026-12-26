@@ -73,7 +73,6 @@ def expect(what, found, wanted):
 
 
 def expect_push(what, *problems):
-    """Exactly one more push must arrive."""
     count = expect_push.count = expect_push.count + 1
     wait_for(what, lambda: len(pushes()[1]) >= count, 400)
     time.sleep(12)

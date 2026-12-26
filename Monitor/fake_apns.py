@@ -1,6 +1,3 @@
-"""APNs for the tests: HTTP/2 over TLS, with a certificate for the names of Apple. Real curl talks to it.
-
-It reads each answer from `answer.json` and adds each request to `requests.jsonl`, both in the given directory."""
 import datetime
 import json
 from pathlib import Path
