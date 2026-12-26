@@ -5,6 +5,7 @@ from typing import Literal
 
 LOOP_SECONDS, LOOP_CRASHES = 600, 3
 GONE_SECONDS = 600
+EVENT_OVERLAP = 60  # A stop request can come before a sample, and the end of the container after it.
 SHUTDOWN = 60
 HOLD, LONGEST_HOLD, DAY = 300, 3600, 86400
 
@@ -90,8 +91,10 @@ def check_containers(memory, look):
     for container in look.containers:
         if container.oneoff:
             continue
-        old = by_id.get(container.id) or memory.get(container.name)
-        seen = old if old and old.id == container.id else Seen(container.id, ran=bool(old and old.ran))
+        seen = by_id.get(container.id) or Seen(container.id)
+        # During an update, the new container first has a temporary name.
+        service = memory.get(container.name)
+        seen.ran = seen.ran or bool(service and service.ran)
         seen.last_look = look.at
         kept[container.name] = seen
         for event in look.events:
@@ -107,6 +110,13 @@ def check_containers(memory, look):
         if name not in kept and seen.ran and abs(look.at - seen.last_look) < GONE_SECONDS:
             kept[name] = Seen(id="", ran=True, last_look=seen.last_look)
     return kept, problems
+
+
+def events_since(looked, trusted, now):
+    """Return the start of the next event request. Events before `trusted` are not requests of the user."""
+    if trusted > now:  # The clock went back.
+        trusted = 0
+    return max(min(looked, now) - EVENT_OVERLAP, trusted)
 
 
 def forget_shutdown(memory, last_look):

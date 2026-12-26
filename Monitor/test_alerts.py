@@ -77,6 +77,20 @@ class ContainerRules(unittest.TestCase):
         crash = Event("2", self.now, "die", exit=1)
         self.assertEqual(self.look("exited", crash, ident="2"), ["web stopped with exit code 1"])
 
+    def test_update_with_a_look_at_the_temporary_name(self):
+        self.look("running")
+        rows = [Container("1", "web", "nginx", "running", ""), Container("2", "1_web", "nginx", "created", "")]
+        self.memory, _ = alerts.check_containers(self.memory, Look(self.now, rows, []))
+        crash = Event("2", self.now, "die", exit=1)
+        self.assertEqual(self.look("exited", crash, ident="2"), ["web stopped with exit code 1"])
+
+    def test_events_before_docker_answered_again_are_not_read(self):
+        self.assertEqual(alerts.events_since(looked=1000, trusted=0, now=1010), 1000 - alerts.EVENT_OVERLAP)
+        self.assertEqual(alerts.events_since(looked=1000, trusted=1005, now=1010), 1005)
+
+    def test_clock_that_goes_back_after_a_restart_of_docker(self):
+        self.assertEqual(alerts.events_since(looked=1000, trusted=1005, now=400), 400 - alerts.EVENT_OVERLAP)
+
     def test_name_that_is_gone_for_long_is_forgotten(self):
         self.look("running")
         self.look(None)
@@ -93,7 +107,6 @@ class ContainerRules(unittest.TestCase):
         self.look("running")
         self.assertEqual(self.look("exited", Event("2", self.now, "die", exit=1), ident="2"), ["web stopped with exit code 1"])
         self.assertEqual(self.look("running", ident="3", status="Up 5 seconds (unhealthy)"), ["web is unhealthy"])
-
 
     def test_crash_of_an_unhealthy_container_is_a_new_alert(self):
         tracked, news = {}, []

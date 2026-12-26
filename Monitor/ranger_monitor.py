@@ -22,10 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from alerts import Look, Problem, Seen, Tracked, check_containers, current_problems, forget_shutdown, step
+from alerts import Look, Problem, Seen, Tracked, check_containers, current_problems, events_since, forget_shutdown, step
 from docker_api import ERRORS, Docker
-
-EVENT_OVERLAP = 60  # A stop request can come before a sample, and the end of the container after it.
 
 
 @dataclass(frozen=True)
@@ -379,7 +377,7 @@ def main():
         threading.Thread(target=mail_loop, daemon=True).start()
 
     timeout = min(10, rules.interval / 2)
-    answered, trusted = None, 0
+    answered, trusted, back = None, 0, None
     while True:
         deadline = time.monotonic() + rules.interval
         try:
@@ -387,9 +385,8 @@ def main():
             events_lost = not answered and docker.lost_events_since(looked, timeout)
             if events_lost:
                 # After a crash, Docker ends the containers that are left, with the same events as a stop by the user.
-                trusted = time.time()
-            since = max(min(looked, time.time()) - EVENT_OVERLAP, trusted)
-            events = docker.events(since, max(0, deadline - time.monotonic()), timeout)
+                trusted = back or time.time()
+            events = docker.events(events_since(looked, trusted, time.time()), max(0, deadline - time.monotonic()), timeout)
             look = Look(time.time(), docker.containers(timeout), events, events_lost)
             if answered is False:
                 logging.warning("Docker answers again")
@@ -397,8 +394,11 @@ def main():
         except ERRORS as error:
             if answered is not False:
                 logging.warning("Docker does not answer, container alerts wait: %s", error)
-            answered, look = False, None
-            time.sleep(max(0, deadline - time.monotonic()))
+            answered, look, back = False, None, None
+            while time.monotonic() < deadline:
+                time.sleep(min(1, max(0, deadline - time.monotonic())))
+                if back is None and docker.answers():
+                    back = time.time()
         sample(look)
 
 

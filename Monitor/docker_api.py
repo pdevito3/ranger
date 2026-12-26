@@ -47,6 +47,12 @@ class Docker:
             raise OSError(f"Docker answered {response.status}: {body[:200].decode(errors='replace')}")
         return body
 
+    def answers(self):
+        try:
+            return bool(self.request("GET", "/containers/json?limit=1", 1))
+        except ERRORS:
+            return False
+
     def containers(self, timeout=4):
         return [Container(row["Id"], name_of(row), row["Image"], row["State"],
                           row["Status"], (row["Labels"] or {}).get("com.docker.compose.oneoff") == "True")
