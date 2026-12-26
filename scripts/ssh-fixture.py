@@ -381,6 +381,8 @@ async def handle(process):
         await asyncio.sleep(1)
         for command, request in re.findall(r"tell (register|unregister) ([A-Za-z0-9+/=]+)", process.command):
             answer = docker.sender.answer(command, request)
+            while command == "register" and (WORK / f"hold-{json.loads(base64.b64decode(request))['server']}").exists():
+                await asyncio.sleep(0.2)
         process.stdout.write(answer + "\n")
         process.exit(0)
     elif "# ranger-logs-v2" in process.command:

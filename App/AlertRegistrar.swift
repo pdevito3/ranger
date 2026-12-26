@@ -9,14 +9,18 @@ final class AlertRegistrar: ObservableObject {
     @Published private var registering: [UUID: Task<Void, Never>] = [:]
     @Published private var tokenFailure: String?
     private var token: String?
-    private var attempts: [UUID: AlertRegistration.Address] = [:]
+    /// The sender that can know this phone, also if its answer did not arrive.
+    private var senders: [UUID: AlertRegistration.Address] { didSet { save(senders, as: "alertSenders") } }
+    private var attempted: Set<UUID> = []
     private var awaitingUnregistration: [Host] { didSet { save(awaitingUnregistration, as: "serversAwaitingUnregistration") } }
 
     init() {
         func saved<Value: Decodable>(_ key: String) -> Value? {
             UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
         }
-        registrations = saved("alertRegistrations") ?? [:]
+        let registrations: [UUID: AlertRegistration] = saved("alertRegistrations") ?? [:]
+        self.registrations = registrations
+        senders = saved("alertSenders") ?? registrations.mapValues(\.address)
         awaitingUnregistration = saved("serversAwaitingUnregistration") ?? []
         awaitingUnregistration.forEach { finishUnregistration(of: $0) }
     }
@@ -62,10 +66,12 @@ final class AlertRegistrar: ObservableObject {
 
     func update(_ host: Host, with inventory: [ManagedContainer]?) {
         if failures[host.id] != nil, inventory?.contains(where: { $0.isAlertSender == true }) == false { failures[host.id] = nil }
-        guard let token = token ?? registrations[host.id]?.address.token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
+        guard let token = token ?? senders[host.id]?.token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
         let address = AlertRegistration.Address(container: sender.id, token: token)
-        guard attempts[host.id] != address, registrations[host.id]?.isCurrent(for: address, at: .now) != true else { return }
-        attempts[host.id] = address
+        guard !attempted.contains(host.id) || senders[host.id] != address,
+              registrations[host.id]?.isCurrent(for: address, at: .now) != true else { return }
+        attempted.insert(host.id)
+        senders[host.id] = address
         registering[host.id] = Task {
             do {
                 let request = AlertSender.Request(server: host.id, token: token, key: try AlertEncryptionKey.publicKey(), topic: AppIdentity.topic,
@@ -73,11 +79,11 @@ final class AlertRegistrar: ObservableObject {
                 let answer = try await SSHMonitor.register(request, on: host)
                 if !awaitsUnregistration(host.id) {
                     registrations[host.id] = AlertRegistration(address: address, date: .now, answer: answer)
-                    if registrations[host.id]?.testAlert.isAccepted == true { attempts[host.id] = nil }
+                    if registrations[host.id]?.testAlert.isAccepted == true { attempted.remove(host.id) }
                     failures[host.id] = nil
                 }
             } catch where Task.isCancelled {
-                attempts[host.id] = nil
+                attempted.remove(host.id)
             } catch {
                 if !awaitsUnregistration(host.id) { failures[host.id] = error.localizedDescription }
             }
@@ -85,7 +91,7 @@ final class AlertRegistrar: ObservableObject {
         }
     }
 
-    func allowNewAttempts() { attempts = [:] }
+    func allowNewAttempts() { attempted = [] }
 
     /// iOS cancels a background refresh that runs too long.
     func finishRegistrations() async {
@@ -98,7 +104,7 @@ final class AlertRegistrar: ObservableObject {
     }
 
     func tryAgain(_ host: Host, with inventory: [ManagedContainer]?) {
-        attempts[host.id] = nil
+        attempted.remove(host.id)
         if token == nil { UIApplication.shared.registerForRemoteNotifications() }
         update(host, with: inventory)
     }
@@ -106,23 +112,23 @@ final class AlertRegistrar: ObservableObject {
     func forget(_ host: Host) {
         registrations[host.id] = nil
         failures[host.id] = nil
-        attempts[host.id] = nil
+        senders[host.id] = nil
+        attempted.remove(host.id)
     }
 
     func removeLogin(of host: Host) {
-        let isKnownToSender = registrations[host.id] != nil || registering[host.id] != nil || failures[host.id] != nil
-        let address = attempts[host.id] ?? registrations[host.id]?.address
+        let sender = senders[host.id]
         forget(host)
-        guard isKnownToSender else { return Credentials.remove(host.credentialKey) }
+        guard let sender else { return Credentials.remove(host.credentialKey) }
         awaitingUnregistration.append(host)
-        finishUnregistration(of: host, at: address)
+        finishUnregistration(of: host, at: sender)
     }
 
     /// The sender keeps one entry for each phone. If the user added a server two times, the other entry must register again.
     private func registerAgain(at address: AlertRegistration.Address?) {
-        for (id, other) in registrations where other.address == address {
+        for (id, sender) in senders where sender == address {
             registrations[id] = nil
-            attempts[id] = nil
+            attempted.remove(id)
         }
     }
 
@@ -140,6 +146,7 @@ final class AlertRegistrar: ObservableObject {
         Task {
             defer { endBackgroundTask() }
             await registration?.value
+            for (id, other) in registering where senders[id] == address { await other.value }
             registerAgain(at: address)
             try? await SSHMonitor.unregister(host)
             Credentials.remove(host.credentialKey)
