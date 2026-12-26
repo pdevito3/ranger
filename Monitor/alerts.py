@@ -147,6 +147,5 @@ def step(tracked, problems, now, unknown_prefixes=()):
 
 
 def current_problems(tracked):
-    """A problem that is clearing can come back without news, so it still counts."""
-    return [alert.text if alert.phase == "open" else "Earlier: " + alert.text
-            for alert in tracked.values() if alert.phase in ("open", "clearing")]
+    """A problem that is clearing can come back without news, so the news must not say that it ended."""
+    return [alert.text for alert in tracked.values() if alert.phase in ("open", "clearing")]
