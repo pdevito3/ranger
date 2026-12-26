@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+import base64
+from importlib import import_module
+import json
+import os
+from pathlib import Path
+import re
+import time
+
+from cryptography.hazmat.primitives import hpke
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+
+daemon = import_module("test-monitor-docker")
+run, docker, wait_for, DAEMON = daemon.run, daemon.docker, daemon.wait_for, daemon.DAEMON
+
+SERVER = "0F3E6C1A-5D0B-4C52-9A59-3B1A2C4D5E6F"
+PHONE_KEY = X25519PrivateKey.generate()
+KEY_TEXT = ec.generate_private_key(ec.SECP256R1()).private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
+CRASHES_ONCE = "test -e /go && exec sleep 99999; until test -e /go; do sleep 0.2; done; exit 1"
+FAKE_IMAGE = """
+FROM ranger-monitor
+USER root
+WORKDIR /app
+COPY requirements-test.txt fake_apns.py /app/
+RUN pip install -q -r requirements-test.txt
+CMD ["python", "fake_apns.py", "/fake"]
+"""
+# The network has no way out, so no request can go to the real Apple while the fake one is off.
+TEST_SERVICES = """
+services:
+  ranger:
+    image: ranger-monitor
+    environment: [RANGER_INTERVAL=3, CURL_CA_BUNDLE=/fake/ca.pem]
+    volumes: ["/fake/ca.pem:/fake/ca.pem:ro"]
+  apple:
+    image: fake-apns
+    container_name: apple
+    volumes: ["/fake:/fake"]
+    networks: {default: {aliases: [api.sandbox.push.apple.com]}}
+networks: {default: {internal: true}}
+"""
+
+
+def shell(script, **options):
+    return run("docker", "exec", "-i", DAEMON, "sh", "-c", script, **options)
+
+
+def compose_up(key):
+    run("docker", "exec", "-i", "-e", "RANGER_APNS_KEY=" + key, "-e", "RANGER_APNS_KEY_ID=ABC123DEFG", DAEMON,
+        "docker", "compose", "-p", "test", "-f", "/work/readme.yml", "-f", "/work/test.yml", "up", "-d")
+
+
+def register(token, server=SERVER):
+    request = dict(server=server, token=token, key=base64.b64encode(PHONE_KEY.public_key().public_bytes_raw()).decode(),
+                   topic="com.example.invalid", team="DEF123GHIJ", environment="sandbox")
+    text = base64.b64encode(json.dumps(request).encode()).decode()
+    return json.loads(docker("exec", "ranger", "python", "/app/ranger_monitor.py", "register", text))
+
+
+def pushes():
+    suite = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
+    requests = [json.loads(line) for line in shell("cat /fake/requests.jsonl 2>/dev/null; true").splitlines()]
+    return requests, [json.loads(suite.decrypt(base64.b64decode(request["body"]["sealed"]), PHONE_KEY, info=b"ranger/alert/v1"))
+                      for request in requests]
+
+
+def expect(what, found, wanted):
+    if found != wanted:
+        raise SystemExit(f"FAIL {what}: {found}, not {wanted}")
+    print(f"ok   {what}", flush=True)
+
+
+def expect_push(what, *problems):
+    count = expect_push.count = expect_push.count + 1
+    wait_for(what, lambda: len(pushes()[1]) >= count, 400)
+    time.sleep(12)
+    expect(what, pushes()[1][count - 1:], [{"server": SERVER, "problems": list(problems)}])
+
+
+def scenarios():
+    run("docker", "run", "-d", "--privileged", "--name", DAEMON, "-v", f"{Path('Monitor').resolve()}:/monitor:ro",
+        daemon.DAEMON_IMAGE)
+    wait_for("the Docker daemon", lambda: docker("info", "--format", "{{.ServerVersion}}", check=False).strip())
+    docker("build", "-q", "-t", "ranger-monitor", "/monitor")
+    docker("build", "-q", "-t", "fake-apns", "-f", "-", "/monitor", input=FAKE_IMAGE)
+    services = re.search(r"```yaml\n(services:.*?)```", Path("Monitor/README.md").read_text(), re.S)[1]
+    shell("mkdir -p /work /fake && cat > /work/readme.yml", input=services)
+    shell("cat > /work/test.yml", input=TEST_SERVICES)
+    shell("cat > /fake/answer.json", input='{"status": 200}')
+    # The certificate must exist before the sender mounts it.
+    docker("run", "--rm", "-v", "/fake:/fake", "fake-apns", "python", "-c",
+           "import fake_apns, pathlib; fake_apns.write_certificate(pathlib.Path('/fake'))")
+
+    for number, (form, key) in enumerate({"spaces": KEY_TEXT.replace("\n", " "), "one line": KEY_TEXT.replace("\n", ""),
+                                          "line ends": KEY_TEXT}.items()):
+        compose_up(key)
+        wait_for("the fake APNs server", lambda: shell("docker exec apple nc -z 127.0.0.1 443 && echo up", check=False))
+        answer = register(f"{number:064x}")
+        answer.pop("temperature")
+        expect(f"registration, key text with {form}", answer,
+               {"containers": True, "disk": True, "apple": {"status": 200, "reason": None}})
+    expect("the same registration again", register(f"{number:064x}")["apple"], None)
+    expect("one test push for each token", pushes()[1], [{"server": SERVER, "problems": [], "test": True}] * 3)
+    expect_push.count = 3
+
+    expect("user", docker("exec", "ranger", "id", "-u").strip(), "10001")
+    ports = docker("exec", "ranger", "cat", "/proc/net/tcp", "/proc/net/tcp6")
+    # Docker has its own DNS server at 127.0.0.11 in each container.
+    expect("no open port", [line for line in ports.splitlines() if " 0A " in line and "0B00007F" not in line], [])
+    reach = "import http.client, sys\nfor method, path in (('GET', '/containers/ranger/json'), ('GET', '/containers/json/json'), ('GET', '/info/events'), ('POST', '/containers/ranger/stop')):\n" \
+            "    c = http.client.HTTPConnection('ranger-docker', 2375); c.request(method, path); print(c.getresponse().status)"
+    expect("the filter stops other requests", docker("exec", "ranger", "python", "-c", reach).split(), ["403", "403", "403", "405"])
+
+    for name in ("web", "db"):
+        daemon.start(name, CRASHES_ONCE)
+    time.sleep(12)
+    shell("cat > /fake/answer.json", input='{"status": 200, "delay": 6}')
+    docker("exec", "web", "touch", "/go")
+    wait_for("a push for web", lambda: len(pushes()[0]) == 4)
+    processes = shell("cat /proc/[0-9]*/cmdline | tr '\\0' ' '")
+    expect_push("push for a crash", "web stopped with exit code 1")
+    shell("cat > /fake/answer.json", input='{"status": 200}')
+
+    docker("stop", "apple")
+    docker("exec", "db", "touch", "/go")
+    wait_for("an outage", lambda: "no connection to Apple" in shell("docker logs ranger 2>&1"))
+    docker("start", "apple")
+    expect_push("one push after an outage", "web stopped with exit code 1", "db stopped with exit code 1")
+
+    log = shell("docker logs ranger 2>&1")
+    requests = pushes()[0]
+    expect("curl was in the process list", "curl --config -" in processes, True)
+    secrets = [f"{2:064x}", KEY_TEXT.splitlines()[1], *[request["body"]["sealed"] for request in requests],
+               *[request["headers"]["authorization"].split()[1] for request in requests]]
+    expect("no secret in the log or the process list", [secret for secret in secrets if secret in log + processes], [])
+    print("     memory of the sender:", docker("stats", "--no-stream", "--format", "{{.MemUsage}}", "ranger").strip())
+
+    docker("start", "web", "db")
+    expect_push("all is OK again")
+    print(shell("docker logs ranger 2>&1"))
+
+
+if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parent.parent)
+    try:
+        scenarios()
+    except SystemExit:
+        print(docker("compose", "-p", "test", "logs", check=False))
+        raise
+    finally:
+        run("docker", "rm", "-f", "-v", DAEMON, check=False)

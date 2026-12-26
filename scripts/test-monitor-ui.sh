@@ -31,5 +31,6 @@ swiftc Shared/Models.swift Shared/SSHProbe.swift App/ContainerCommand.swift App/
 swiftc Shared/Models.swift Shared/SSHProbe.swift App/ContainerLogs.swift App/ContainerCommand.swift App/DockerLock.swift Shared/Health.swift \
     Shared/WidgetHostSummary.swift scripts/test-log-script.swift -o "$work/check-logs"
 "$work/check-logs"
+swift scripts/test-sealed-alert.swift
 xcodebuild -project Ranger.xcodeproj -scheme Ranger -destination "platform=iOS Simulator,id=$RANGER_SIMULATOR" \
     -parallel-testing-enabled NO test "$@"

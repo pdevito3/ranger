@@ -16,6 +16,18 @@ jobs:
       - name: Check container alerts with a real Docker daemon
         run: python3 scripts/test-monitor-docker.py
 
+  sender:
+    name: Alert sender image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Test push with a fake APNs server
+        run: uv run --no-project --with-requirements Monitor/requirements-test.txt python -m unittest discover -s Monitor -v
+      - name: Check that the image sends alerts
+        run: uv run --no-project --with-requirements Monitor/requirements-test.txt scripts/test-monitor-image.py
+
   simulator:
     name: iPhone simulator
     runs-on: macos-26
