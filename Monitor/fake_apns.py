@@ -60,10 +60,12 @@ class Handler(socketserver.BaseRequestHandler):
                         body += event.data
                         connection.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
                     elif isinstance(event, StreamEnded):
+                        answer = json.loads((directory / "answer.json").read_text())
                         with (directory / "requests.jsonl").open("a") as file:
                             file.write(json.dumps(dict(at=time.time(), headers=headers, body=json.loads(body))) + "\n")
-                        answer = json.loads((directory / "answer.json").read_text())
                         time.sleep(answer.get("delay", 0))
+                        while answer.get("held") and not (directory / "release").exists():
+                            time.sleep(0.05)
                         connection.send_headers(event.stream_id, [(":status", str(answer["status"]))])
                         connection.send_data(event.stream_id, answer.get("body", "").encode(), end_stream=True)
                 tls.sendall(connection.data_to_send())

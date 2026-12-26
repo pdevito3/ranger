@@ -83,6 +83,9 @@ class Phones(unittest.TestCase):
             answer["body"] = json.dumps(dict(reason=reason))
         (self.root / "answer.json").write_text(json.dumps(answer))
 
+    def release_answer(self):
+        (self.root / "release").touch()
+
     def take_requests(self):
         file = self.root / "requests.jsonl"
         lines = file.read_text().splitlines() if file.exists() else []
@@ -186,12 +189,14 @@ class Phones(unittest.TestCase):
         self.answer(503)
         self.register()
         self.take_requests()
-        self.answer(200, delay=2)
+        self.answer(200, held=True)
         self.news("web is unhealthy")
         thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now + 3600))
         thread.start()
         self.wait_for_request()
+        self.answer(200)
         self.register()
+        self.release_answer()
         thread.join()
         self.take_requests()
         self.answer(200)
@@ -199,14 +204,14 @@ class Phones(unittest.TestCase):
 
     def test_late_answer_to_old_details_does_not_end_the_new_registration(self):
         self.register_and_drop_test_push()
-        self.answer(400, "DeviceTokenNotForTopic", delay=2)
+        self.answer(400, "DeviceTokenNotForTopic", held=True)
         self.news("web is unhealthy")
         thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now))
         thread.start()
         self.wait_for_request()
-        time.sleep(0.5)
         self.answer(200)
         self.register(topic="com.example.other")
+        self.release_answer()
         thread.join()
         self.take_requests()
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
@@ -255,12 +260,13 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.deliver(), [])
 
     def test_news_waits_for_the_test_push(self):
-        self.answer(200, delay=1)
+        self.answer(200, held=True)
         self.news("web is unhealthy")
         thread = threading.Thread(target=self.register)
         thread.start()
         self.wait_for_request()
         push.deliver(self.history, self.apple, time.time())
+        self.release_answer()
         thread.join()
         self.assertEqual([message.get("test") for message in self.pushed()], [True])
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
@@ -396,14 +402,13 @@ class Phones(unittest.TestCase):
 
     def test_no_secret_in_the_log_or_the_process_list(self):
         self.register_and_drop_test_push()
-        self.answer(200, delay=2)
+        self.answer(200, held=True)
         self.news("web is unhealthy")
         thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now))
         thread.start()
         self.wait_for_request()
-        processes = ""
-        while thread.is_alive() and "curl --config -" not in processes:
-            processes = subprocess.run(["ps", "-axww", "-o", "args"], text=True, capture_output=True, check=True).stdout
+        processes = subprocess.run(["ps", "-axww", "-o", "args"], text=True, capture_output=True, check=True).stdout
+        self.release_answer()
         thread.join()
         request, = self.take_requests()
         self.stop_apple()
