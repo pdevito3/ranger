@@ -413,9 +413,14 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Copied \(count) lines"].waitForExistence(timeout: 5), app.debugDescription)
         capture("Copied logs")
         warning.press(forDuration: 1.5)
-        XCTAssertTrue(app.buttons["Copy line"].waitForExistence(timeout: 5), app.debugDescription)
+        let copyLine = app.buttons["Copy line"]
+        XCTAssertTrue(copyLine.waitForExistence(timeout: 5), app.debugDescription)
         capture("Log line actions")
-        app.buttons["Copy line"].tap()
+        // The menu can lose a tap while it opens.
+        for _ in 0..<3 where copyLine.exists {
+            copyLine.tap()
+            _ = copyLine.waitForNonExistence(timeout: 2)
+        }
         XCTAssertTrue(app.staticTexts["Copied 1 line"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["log-actions"].tap()
         app.buttons["Share as file"].tap()

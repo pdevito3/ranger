@@ -57,13 +57,13 @@ Enable alert notifications in Settings. A high-temperature alert requires observ
 
 ## Alerts while Ranger is closed
 
-iOS decides when Ranger can check a server in the background, so its own alerts can come late. A server can run the Ranger alert sender, a container with the label `ranger.sender=1`. It sends alerts through Apple at any time. An alert from it says only that a server has news. Open Ranger for the details.
+iOS decides when Ranger can check a server in the background, so its own alerts can come late. A server can run the Ranger alert sender, a container with the label `ranger.sender=1`. It sends alerts through Apple at any time. The alert shows the name of the server and its problems, and asks iOS to read the widget again. Apple cannot read these details. The sender encrypts them for this phone, and a small extension of Ranger opens them. If the extension cannot open them, for example before the first unlock after a restart of the phone, the alert says only that a server has news.
 
 There is nothing to set up in the app. When alert notifications are on and Ranger finds the container, it registers this iPhone with `docker exec` over the SSH login of the server. It registers again once a day, and when the container or the address of the phone at Apple changes. It sends the address of the phone at Apple, the public key of the phone, the team and bundle ID of the app, and a random ID for the server. The private key stays in the Keychain of the phone. A new phone gets a test alert.
 
 **Settings** shows the state of each server: if alerts are on, what the sender cannot read, or why Apple refused the test alert. While the sender runs, Ranger makes no alert of its own for containers, disk usage and high temperature, unless the sender cannot read that value, Apple refused the phone, or the phone could not renew its registration for two days. Ranger also reports a container that restarts, because the sender reports only restarts after a failure. If the sender stops, Ranger makes these alerts again and says that the sender does not run. Tap an alert to open its server.
 
-When you remove a server or change its address or account, Ranger first tells the sender to forget the phone, and then deletes the login. If the server is off at that time, its sender can continue to send alerts. To stop them, add the server and remove it again.
+When you remove a server or change its address or account, Ranger first tells the sender to forget the phone, and then deletes the login. If the server is off at that time, its sender can continue to send alerts. After you remove a server, such an alert arrives without a sound and says that it is from a removed server. After you change the address, such an alert still shows the name of the entry. To stop them, add the server and remove it again.
 
 ## SFTP files
 
