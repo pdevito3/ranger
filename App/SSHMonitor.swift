@@ -34,6 +34,14 @@ extension SSHMonitor {
         try await CleanupResult(change(request.script, on: request.host, seconds: seconds), of: request)
     }
 
+    static func register(_ request: AlertSender.Request, on host: Host) async throws -> AlertSender.Answer {
+        try AlertSender.answer(in: await run(AlertSender.register(request), on: host, seconds: 60))
+    }
+
+    static func unregister(_ host: Host) async throws {
+        _ = try await run(AlertSender.unregister(host.id), on: host, seconds: 60)
+    }
+
     private static func change(_ script: String, on host: Host, seconds: Int64) async throws -> String {
         let output: String
         do {

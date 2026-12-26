@@ -119,24 +119,24 @@ enum SSHProbe {
     }
 
     fileprivate static func container(_ row: DockerRow, usage: ContainerUsage?) -> ManagedContainer {
-        let labels = composeLabels(row.Labels ?? "")
+        let labels = labels(row.Labels ?? ""), compose = { labels["com.docker.compose." + $0] }
         return ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status,
-                                ports: publishedPorts(row.Ports ?? ""), project: labels["project"], service: labels["service"],
-                                composeFile: labels["project.config_files"], isOneOff: labels["oneoff"].map { $0 == "True" },
-                                cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes)
+                                ports: publishedPorts(row.Ports ?? ""), project: compose("project"), service: compose("service"),
+                                composeFile: compose("project.config_files"), isOneOff: compose("oneoff").map { $0 == "True" },
+                                cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes,
+                                isAlertSender: labels["ranger.sender"].map { $0 == "1" })
     }
 
     /// Docker joins labels with commas and does not escape commas inside a value,
     /// so a part without `=` continues the value before it.
-    private static func composeLabels(_ text: String) -> [String: String] {
-        let prefix = "com.docker.compose."
+    private static func labels(_ text: String) -> [String: String] {
         var labels: [String: String] = [:]
         var current: String?
         for part in text.split(separator: ",", omittingEmptySubsequences: false) {
             if let separator = part.firstIndex(of: "=") {
-                let name = part[..<separator]
-                current = name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : nil
-                if let current { labels[current] = String(part[part.index(after: separator)...]) }
+                let name = String(part[..<separator])
+                current = name
+                labels[name] = String(part[part.index(after: separator)...])
             } else if let current {
                 labels[current, default: ""] += "," + part
             }

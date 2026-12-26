@@ -19,13 +19,14 @@ for _ in {1..120}; do
 done
 [[ -s "$work/fingerprint" ]] || { cat "$work/ssh.log"; exit 1; }
 export TEST_RUNNER_RANGER_SSH_FINGERPRINT="$(cat "$work/fingerprint")"
+export TEST_RUNNER_RANGER_FIXTURE="$work"
 kill -0 "$collector"
 swiftc Shared/Models.swift Shared/LocalHistory.swift Shared/Health.swift Shared/WidgetHostSummary.swift scripts/test-local-history.swift -o "$work/check-history"
 "$work/check-history"
 swiftc Shared/Models.swift Shared/SSHProbe.swift Shared/Health.swift Shared/WidgetHostSummary.swift scripts/test-sample-script.swift -o "$work/check-script"
 "$work/check-script"
 swiftc Shared/Models.swift Shared/SSHProbe.swift App/ContainerCommand.swift App/DockerLock.swift App/DockerSystem.swift App/DockerCleanup.swift \
-    Shared/Health.swift Shared/ReadingText.swift Shared/WidgetHostSummary.swift scripts/test-docker-scripts.swift -o "$work/check-docker"
+    App/AlertSender.swift Shared/LocalHistory.swift Shared/Health.swift Shared/ReadingText.swift Shared/WidgetHostSummary.swift scripts/test-docker-scripts.swift -o "$work/check-docker"
 "$work/check-docker"
 swiftc Shared/Models.swift Shared/SSHProbe.swift App/ContainerLogs.swift App/ContainerCommand.swift App/DockerLock.swift Shared/Health.swift \
     Shared/WidgetHostSummary.swift scripts/test-log-script.swift -o "$work/check-logs"

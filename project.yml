@@ -32,6 +32,7 @@ targets:
     entitlements:
       path: Config/Ranger.entitlements
       properties:
+        aps-environment: development
         keychain-access-groups: ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", "$(AppIdentifierPrefix)com.paul.ranger.health-summary"]
     info:
       path: Config/App.plist
@@ -41,6 +42,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         RangerSummaryGroup: "$(AppIdentifierPrefix)com.paul.ranger.health-summary"
+        RangerTeam: "$(DEVELOPMENT_TEAM)"
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.paul.ranger.refresh]
         NSLocalNetworkUsageDescription: Ranger connects to the homelab servers you add.

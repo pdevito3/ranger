@@ -3,15 +3,16 @@ import SwiftUI
 
 @main
 struct RangerApp: App {
-    @StateObject private var store = FleetStore()
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @Environment(\.scenePhase) private var phase
     private let refreshID = "com.paul.ranger.refresh"
+    private var store: FleetStore { delegate.store }
 
     init() { LogExport.removeFiles() }
 
     var body: some Scene {
         WindowGroup {
-            RangerHome().environmentObject(store)
+            RangerHome().environmentObject(store).environmentObject(store.alertRegistrar)
         }
         .onChange(of: phase, initial: true) { _, next in
             switch next {
@@ -19,14 +20,23 @@ struct RangerApp: App {
             case .background:
                 store.stopLive()
                 schedule()
+                #if targetEnvironment(simulator) && DEBUG
+                if SimulatorStandIn.token != nil { Task { await refreshInBackground() } }
+                #endif
             default: break
             }
         }
         .backgroundTask(.appRefresh(refreshID)) {
             await schedule()
-            await store.refresh()
-            await store.finishDeliveries()
+            await refreshInBackground()
         }
+    }
+
+    private func refreshInBackground() async {
+        store.alertRegistrar.allowNewAttempts()
+        await store.refresh()
+        await store.alertRegistrar.finishRegistrations()
+        await store.finishDeliveries()
     }
 
     private func schedule() {

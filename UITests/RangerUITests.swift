@@ -74,10 +74,10 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
-    private func addDockerServer(in app: XCUIApplication, username: String = "ranger") -> String {
+    private func addDockerServer(in app: XCUIApplication, username: String = "ranger", label: String = "Docker") -> String {
         app.launch()
         openServerEditor(in: app)
-        let name = "Docker " + UUID().uuidString.prefix(6)
+        let name = label + " " + UUID().uuidString.prefix(6)
         fillSSHAccount(in: app, name: name, username: username)
         app.swipeUp()
         let controls = app.switches["Allow container actions"]
@@ -662,6 +662,70 @@ final class RangerUITests: XCTestCase {
         app.launch()
         open("server-card-" + name, in: app)
         removeServer(in: app)
+    }
+
+    @MainActor
+    func testAlertsWhileRangerIsClosed() throws {
+        continueAfterFailure = false
+        let fixture = URL(filePath: try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_FIXTURE"]))
+        let stopSender = fixture.appending(path: "stop-sender")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let app = XCUIApplication()
+        app.launchEnvironment["RANGER_DEVICE_TOKEN"] = String(repeating: "5e", count: 32)
+        let plain = addDockerServer(in: app, label: "Plain")
+        let refused = addDockerServer(in: app, username: "refused", label: "Refused")
+        let name = addDockerServer(in: app, username: "alerts", label: "Alerts")
+        func row(_ server: String, shows text: String) {
+            let label = app.descendants(matching: .any)["server-alerts-" + server].staticTexts[text]
+            XCTAssertTrue(label.waitForExistence(timeout: 20), text + "\n" + app.debugDescription)
+        }
+        app.tabBars.buttons["Settings"].tap()
+        let enable = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Alert notifications'")).firstMatch
+        XCTAssertTrue(enable.waitForExistence(timeout: 5), app.debugDescription)
+        if enable.isEnabled {
+            row(name, shows: "Alert notifications are off on this iPhone")
+            capture("Alerts are off")
+            enable.tap()
+            springboard.alerts.buttons["Allow"].tap()
+        }
+        app.swipeUp()
+        row(name, shows: "Alerts are on")
+        row(plain, shows: "No alert sender")
+        row(refused, shows: "Apple refused the test alert")
+        row(refused, shows: "Apple’s answer: InvalidProviderToken")
+        capture("Alerts of each server")
+        app.buttons["Try again"].tap()
+        row(refused, shows: "Alerts are on")
+        row(refused, shows: "The sender finds no temperature sensor.")
+        capture("Alerts without a temperature sensor")
+
+        let attention = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name + " needs attention")).firstMatch
+        XCUIDevice.shared.press(.home)
+        XCTAssertFalse(attention.waitForExistence(timeout: 30), "The sender sends the alert about the container")
+        app.activate()
+        try Data().write(to: stopSender)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(attention.waitForExistence(timeout: 45), springboard.debugDescription)
+        capture("Alert of the app")
+        XCTAssertTrue(attention.label.contains("Docker: paperless is unhealthy"), attention.label)
+        XCTAssertTrue(attention.label.contains("The alert sender does not run on this server"), attention.label)
+        attention.tap()
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["The alert sender does not run on this server"].waitForExistence(timeout: 20), app.debugDescription)
+        capture("Server of the alert")
+        app.tabBars.buttons["Settings"].tap()
+        app.swipeUp()
+        row(name, shows: "The alert sender does not run")
+        capture("Stopped alert sender")
+
+        try FileManager.default.removeItem(at: stopSender)
+        for server in [plain, refused, name] {
+            app.terminate()
+            app.launch()
+            open("server-card-" + server, in: app)
+            removeServer(in: app)
+            XCTAssertTrue(app.buttons["server-card-" + server].waitForNonExistence(timeout: 5))
+        }
     }
 
     @MainActor

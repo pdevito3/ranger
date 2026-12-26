@@ -110,6 +110,55 @@ final class LiveConnectionTests: XCTestCase {
         XCTAssertEqual(lost, "The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
     }
 
+    @MainActor
+    func testASenderForgetsARemovedServerBeforeItsLoginIsDeleted() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let pin = try XCTUnwrap(environment["RANGER_SSH_FINGERPRINT"])
+        let phones = URL(filePath: try XCTUnwrap(environment["RANGER_FIXTURE"])).appending(path: "phones-alerts.json")
+        let fleet = FleetStore(), id = UUID(), other = UUID(), double = UUID()
+        func save(_ id: UUID, username: String, address: String = "127.0.0.1") throws {
+            try fleet.saveSSH(id: id, name: username, address: address, username: username, port: 18766,
+                              password: "simulator-only", fingerprint: pin)
+        }
+        func isKnown(_ id: UUID) -> Bool {
+            let phones = (try? JSONSerialization.jsonObject(with: Data(contentsOf: phones)) as? [String: Any]) ?? [:]
+            return phones[id.uuidString] != nil
+        }
+        func wait(for condition: @escaping () -> Bool) async {
+            await fulfillment(of: [expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)], timeout: 30)
+        }
+        func host(_ id: UUID) throws -> Host { try XCTUnwrap(fleet.hosts.first { $0.id == id }) }
+
+        fleet.startLive()
+        fleet.alertRegistrar.received(token: String(repeating: "0a", count: 32))
+        try save(id, username: "alerts")
+        try save(other, username: "ranger")
+        await wait { isKnown(id) && fleet.alertRegistrar.registration(of: Host(id: id, name: "", url: phones)) != nil }
+
+        let first = try host(id)
+        try save(id, username: "alerts", address: "localhost")
+        let second = try host(id)
+        XCTAssertNotEqual(first.credentialKey, second.credentialKey)
+        await wait { (try? Credentials.read(first.credentialKey)) == nil }
+        await wait { isKnown(id) && fleet.alertRegistrar.registration(of: second) != nil }
+
+        try save(double, username: "alerts")
+        await wait { isKnown(double) && !isKnown(id) }
+        fleet.remove(try host(double))
+        await wait { isKnown(id) && !isKnown(double) }
+
+        fleet.remove(second)
+        XCTAssertFalse(fleet.hosts.contains { $0.id == id })
+        XCTAssertNoThrow(try Credentials.read(second.credentialKey), "The app needs the login to unregister")
+        await wait { (try? Credentials.read(second.credentialKey)) == nil }
+        XCTAssertFalse(isKnown(id))
+
+        let unknown = try host(other)
+        fleet.remove(unknown)
+        XCTAssertThrowsError(try Credentials.read(unknown.credentialKey))
+        fleet.stopLive()
+    }
+
     func testLogsContinueInANewConnection() async throws {
         let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
         let host = try Host.ssh(id: UUID(), name: "Fixture", address: "127.0.0.1", username: "ranger", port: 18766, fingerprint: pin, controlsEnabled: false)

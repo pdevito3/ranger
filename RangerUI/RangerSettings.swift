@@ -198,12 +198,19 @@ struct RangerSettings: View {
                     HStack {
                         Label("Alert notifications", systemImage: "bell.badge")
                         Spacer()
-                        Text(notificationLabel).font(.subheadline).foregroundStyle(.secondary)
+                        Text(notificationLabel).font(.subheadline).foregroundStyle(Color.secondary)
                     }
                 }
                 .disabled(notificationStatus == .authorized || notificationStatus == .provisional || notificationStatus == .ephemeral)
             } header: { Text("Monitoring") } footer: {
                 Text("Ranger checks for alerts when it receives server readings.")
+            }
+            if !fleet.hosts.isEmpty {
+                Section {
+                    ForEach(fleet.hosts) { ServerAlertsRow(host: $0) }
+                } header: { Text("Alerts while Ranger is closed") } footer: {
+                    Text("A server with the Ranger alert sender tells this iPhone about problems at any time.")
+                }
             }
             Section("Support") {
                 Button {

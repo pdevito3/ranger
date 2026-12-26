@@ -28,6 +28,8 @@
 	<string>Ranger connects to the homelab servers you add.</string>
 	<key>RangerSummaryGroup</key>
 	<string>$(AppIdentifierPrefix)com.paul.ranger.health-summary</string>
+	<key>RangerTeam</key>
+	<string>$(DEVELOPMENT_TEAM)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -6,12 +6,7 @@ enum WidgetCache {
     static let kind = "RangerHealth"
 
     private static func query() throws -> [String: Any] {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "RangerSummaryGroup") as? String,
-              !group.isEmpty else { throw CocoaError(.fileReadUnknown) }
-        return [kSecClass as String: kSecClassGenericPassword,
-                kSecAttrAccessGroup as String: group,
-                kSecAttrService as String: "com.paul.ranger.widget",
-                kSecAttrAccount as String: "summary"]
+        try SharedKeychain.item(service: "com.paul.ranger.widget", account: "summary")
     }
 
     static func read() throws -> [WidgetHostSummary] {
