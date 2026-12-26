@@ -1,6 +1,8 @@
 # Ranger host monitor
 
-Install one monitor on each Linux host. Each monitor collects its own readings while your phone is asleep. It keeps the last 24 hours in SQLite. It also watches the Docker containers of the host. Email can report problems with containers, temperature, disk capacity and a peer host independently of the app.
+Install one monitor on each Linux host. Each monitor collects its own readings while your phone is asleep. It keeps the last 24 hours in SQLite. It also watches the Docker containers of the host. Email or a push to your iPhone can report problems with containers, temperature, disk capacity and a peer host independently of the app.
+
+For alerts on your iPhone, run the monitor as a container. See [Send alerts to your iPhone](#send-alerts-to-your-iphone). For the HTTP API or email, use the systemd service that follows.
 
 ## Install
 
@@ -57,7 +59,7 @@ A stop in the last minute before a shutdown of Docker looks like a part of that 
 
 On a host with systemd, each request of the monitor starts Docker again after `systemctl stop docker`. To keep Docker off, run `sudo systemctl stop docker.socket docker`.
 
-The service log shows each news item. To see it, run `journalctl -u ranger-monitor`. The HTTP API lists the alerts for temperature, disk and peer, and the state of each container. It does not list container problems as alerts.
+The log shows each news item. To see it, run `journalctl -u ranger-monitor`. The HTTP API lists the alerts for temperature, disk and peer, and the state of each container. It does not list container problems as alerts.
 
 ## Configure readings and notifications
 
@@ -73,8 +75,10 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 | RANGER_DISK_PERCENT | 90 | Disk fullness threshold, excluding reserved capacity |
 | RANGER_SENSOR | automatic | Absolute path to a sysfs temperature reading in millidegrees Celsius |
 | DOCKER_HOST | unix:///var/run/docker.sock | Docker Engine API, as `unix:///path` or `tcp://host:port` without TLS |
+| RANGER_APNS_KEY | none | Text of the `.p8` key for APNs. Only the container image can use it. |
+| RANGER_APNS_KEY_ID | none | ID of that key, 10 characters |
 | RANGER_PORT | 8765 | Local listening port |
-| RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd |
+| RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd and `/data/ranger.sqlite3` in the image |
 
 Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. The API reports a missing temperature or disk reading as an alert. No mail reports it. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM in use, without free memory, buffers, the file cache and reclaimable kernel memory. Load is the one-minute system load average. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
 
@@ -101,6 +105,87 @@ RANGER_PEER_FAILURES=3
 
 Each sample checks the peer's authenticated health endpoint. After three consecutive failed checks, the observing host reports the peer as unavailable. A successful check ends that. Stale samples, rejected credentials and an unreachable service all fail the check. Either host can send mail about its peer while it retains connectivity to the mail provider. A shared power or internet outage requires an observer outside that failure domain for immediate reporting.
 
+## Send alerts to your iPhone
+
+The container image sends a push through the Apple Push Notification service (APNs). It opens no port. Ranger registers your iPhone over SSH, with `docker exec` in this container. The SSH account needs access to Docker.
+
+1. In your Apple developer account, create a key for APNs. Allow the environment and the bundle ID of your build of Ranger. Download the `.p8` file.
+2. Add these services to a compose file on the server. Replace `<owner>` and `<commit>` with the values of an image that the **Monitor image** workflow published. The image is for amd64 servers. Use an empty folder on the disk that you want to measure in place of `/srv/ranger-disk`.
+
+```yaml
+services:
+  ranger:
+    image: ghcr.io/<owner>/ranger-monitor:<commit>
+    container_name: ranger
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      ranger.sender: "1"
+    environment:
+      - DOCKER_HOST=tcp://ranger-docker:2375
+      - RANGER_INTERVAL=30
+      - RANGER_DISK_PATH=/disk
+      - RANGER_APNS_KEY=${RANGER_APNS_KEY:-}
+      - RANGER_APNS_KEY_ID=${RANGER_APNS_KEY_ID:-}
+    volumes:
+      - ranger-data:/data
+      - /srv/ranger-disk:/disk:ro
+    networks:
+      - default
+      - ranger-docker
+    mem_limit: 96m
+    pids_limit: 32
+    restart: always
+
+  # Gives ranger the container list and the events, and nothing else. A read-only socket does not limit that.
+  ranger-docker:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: ranger-docker
+    command:
+      - -listenip=0.0.0.0
+      - -allowfrom=ranger
+      - -allowGET=(/containers/json|/events)
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - ranger-docker
+    mem_limit: 32m
+    restart: always
+
+networks:
+  ranger-docker:
+    internal: true
+
+volumes:
+  ranger-data: {}
+```
+
+3. Set `RANGER_APNS_KEY` to the text of the `.p8` file and `RANGER_APNS_KEY_ID` to the 10 characters of the key ID. The key also works if a web form replaces its line ends with spaces, or removes them.
+4. Start the services. They use `restart: always`, because Docker does not start an `unless-stopped` container again after a crash of Docker itself. When Ranger registers your iPhone, a test alert arrives.
+
+Apple and other people who can see the push read only "One of your servers has news." The monitor encrypts the problems with a key that only your iPhone can use. A push shows at most 20 problems.
+
+The monitor sends each iPhone only the latest news:
+
+| Answer of Apple | What the monitor does |
+| --- | --- |
+| 200 | It sends nothing more until the next news. |
+| 410, `BadDeviceToken` or `DeviceTokenNotForTopic` | It deletes the registration. Ranger can register the iPhone again. |
+| Any other answer, or a late one | It logs the reason and tries again after 15 minutes. |
+| No connection | It tries again at each sample. |
+
+The app runs `python /app/ranger_monitor.py register <base64 of JSON>` and `python /app/ranger_monitor.py unregister <base64 of JSON>`. The answer of `register` tells if the monitor can read the containers, the temperature and the disk. It also has the answer of Apple to the test push. The field `apple` is null if an earlier push already reached the iPhone, because then no test push goes out. Add each server only once in Ranger, because a new entry for the same iPhone replaces the old one.
+
 ## Docker inventory and actions
 
 The monitor uses the Docker Engine API directly. It does not need the `docker` command. If it cannot connect to Docker, host metrics stay available and there are no container alerts. A fresh install uses an unprivileged dynamic user. If you choose to grant it access to a group-owned Docker socket, use `sudo systemctl edit ranger-monitor` and add:
@@ -119,3 +204,17 @@ All endpoints require `Authorization: Bearer <host-token>`. `GET /v1/status` ret
 Run `python3 -m unittest discover -s Monitor -v` from the repository root. The tests use temporary databases, a fake Docker API, and a real HTTP server on an ephemeral loopback port.
 
 Run `python3 scripts/test-monitor-docker.py` to check the container alerts against a real Docker daemon. It needs Docker and takes about 5 minutes. The daemon runs in its own privileged container, which the script deletes at the end. Your containers are not touched.
+
+The tests of push need the packages of `requirements-test.txt`. To run all tests, with a fake APNs server on your computer, use:
+
+```sh
+uv run --no-project --with-requirements Monitor/requirements-test.txt python -m unittest discover -s Monitor -v
+```
+
+To check the container image, run the command that follows. It builds the image and starts the services of this README in a separate Docker daemon. It takes about 7 minutes.
+
+```sh
+uv run --no-project --with-requirements Monitor/requirements-test.txt scripts/test-monitor-image.py
+```
+
+`sealed-alert.json` has a test key and an encrypted alert. `swift scripts/test-sealed-alert.swift` checks that CryptoKit can open it.
