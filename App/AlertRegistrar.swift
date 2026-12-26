@@ -51,16 +51,17 @@ final class AlertRegistrar: ObservableObject {
 
     func state(of host: Host, inventory: [ManagedContainer]?) -> ServerAlerts {
         let registration = registrations[host.id]
-        let isAccepted = if let sender = inventory?.runningAlertSender {
-            registration?.isAccepted(by: sender) == true
+        let needsToken = if let sender = inventory?.runningAlertSender {
+            registration?.isAccepted(by: sender) != true
         } else {
-            registration?.testAlert.isAccepted == true
+            registration?.testAlert.isAccepted == false
         }
         return ServerAlerts(readableInventory: inventory, registration: registration, isRegistering: registering[host.id] != nil,
-                            failure: failures[host.id] ?? (isAccepted ? nil : tokenFailure), isAllowed: isAllowed)
+                            failure: failures[host.id] ?? (needsToken ? tokenFailure : nil), isAllowed: isAllowed)
     }
 
     func update(_ host: Host, with inventory: [ManagedContainer]?) {
+        if failures[host.id] != nil, inventory?.contains(where: { $0.isAlertSender == true }) == false { failures[host.id] = nil }
         guard let token = token ?? registrations[host.id]?.address.token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
         let address = AlertRegistration.Address(container: sender.id, token: token)
         guard attempts[host.id] != address, registrations[host.id]?.isCurrent(for: address, at: .now) != true else { return }

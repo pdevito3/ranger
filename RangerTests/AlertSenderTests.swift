@@ -112,6 +112,24 @@ struct AlertSenderTests {
         }
     }
 
+    @MainActor
+    @Test func settingsKeepsAFailureWhileTheServerCannotBeReached() async throws {
+        let registrar = AlertRegistrar(), host = Host(id: UUID(), name: "Attic", url: try #require(URL(string: "ssh://ranger@127.0.0.1")))
+        defer { registrar.forget(host) }
+        registrar.failedToGetToken(CocoaError(.featureUnsupported))
+        #expect(registrar.state(of: host, inventory: nil).title == "No alert sender")
+
+        registrar.received(token: "5e")
+        registrar.update(host, with: [sender("running")])
+        await registrar.finishRegistrations()
+        // The unit tests have no permission for alerts.
+        for inventory in [[sender("running")], nil] {
+            #expect(registrar.state(of: host, inventory: inventory).title != "No alert sender")
+        }
+        registrar.update(host, with: [])
+        #expect(registrar.state(of: host, inventory: nil).title == "No alert sender")
+    }
+
     @Test func settingsSaysWhatTheSenderCanDo() throws {
         let saved = registration(try answer(temperature: false)), running = [sender("running")]
         #expect(state(running, saved).title == "Alerts are on")
@@ -121,7 +139,9 @@ struct AlertSenderTests {
         #expect(state(running, saved, isAllowed: false).title == "Alert notifications are off on this iPhone")
         #expect(state([sender("exited")], saved).title == "The alert sender does not run")
         #expect(state([], saved).title == "The alert sender is not on this server anymore")
-        #expect(state(running, failure: "Set the key first.").details == ["Set the key first."])
+        for inventory in [running, nil] {
+            #expect(state(inventory, failure: "Set the key first.").details == ["Set the key first."])
+        }
     }
 
     @Test func settingsSaysWhyAppleRefused() throws {
