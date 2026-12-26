@@ -159,10 +159,10 @@ enum DockerScriptChecks {
             let sender = String(repeating: "b", count: 64), isKnown = #"{"containers":true,"temperature":false,"disk":true,"apple":null}"#
             let phone = AlertSender.Request(server: host.id, token: "ab", key: Data(repeating: 1, count: 32), topic: "com.example.app",
                                             team: "TEAM", environment: "sandbox")
-            func senderAnswer(_ cases: String, asNew: Bool = false) throws -> (answer: Result<AlertSender.Answer, Error>, calls: [String]) {
+            func senderAnswer(_ cases: String) throws -> (answer: Result<AlertSender.Answer, Error>, calls: [String]) {
                 let docker = try FakeDocker("ps*) printf '%s\\n' \(sender) other ;;\n" + cases)
                 defer { try? FileManager.default.removeItem(at: docker.root) }
-                let (output, calls) = try docker.run(AlertSender.register(phone, asNew: asNew), in: shell)
+                let (output, calls) = try docker.run(AlertSender.register(phone), in: shell)
                 return (Result { try AlertSender.answer(in: "Welcome\n" + output) }, calls)
             }
             func reason(_ answer: Result<AlertSender.Answer, Error>) -> String? {
@@ -170,7 +170,7 @@ enum DockerScriptChecks {
             }
             var sent = try senderAnswer("exec*) echo 'a warning' >&2; echo '\(isKnown)' ;;")
             expect(try? sent.answer.get().temperature, false, "\(shell) answer of the alert sender")
-            expect(sent.calls.count, 2, "\(shell) Docker calls for a known phone")
+            expect(sent.calls.count, 2, "\(shell) Docker calls for a registration")
             let call = "exec \(sender) python /app/ranger_monitor.py register "
             expect(sent.calls.last?.hasPrefix(call), true, "\(shell) registration")
             let body = sent.calls.last.flatMap { Data(base64Encoded: String($0.dropFirst(call.count))) }
@@ -178,16 +178,13 @@ enum DockerScriptChecks {
                 "server": host.id.uuidString, "token": "ab", "key": Data(repeating: 1, count: 32).base64EncodedString(),
                 "topic": "com.example.app", "team": "TEAM", "environment": "sandbox"
             ], "\(shell) request")
-            sent = try senderAnswer("*unregister*) echo 'not known' >&2; exit 1 ;;\nexec*) echo '\(isKnown)' ;;", asNew: true)
-            expect(try? sent.answer.get().disk, true, "\(shell) answer to a new phone")
-            expect(sent.calls.map { $0.contains(" unregister ") }, [false, true, false], "\(shell) Docker calls for a new phone")
             sent = try senderAnswer("exec*) printf 'Traceback\\nSet RANGER_APNS_KEY first.\\n' >&2; exit 1 ;;")
             expect(reason(sent.answer), "Set RANGER_APNS_KEY first.", "\(shell) error of the alert sender")
             sent = try senderAnswer("exec*) exit 1 ;;")
             expect(reason(sent.answer), "The alert sender did not answer.", "\(shell) error without a message")
             let stopped = try FakeDocker("ps*) ;;")
             defer { try? FileManager.default.removeItem(at: stopped.root) }
-            expect(reason(Result { try AlertSender.answer(in: stopped.run(AlertSender.register(phone, asNew: true), in: shell).output) }),
+            expect(reason(Result { try AlertSender.answer(in: stopped.run(AlertSender.register(phone), in: shell).output) }),
                    "The alert sender does not run on this server.", "\(shell) stopped alert sender")
 
             // The file of another account must keep its content.

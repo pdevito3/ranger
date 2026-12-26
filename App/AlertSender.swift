@@ -22,26 +22,22 @@ enum AlertSender {
         let containers: Bool
         let temperature: Bool
         let disk: Bool
-        /// The sender sends a test alert only to a phone that it does not know.
+        /// Nil if Apple accepted an alert for this phone before. Only without that, the sender sends a test alert.
         fileprivate(set) var apple: Apple?
     }
 
     private static let missing = "ranger-sender-missing"
 
-    /// A phone that starts as new gets a test alert, and the answer then says what Apple does with it.
-    static func register(_ request: Request, asNew: Bool) throws -> String {
+    static func register(_ request: Request) throws -> String {
         let register = "tell register \(try JSONEncoder().encode(request).base64EncodedString())"
         return """
         \(script)
-        \(asNew ? "\(try unregistration(of: request.server)) >/dev/null 2>&1" : "")
         { reason=$(\(register) 2>&1 >&3) || printf '\\nfailed=%s\\n' "$(printf '%s\\n' "$reason" | tail -n 1)"; } 3>&1
         """
     }
 
-    static func unregister(_ server: UUID) throws -> String { "\(script)\n\(try unregistration(of: server))" }
-
-    private static func unregistration(of server: UUID) throws -> String {
-        "tell unregister \(try JSONEncoder().encode(["server": server]).base64EncodedString())"
+    static func unregister(_ server: UUID) throws -> String {
+        "\(script)\ntell unregister \(try JSONEncoder().encode(["server": server]).base64EncodedString())"
     }
 
     private static let script = """

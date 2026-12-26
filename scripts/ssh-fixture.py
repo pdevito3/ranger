@@ -119,7 +119,7 @@ class Sender:
     """Answers as `ranger_monitor.py register` and `unregister` in the alert container, without Apple."""
 
     def __init__(self, account):
-        self.account, self.phones, self.refusals = account, {}, int(account == "refused")
+        self.account, self.phones, self.accepted, self.refusals = account, {}, set(), int(account == "refused")
 
     def answer(self, command, request):
         request = json.loads(base64.b64decode(request, validate=True))
@@ -131,13 +131,15 @@ class Sender:
             if (set(request) != expected or not re.fullmatch("[0-9a-f]{64}", request["token"])
                     or len(base64.b64decode(request["key"], validate=True)) != 32 or request["environment"] != "sandbox"):
                 return "failed=The registration is not valid."
-            is_new = request["server"] not in self.phones
+            is_accepted = self.phones.get(request["server"]) == request and request["server"] in self.accepted
             self.phones = {server: phone for server, phone in self.phones.items() if phone["token"] != request["token"]}
             self.phones[request["server"]] = request
             apple = {"status": 200, "reason": None}
-            if is_new and self.refusals:
+            if not is_accepted and self.refusals:
                 self.refusals, apple = self.refusals - 1, {"status": 403, "reason": "InvalidProviderToken"}
-            answer = {"containers": True, "temperature": self.account != "refused", "disk": True, "apple": apple if is_new else None}
+            elif not is_accepted:
+                self.accepted.add(request["server"])
+            answer = {"containers": True, "temperature": self.account != "refused", "disk": True, "apple": None if is_accepted else apple}
         (WORK / f"phones-{self.account}.json").write_text(json.dumps(self.phones))
         return json.dumps(answer)
 

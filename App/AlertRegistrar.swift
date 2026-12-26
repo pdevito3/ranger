@@ -65,7 +65,7 @@ final class AlertRegistrar: ObservableObject {
             do {
                 let request = AlertSender.Request(server: host.id, token: token, key: try PushKey.publicKey(), topic: AppIdentity.topic,
                                                   team: AppIdentity.team, environment: AppIdentity.pushEnvironment)
-                let answer = try await SSHMonitor.register(request, on: host, asNew: old?.isAccepted != true)
+                let answer = try await SSHMonitor.register(request, on: host)
                 if !isLeaving(host.id) {
                     registrations[host.id] = AlertRegistration(answer, at: address, on: .now, replacing: old)
                     failures[host.id] = nil
