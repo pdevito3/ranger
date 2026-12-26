@@ -10,16 +10,15 @@ final class AlertRegistrar: ObservableObject {
     @Published private var tokenFailure: String?
     private var token: String?
     private var attempts: [UUID: AlertRegistration.Address] = [:]
-    /// Servers that lose their login after the sender forgets this phone. A server that has a new address keeps its ID.
-    private var leaving: [Host] { didSet { save(leaving, as: "leavingServers") } }
+    private var awaitingUnregistration: [Host] { didSet { save(awaitingUnregistration, as: "serversAwaitingUnregistration") } }
 
     init() {
         func saved<Value: Decodable>(_ key: String) -> Value? {
             UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
         }
         registrations = saved("alertRegistrations") ?? [:]
-        leaving = saved("leavingServers") ?? []
-        leaving.forEach(finishLeaving)
+        awaitingUnregistration = saved("serversAwaitingUnregistration") ?? []
+        awaitingUnregistration.forEach(finishUnregistration)
     }
 
     private func save(_ value: some Encodable, as key: String) {
@@ -52,26 +51,26 @@ final class AlertRegistrar: ObservableObject {
 
     func state(of host: Host, inventory: [ManagedContainer]?) -> ServerAlerts {
         let registration = registrations[host.id], isAccepted = registration?.isAccepted == true
-        return ServerAlerts(inventory: inventory, registration: registration, isRegistering: registering[host.id] != nil,
+        return ServerAlerts(readableInventory: inventory, registration: registration, isRegistering: registering[host.id] != nil,
                             failure: failures[host.id] ?? (isAccepted ? nil : tokenFailure), isAllowed: isAllowed)
     }
 
     func update(_ host: Host, with inventory: [ManagedContainer]?) {
-        guard let token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !isLeaving(host.id) else { return }
+        guard let token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
         let address = AlertRegistration.Address(container: sender.id, token: token), old = registrations[host.id]
         guard attempts[host.id] != address, old?.isCurrent(for: address, at: .now) != true else { return }
         attempts[host.id] = address
         registering[host.id] = Task {
             do {
-                let request = AlertSender.Request(server: host.id, token: token, key: try PushKey.publicKey(), topic: AppIdentity.topic,
+                let request = AlertSender.Request(server: host.id, token: token, key: try AlertEncryptionKey.publicKey(), topic: AppIdentity.topic,
                                                   team: AppIdentity.team, environment: AppIdentity.pushEnvironment)
                 let answer = try await SSHMonitor.register(request, on: host)
-                if !isLeaving(host.id) {
+                if !awaitsUnregistration(host.id) {
                     registrations[host.id] = AlertRegistration(answer, at: address, on: .now, replacing: old)
                     failures[host.id] = nil
                 }
             } catch {
-                if !isLeaving(host.id) { failures[host.id] = error.localizedDescription }
+                if !awaitsUnregistration(host.id) { failures[host.id] = error.localizedDescription }
             }
             registering[host.id] = nil
         }
@@ -93,19 +92,19 @@ final class AlertRegistrar: ObservableObject {
         let isKnownToSender = registrations[host.id] != nil || registering[host.id] != nil || failures[host.id] != nil
         forget(host)
         guard isKnownToSender else { return Credentials.remove(host.credentialKey) }
-        leaving.append(host)
-        finishLeaving(host)
+        awaitingUnregistration.append(host)
+        finishUnregistration(of: host)
     }
 
-    private func isLeaving(_ id: UUID) -> Bool { leaving.contains { $0.id == id } }
+    private func awaitsUnregistration(_ id: UUID) -> Bool { awaitingUnregistration.contains { $0.id == id } }
 
-    private func finishLeaving(_ host: Host) {
+    private func finishUnregistration(of host: Host) {
         let registration = registering[host.id]
         Task {
             await registration?.value
             try? await SSHMonitor.unregister(host)
             Credentials.remove(host.credentialKey)
-            leaving.removeAll { $0.credentialKey == host.credentialKey }
+            awaitingUnregistration.removeAll { $0.credentialKey == host.credentialKey }
         }
     }
 }

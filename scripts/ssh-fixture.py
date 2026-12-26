@@ -115,9 +115,7 @@ def size(megabytes):
     return f"{megabytes / 1000:.4g}GB" if megabytes >= 1000 else f"{megabytes:.4g}MB" if megabytes else "0B"
 
 
-class Sender:
-    """Answers as `ranger_monitor.py register` and `unregister` in the alert container, without Apple."""
-
+class FakeAlertSender:
     def __init__(self, account):
         self.account, self.phones, self.accepted, self.refusals = account, {}, set(), int(account == "refused")
 
@@ -146,7 +144,7 @@ class Sender:
 
 class AccountDocker:
     def __init__(self, account):
-        self.sender = Sender(account)
+        self.sender = FakeAlertSender(account)
         self.containers = [
             Container(1, "portainer_agent", "portainer/agent:2.33.5", "9001->9001", up="Up 10 hours", cpu=0.04, memory="18.4MiB"),
             Container(2, "jellyfin", "jellyfin/jellyfin:10.11", "8096->8096", "media", health="healthy", cpu=3.62, memory="612.8MiB"),

@@ -1,6 +1,5 @@
 import Foundation
 
-/// The container with the label `ranger.sender=1`. It sends alerts of its server through Apple while Ranger is closed.
 enum AlertSender {
     struct Request: Encodable {
         let server: UUID
@@ -22,8 +21,11 @@ enum AlertSender {
         let containers: Bool
         let temperature: Bool
         let disk: Bool
-        /// Nil if Apple accepted an alert for this phone before. Only without that, the sender sends a test alert.
-        fileprivate(set) var apple: Apple?
+        fileprivate(set) var newTestAlert: Apple?
+
+        private enum CodingKeys: String, CodingKey {
+            case containers, temperature, disk, newTestAlert = "apple"
+        }
     }
 
     private static let missing = "ranger-sender-missing"
@@ -73,13 +75,13 @@ struct AlertRegistration: Codable, Equatable {
 
     init(_ answer: AlertSender.Answer, at address: Address, on date: Date, replacing old: AlertRegistration?) {
         var answer = answer
-        answer.apple = answer.apple ?? old?.answer.apple
+        answer.newTestAlert = answer.newTestAlert ?? old?.answer.newTestAlert
         self.address = address
         self.date = date
         self.answer = answer
     }
 
-    var isAccepted: Bool { answer.apple?.isAccepted == true }
+    var isAccepted: Bool { answer.newTestAlert?.isAccepted == true }
 
     func isCurrent(for address: Address, at now: Date) -> Bool {
         isAccepted && self.address == address && (0..<Self.lifetime).contains(now.timeIntervalSince(date))
@@ -96,22 +98,19 @@ struct AlertRegistration: Codable, Equatable {
 }
 
 extension Snapshot {
-    /// The alerts that this phone makes itself. The sender on the server sends the others.
     func localAlerts(with registration: AlertRegistration?) -> [String] {
         guard let registration, inventory?.runningAlertSender != nil else { return alerts }
         return alerts.filter { !registration.covers($0) }
     }
 }
 
-/// What Settings says about the alerts of one server.
 enum ServerAlerts: Equatable {
     case noSender, senderStopped, senderRemoved, notificationsOff, turningOn
     case failed(String)
     case refused(AlertSender.Answer.Apple)
     case on(AlertSender.Answer, isCurrent: Bool)
 
-    /// `inventory` is nil if Ranger cannot read the containers of the server now.
-    init(inventory: [ManagedContainer]?, registration: AlertRegistration?, isRegistering: Bool, failure: String?, isAllowed: Bool) {
+    init(readableInventory inventory: [ManagedContainer]?, registration: AlertRegistration?, isRegistering: Bool, failure: String?, isAllowed: Bool) {
         if let inventory, inventory.runningAlertSender == nil {
             let isStopped = inventory.contains { $0.isAlertSender == true }
             self = isStopped ? .senderStopped : registration == nil ? .noSender : .senderRemoved
@@ -124,7 +123,7 @@ enum ServerAlerts: Equatable {
         } else if let failure {
             self = .failed(failure)
         } else if let registration {
-            let apple = registration.answer.apple ?? .init(status: nil, reason: nil)
+            let apple = registration.answer.newTestAlert ?? .init(status: nil, reason: nil)
             self = apple.isAccepted ? .on(registration.answer, isCurrent: inventory != nil) : .refused(apple)
         } else {
             self = .turningOn

@@ -17,9 +17,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         store.alertRegistrar.failedToGetToken(error)
     }
 
-    /// An open app already shows what a local alert says.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.trigger is UNPushNotificationTrigger ? [.banner, .list, .sound] : []
+        let isAlreadyInOpenApp = !(notification.request.trigger is UNPushNotificationTrigger)
+        return isAlreadyInOpenApp ? [] : [.banner, .list, .sound]
     }
 
     /// A push has the ID of its server too, because the sender uses it as the collapse ID.

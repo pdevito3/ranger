@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// One tap on an alert. A second tap for the same server is a new visit.
 struct ServerVisit: Hashable {
     let server: UUID
-    private let tap = UUID()
+    private let visitID = UUID()
 
     init(server: UUID) { self.server = server }
 }

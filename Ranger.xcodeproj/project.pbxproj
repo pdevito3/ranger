@@ -16,6 +16,7 @@
 		156AB6A82E9B3A16667D6141 /* DockerResourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E98B7B657196F8FA2726987 /* DockerResourceTests.swift */; };
 		165FAC841AEEF24095317124 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9F119A55ABF64C943D0D25 /* ModelTests.swift */; };
 		18EF8152D2D5592567C4E194 /* SystemSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C3967E8F2ADE404FC6AACCF /* SystemSection.swift */; };
+		1D190258D692C857DF256C05 /* AlertEncryptionKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3B3FCF869651ABE6E3F6D1 /* AlertEncryptionKey.swift */; };
 		1F0B1D621E7738D27D696413 /* LogExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3FD4BE1AFE9C0DC976D330 /* LogExportTests.swift */; };
 		203B5A6934CB2E74099BFD04 /* SSHMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68991E59E0FAC58D6E90A22D /* SSHMonitor.swift */; };
 		20A1AD01D706FADFEEE8FF28 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 338774BFEC884E4C812BDF52 /* Models.swift */; };
@@ -72,9 +73,7 @@
 		8C727A82F2C00D3149EF73CD /* AlertSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DDC436A93029DF437F8255C /* AlertSender.swift */; };
 		8FF7E6F908D2A1A554A65436 /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C96E71E020AA9503BDAFA15 /* Credentials.swift */; };
 		91A641DFEE35DABA97A0E80D /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 3371D9237AF05AEBC50531BF /* NIOPosix */; };
-		92CEC2D67C1CB7573BED005C /* PushKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0CA25068EB36DFB30D6B1B5 /* PushKey.swift */; };
 		A3D13DD1ADE754B909203F5F /* LiveReadingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 351493B5D4D26E9EFBFAA068 /* LiveReadingsTests.swift */; };
-		A4F582340151C453A03BBA3E /* PushKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0CA25068EB36DFB30D6B1B5 /* PushKey.swift */; };
 		A5210770D3E882638C8FC076 /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 81F5A1E776EF55F239B37B15 /* NIOPosix */; };
 		A6B1DC5BD0DB0AE7C0F1465F /* SSHConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78BACD31D1F627384449284B /* SSHConnection.swift */; };
 		A6B26F5D1239E2695B19FF8A /* SSHSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2875E157A7871821B7BE30D3 /* SSHSamples.swift */; };
@@ -97,6 +96,7 @@
 		DAB7895AF4C7177A6E2DF942 /* SSHProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C097A6C949F40D3D4E634E7 /* SSHProbeTests.swift */; };
 		E058F1D4FD32670BADDB0EEC /* RunningCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C75FF58A02F7C3DB17DBB79 /* RunningCommands.swift */; };
 		E1326765955105560456269A /* ServerContainersPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1384EB9B8A50877FF9308440 /* ServerContainersPage.swift */; };
+		E39B3BF0236B163245767927 /* AlertEncryptionKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3B3FCF869651ABE6E3F6D1 /* AlertEncryptionKey.swift */; };
 		E3B854F1C08EC838FBA619A4 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2D3485BC1DA5A18FD8654457 /* NIOCore */; };
 		E4C92542834B7CBD73158464 /* HistoryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8646716987FCE7D87435E051 /* HistoryPanel.swift */; };
 		E5477FA684632DEB99C60F02 /* MonitorTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA5390370E364F452CBED47 /* MonitorTransport.swift */; };
@@ -167,6 +167,7 @@
 		351493B5D4D26E9EFBFAA068 /* LiveReadingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveReadingsTests.swift; sourceTree = "<group>"; };
 		36217F9AF3E851F11E78A12B /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
 		376C26DC2F561ABC28137551 /* RangerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerSettings.swift; sourceTree = "<group>"; };
+		3D3B3FCF869651ABE6E3F6D1 /* AlertEncryptionKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertEncryptionKey.swift; sourceTree = "<group>"; };
 		424668FBD166F6D85655B0DA /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingContent.swift; sourceTree = "<group>"; };
 		440FACD97AF4A0C6830DCA10 /* SSHWidgetRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHWidgetRecord.swift; sourceTree = "<group>"; };
@@ -206,7 +207,6 @@
 		B4CB81FFC036C4F735F4CDAA /* HistoryMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMetric.swift; sourceTree = "<group>"; };
 		BD29DA143144D87846D1CE53 /* LocalHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHistory.swift; sourceTree = "<group>"; };
 		BE7F971092A2A0EC4CF001BA /* ContainerLogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerLogs.swift; sourceTree = "<group>"; };
-		C0CA25068EB36DFB30D6B1B5 /* PushKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushKey.swift; sourceTree = "<group>"; };
 		CA8A6270FD3694ACDC3A50D7 /* ConnectionNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionNotice.swift; sourceTree = "<group>"; };
 		CE62B2600E47D439998D77B3 /* ContainersTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainersTab.swift; sourceTree = "<group>"; };
 		CF4EE0E379ACCE35DAF7A44C /* DockerCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerCleanup.swift; sourceTree = "<group>"; };
@@ -308,12 +308,12 @@
 		BD2D8E1315C6E55849BD1991 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				3D3B3FCF869651ABE6E3F6D1 /* AlertEncryptionKey.swift */,
 				1C96E71E020AA9503BDAFA15 /* Credentials.swift */,
 				7537D6E4B7183020F4C96CA4 /* Health.swift */,
 				BD29DA143144D87846D1CE53 /* LocalHistory.swift */,
 				338774BFEC884E4C812BDF52 /* Models.swift */,
 				1EA5390370E364F452CBED47 /* MonitorTransport.swift */,
-				C0CA25068EB36DFB30D6B1B5 /* PushKey.swift */,
 				02B5D0BF1DD46C4F33AC8558 /* ReadingText.swift */,
 				FA8642E1179772CBBA05E578 /* ReadingViews.swift */,
 				78BACD31D1F627384449284B /* SSHConnection.swift */,
@@ -564,12 +564,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1D190258D692C857DF256C05 /* AlertEncryptionKey.swift in Sources */,
 				8FF7E6F908D2A1A554A65436 /* Credentials.swift in Sources */,
 				8B70383491A01B843F510D3B /* Health.swift in Sources */,
 				7D46C1F1EA4778CD0B39C817 /* LocalHistory.swift in Sources */,
 				20A1AD01D706FADFEEE8FF28 /* Models.swift in Sources */,
 				A8F361DFA6A9157AEC1F032F /* MonitorTransport.swift in Sources */,
-				A4F582340151C453A03BBA3E /* PushKey.swift in Sources */,
 				83A558CE4E17FACFDDAAD5FB /* RangerHealthWidget.swift in Sources */,
 				705C0B1DE614068D85AE88FE /* ReadingText.swift in Sources */,
 				8954D12780B810F6652550EF /* ReadingViews.swift in Sources */,
@@ -589,6 +589,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E39B3BF0236B163245767927 /* AlertEncryptionKey.swift in Sources */,
 				55CE5B1C203C43194100B48A /* AlertRegistrar.swift in Sources */,
 				8C727A82F2C00D3149EF73CD /* AlertSender.swift in Sources */,
 				4EBC85E68125CF318E017038 /* AppDelegate.swift in Sources */,
@@ -622,7 +623,6 @@
 				54ED7DAC6ADDC721C11AF847 /* Models.swift in Sources */,
 				CB6678D7DA132D43E67C6F3A /* MonitorClient.swift in Sources */,
 				E5477FA684632DEB99C60F02 /* MonitorTransport.swift in Sources */,
-				92CEC2D67C1CB7573BED005C /* PushKey.swift in Sources */,
 				ED133D056AD29A717C7553DE /* RangerApp.swift in Sources */,
 				BC73729242DCF94255DD7CFF /* RangerHome.swift in Sources */,
 				62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */,

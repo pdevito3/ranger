@@ -21,8 +21,7 @@ struct AlertSenderTests {
         ManagedContainer(id: "a", name: "ranger", image: "ranger", state: state, isAlertSender: true)
     }
 
-    /// A server with each problem that the phone can find.
-    private func snapshot(_ containers: [ManagedContainer], error: String? = nil, registered: Bool = true) throws -> Snapshot {
+    private func snapshotWithProblems(_ containers: [ManagedContainer], error: String? = nil, registered: Bool = true) throws -> Snapshot {
         let sick = ManagedContainer(id: "b", name: "web", image: "web", state: "running", status: "Up 1 hour (unhealthy)")
         var history = LocalHistory()
         for second in stride(from: 0.0, through: 360, by: 60) {
@@ -38,14 +37,14 @@ struct AlertSenderTests {
     private static let noSender = "The alert sender does not run on this server"
 
     @Test func thePhoneLeavesTheAlertsOfARunningSenderToIt() throws {
-        let running = try snapshot([sender("running")])
+        let running = try snapshotWithProblems([sender("running")])
         #expect(running.localAlerts(with: registration(try answer())) == [Self.memory])
         #expect(running.alerts == [Self.heat, Self.memory, Self.web, Self.disk])
         #expect(running.localAlerts(with: nil) == running.alerts)
     }
 
     @Test func thePhoneKeepsTheAlertsThatTheSenderCannotSend() throws {
-        let running = try snapshot([sender("running")])
+        let running = try snapshotWithProblems([sender("running")])
         #expect(running.localAlerts(with: registration(try answer(temperature: false))) == [Self.heat, Self.memory])
         let refused = registration(try answer(apple: #"{"status":403,"reason":"InvalidProviderToken"}"#))
         #expect(running.localAlerts(with: refused) == running.alerts)
@@ -53,13 +52,13 @@ struct AlertSenderTests {
 
     @Test(arguments: ["exited", "restarting", "paused", nil])
     func thePhoneAlertsItselfWhenTheSenderDoesNotRun(state: String?) throws {
-        let alerts = try snapshot(state.map { [sender($0)] } ?? []).localAlerts(with: registration(try answer()))
+        let alerts = try snapshotWithProblems(state.map { [sender($0)] } ?? []).localAlerts(with: registration(try answer()))
         #expect(Set(alerts).isSuperset(of: [Self.heat, Self.memory, Self.web, Self.disk, Self.noSender]))
     }
 
     @Test func onlyARegisteredPhoneMissesTheSender() throws {
-        #expect(try !snapshot([], registered: false).alerts.contains(Self.noSender))
-        let unknown = try snapshot([], error: "Docker is unavailable")
+        #expect(try !snapshotWithProblems([], registered: false).alerts.contains(Self.noSender))
+        let unknown = try snapshotWithProblems([], error: "Docker is unavailable")
         #expect(!unknown.alerts.contains(Self.noSender))
         #expect(unknown.localAlerts(with: registration(try answer())) == [Self.heat, Self.memory, Self.disk])
     }
@@ -82,7 +81,7 @@ struct AlertSenderTests {
 
     private func state(_ containers: [ManagedContainer]?, _ registration: AlertRegistration? = nil, isRegistering: Bool = false,
                        failure: String? = nil, isAllowed: Bool = true) -> ServerAlerts {
-        ServerAlerts(inventory: containers, registration: registration, isRegistering: isRegistering, failure: failure, isAllowed: isAllowed)
+        ServerAlerts(readableInventory: containers, registration: registration, isRegistering: isRegistering, failure: failure, isAllowed: isAllowed)
     }
 
     @Test func settingsStaysCalmWithoutASender() {
@@ -112,8 +111,8 @@ struct AlertSenderTests {
     }
 
     @Test func theKeyStaysTheSameInTheGroupThatExtensionsCanRead() throws {
-        let sent = try PushKey.publicKey()
-        #expect(try sent.count == 32 && PushKey.publicKey() == sent)
+        let sent = try AlertEncryptionKey.publicKey()
+        #expect(try sent.count == 32 && AlertEncryptionKey.publicKey() == sent)
         let group = try #require(Bundle.main.object(forInfoDictionaryKey: "RangerSummaryGroup") as? String)
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
                                     kSecAttrService as String: "com.paul.ranger.push", kSecReturnData as String: true]

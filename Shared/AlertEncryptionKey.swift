@@ -2,9 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// The sender on a server encrypts the text of an alert with the public key. An extension that opens the text needs
-/// the private key, so it is in the keychain group that the app shares with its extensions.
-enum PushKey {
+enum AlertEncryptionKey {
     static func publicKey() throws -> Data { try privateKey().publicKey.rawRepresentation }
 
     private static func privateKey() throws -> Curve25519.KeyAgreement.PrivateKey {
