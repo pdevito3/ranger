@@ -78,6 +78,7 @@ final class AlertRegistrar: ObservableObject {
                                                   team: AppIdentity.team, environment: AppIdentity.pushEnvironment)
                 let answer = try await SSHMonitor.register(request, on: host)
                 if !awaitsUnregistration(host.id) {
+                    senders[host.id] = address
                     registrations[host.id] = AlertRegistration(address: address, date: .now, answer: answer)
                     if registrations[host.id]?.testAlert.isAccepted == true { attempted.remove(host.id) }
                     failures[host.id] = nil
