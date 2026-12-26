@@ -188,7 +188,10 @@ def deliver(history, apple, now):
     for *fields, told, shows_problems, retry_at in rows:
         phone = Registration(*fields)
         status, reason = push(history, apple, phone, sealed_push(phone, problems), now, news_id, bool(problems), retry_at)
-        answer = f"Apple answered {status} {reason or ''}".rstrip() if status else "no connection to Apple"
+        if status:
+            answer = f"Apple answered {status} {reason or ''}".rstrip()
+        else:
+            answer = LATE if reason == LATE else "no connection to Apple"
         if answer != apple.logged:
-            logging.warning("Push: %s", answer if status else f"{answer}, {reason}")
+            logging.warning("Push: %s", answer if status or reason == LATE else f"{answer}, {reason}")
             apple.logged = answer

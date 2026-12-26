@@ -170,7 +170,11 @@ volumes:
   ranger-data: {}
 ```
 
-3. Set `RANGER_APNS_KEY` to the text of the `.p8` file and `RANGER_APNS_KEY_ID` to the 10 characters of the key ID. The key also works if a web form replaces its line ends with spaces, or removes them.
+3. Set two variables for the compose file, in a `.env` file next to it or in the web form of your Docker tool:
+   - `RANGER_APNS_KEY`: the text of the `.p8` file. In a `.env` file, put the text between double quotes. The key also works if a web form replaces its line ends with spaces, or removes them.
+   - `RANGER_APNS_KEY_ID`: the 10 characters of the key ID.
+
+   People with access to Docker on this server can read the key with `docker inspect`. They can also see the device token in the events of Docker for a short time.
 4. Start the services. They use `restart: always`, because Docker does not start an `unless-stopped` container again after a crash of Docker itself. When Ranger registers your iPhone, a test alert arrives.
 
 Apple and other people who can see the push read only "One of your servers has news." The monitor encrypts the problems with a key that only your iPhone can use. A push shows at most 20 problems.
