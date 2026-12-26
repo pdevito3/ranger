@@ -1,4 +1,3 @@
-"""The few requests to the Docker Engine API that the monitor needs."""
 import http.client
 import json
 import socket
@@ -50,7 +49,7 @@ class Docker:
 
     def events(self, since, seconds, timeout):
         """Return the events from `since` until `seconds` from now. Docker keeps the request open until then.
-        One open request loses nothing. Docker stores only its last 256 events, so later polls can miss some."""
+        Docker stores only its last 256 events, so later polls can miss some."""
         start = time.monotonic()
         path = f"/events?since={since:.9f}&until={time.time() + seconds:.9f}&filters={FILTERS}"
         lines = self.request("GET", path, seconds + timeout).splitlines()
@@ -61,8 +60,8 @@ class Docker:
                       row["Actor"]["Attributes"].get("signal", ""), int(row["Actor"]["Attributes"].get("exitCode", 0)))
                 for row in rows]
 
-    def restarted_after(self, moment, timeout):
-        """Docker forgets its events when it restarts, so then it has only events that are newer than `moment`."""
+    def lost_events_since(self, moment, timeout):
+        """Docker loses its events when it restarts. More than 256 newer events have the same effect."""
         lines = self.request("GET", f"/events?since=0&until={time.time():.9f}", timeout).splitlines()
         return all(json.loads(line)["timeNano"] / 1e9 > moment for line in lines[:1])
 

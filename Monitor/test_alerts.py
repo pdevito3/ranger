@@ -5,8 +5,6 @@ from alerts import Container, Event, Look
 
 
 class ContainerRules(unittest.TestCase):
-    """scripts/test-monitor-docker.py checks the same rules with a real Docker."""
-
     def setUp(self):
         self.memory, self.now = {}, 1000
 

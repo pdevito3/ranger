@@ -157,7 +157,6 @@ class Alerts(unittest.TestCase):
 
 
 class FakeDocker(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    """A Docker Engine API with one container. Like Docker, it repeats the events that it remembers."""
     daemon_threads = True
 
     def __init__(self, path):

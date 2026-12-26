@@ -22,8 +22,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from alerts import SHUTDOWN, Look, Problem, Seen, Tracked, check_containers, forget_shutdown, step
+from alerts import Look, Problem, Seen, Tracked, check_containers, forget_shutdown, step
 from docker_api import ERRORS, Docker
+
+EVENT_OVERLAP = 60  # A stop request can come before a sample, and the end of the container after it.
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,6 @@ def collect(sysfs=Path("/sys"), meminfo=Path("/proc/meminfo")):
 
 
 def evaluate(sample, rules, previous, hot_since):
-    """Return the start of the heat, the problems, and a text for each reading that is missing."""
     problems, missing = [], {}
     now = sample["timestamp"]
     temp = sample["temperature"]
@@ -164,7 +165,6 @@ class History:
             yield db
 
     def record(self, sample, rules, peer=None, reachable=None, look=None):
-        """Store the sample and return the news. `look` is None if Docker did not answer."""
         now = sample["timestamp"]
         rule = json.dumps([rules.interval, rules.temperature, rules.duration])
         with self.connection() as db:
@@ -198,7 +198,7 @@ class History:
         seen = {name: Seen(**fields) for name, fields in state["seen"].items()}
         tracked = {key: Tracked(**fields) for key, fields in state["tracked"].items()}
         if look:
-            if look.restarted:
+            if look.events_lost:
                 forget_shutdown(seen, looked)
             seen, found = check_containers(seen, look)
             looked, problems = look.at, problems + found
@@ -229,7 +229,6 @@ def news_text(news):
 
 
 def deliver(history):
-    """Send only the latest news. "All is OK again" goes only to a receiver that shows a problem."""
     with history.connection() as db:
         news = db.execute("SELECT id, body FROM news ORDER BY id DESC LIMIT 1").fetchone()
         told, shows_problems = db.execute(
@@ -376,17 +375,15 @@ def main():
                 time.sleep(15)
         threading.Thread(target=mail_loop, daemon=True).start()
 
-    # A Docker that does not answer must not stop the sampling of the host.
     timeout = min(10, rules.interval / 2)
     answered = None
     while True:
         deadline = time.monotonic() + rules.interval
         try:
             looked = history.looked()
-            restarted = not answered and docker.restarted_after(looked, timeout)
-            # Repeat the last minute. A stop request can come before a sample and the end of the container after it.
-            events = docker.events(min(looked, time.time()) - SHUTDOWN, max(0, deadline - time.monotonic()), timeout)
-            look = Look(time.time(), docker.containers(timeout), events, restarted)
+            events_lost = not answered and docker.lost_events_since(looked, timeout)
+            events = docker.events(min(looked, time.time()) - EVENT_OVERLAP, max(0, deadline - time.monotonic()), timeout)
+            look = Look(time.time(), docker.containers(timeout), events, events_lost)
             if answered is False:
                 logging.warning("Docker answers again")
             answered = True

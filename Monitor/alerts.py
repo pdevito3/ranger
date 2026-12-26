@@ -1,7 +1,7 @@
-"""The rules that turn samples into alerts. This module does no I/O and does not read the clock."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 LOOP_SECONDS, LOOP_CRASHES = 600, 3
 SHUTDOWN = 60
@@ -29,11 +29,10 @@ class Event:
 
 @dataclass(frozen=True)
 class Look:
-    """What Docker told about its containers at one time."""
     at: float
     containers: list
-    events: list             # since the last look or earlier
-    restarted: bool = False  # Docker does not remember events from before the last look
+    events: list
+    events_lost: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,11 +43,10 @@ class Problem:
 
 @dataclass
 class Seen:
-    """What the monitor remembers of the container with one name."""
     id: str
-    ran: bool = False           # an earlier sample saw it running, or it restarted again and again
-    asked: float | None = None  # time of a stop request through the Docker API
-    exit: int | None = None     # None if Docker did not report an end
+    ran: bool = False
+    asked: float | None = None
+    exit: int | None = None
     crashes: list = field(default_factory=list)
 
     def apply(self, event):
@@ -111,38 +109,35 @@ def forget_shutdown(memory, last_look):
 @dataclass
 class Tracked:
     text: str
-    phase: str   # pending, open, clearing, closed
+    phase: Literal["pending", "open", "clearing", "closed"]
     since: float
-    opened: int  # how often it opened, until it stays closed for a day
+    times_opened: int
 
 
-def step(tracked, problems, now, unknown=()):
-    """Change the phase of each alert. Return the news: all open problems, [] for "all is OK again", or None.
-    An alert keeps its phase if its key starts with a text in `unknown`."""
+def step(tracked, problems, now, unknown_prefixes=()):
     active = {problem.key: problem.text for problem in problems}
     opened = closed = False
     for key, text in active.items():
         alert = tracked.get(key)
         if alert is None or alert.phase == "closed":
-            tracked[key] = Tracked(text, "pending", now, alert.opened if alert else 0)
+            tracked[key] = Tracked(text, "pending", now, alert.times_opened if alert else 0)
         elif alert.phase == "pending":
-            tracked[key] = Tracked(text, "open", now, alert.opened + 1)
+            tracked[key] = Tracked(text, "open", now, alert.times_opened + 1)
             opened = True
         else:
             alert.text, alert.phase = text, "open"
     for key, alert in list(tracked.items()):
-        if key in active or key.startswith(tuple(unknown)):
+        if key in active or key.startswith(tuple(unknown_prefixes)):
             continue
-        if alert.phase == "pending" and not alert.opened:
+        if alert.phase == "pending" and not alert.times_opened:
             del tracked[key]
         elif alert.phase == "pending":
             alert.phase = "closed"
         elif alert.phase == "open":
             alert.phase, alert.since = "clearing", now
-        elif alert.phase == "clearing" and now - alert.since >= min(HOLD * 2 ** (alert.opened - 1), LONGEST_HOLD):
+        elif alert.phase == "clearing" and now - alert.since >= min(HOLD * 2 ** (alert.times_opened - 1), LONGEST_HOLD):
             alert.phase, alert.since, closed = "closed", now, True
         elif alert.phase == "closed" and now - alert.since >= DAY:
             del tracked[key]
-    # A problem that is clearing can come back without news, so the news must still list it.
     current = [alert.text for alert in tracked.values() if alert.phase in ("open", "clearing")]
     return current if opened or closed and not current else None

@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Check the container alerts of the monitor against a real Docker daemon, also through a restart of that daemon.
-
-The daemon runs in a container of its own, so your containers are not touched. Two monitors watch it. One runs in it
-as a container and stops with the daemon. The other runs on this machine and loses its connection."""
 import contextlib
 import http.client
 import json
@@ -16,6 +12,9 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Monitor"))
+from alerts import SHUTDOWN
+
 DAEMON = "ranger-monitor-test"
 DAEMON_IMAGE, IMAGE = "docker:29-dind", "python:3.14-alpine"
 INTERVAL = 3
@@ -24,15 +23,14 @@ ON_GO = "until test -e /go; do sleep 0.2; done; "
 STOPS_CLEANLY = 'trap "exit 0" TERM; sleep 99999 & wait'
 SETTINGS = {"RANGER_INTERVAL": str(INTERVAL), "RANGER_DISK_PERCENT": "100", "RANGER_TEMP_C": "999"}
 
-# Name of the container, and the alert that it must give. None: no alert at any time.
 EXPECTED = {
     "stop-clean": None, "stop-forced": None, "stop-own-signal": None,
     "kill": None, "rm-force": None, "restart-command": None,
-    "app-web-1": None,                 # compose creates it again
+    "app-web-1": None,
     "job-ok": None, "run-rm-fails": None, "mistyped": None, "compose-run": None,
     "one-crash-recovers": None,
     "stop-then-300-events": None, "stop-then-cut": None,
-    "stopped-crash-loop": None,        # an alert only until somebody stops it
+    "stopped-crash-loop": None,
     "crashed-before-first-start": None,
     "crash": "stopped with exit code 1",
     "crash-then-cut": "stopped with exit code 3",
@@ -42,6 +40,7 @@ EXPECTED = {
     "unhealthy": "is unhealthy",
     "hup-then-crash": "stopped with exit code 4",
 }
+ANNOUNCED_THEN_GONE = {"stopped-crash-loop"}
 AFTER_RESTART = {
     **EXPECTED,
     "stopped-by-user": None, "comes-back": None,
@@ -79,8 +78,6 @@ def free_port():
 
 
 class Relay:
-    """Passes connections to the daemon until cut() ends them all."""
-
     def __init__(self, target):
         self.target, self.open = target, []
         self.listener = socket.create_server(("127.0.0.1", 0))
@@ -116,7 +113,6 @@ class Relay:
 
 
 class Inside:
-    """A monitor in the daemon, as the image will run it."""
     name = "container"
 
     def __init__(self):
@@ -135,7 +131,6 @@ class Inside:
 
 
 class Outside:
-    """A monitor on the host, as systemd runs it."""
     name = "process"
 
     def __init__(self, work, port):
@@ -155,7 +150,6 @@ class Outside:
 
 
 def wait_for_looks(monitors, count=3):
-    """Wait until each monitor asked Docker `count` times after this moment."""
     after = time.time() + (count - 1) * INTERVAL
     for monitor in monitors:
         wait_for(f"new samples of the {monitor.name}\n{monitor.log()}",
@@ -171,7 +165,7 @@ def check(title, expected, monitors):
         news = [line for line in monitor.log().splitlines() if "News: " in line]
         for name in sorted(expected.keys() | found.keys()):
             wanted = f"{name} {expected[name]}" if expected.get(name) else None
-            announced = bool(wanted) or name == "stopped-crash-loop"
+            announced = bool(wanted) or name in ANNOUNCED_THEN_GONE
             told = any(f"{name} " in line.split("News: ")[1] for line in news)
             good = found.get(name) == wanted and told == announced
             failed |= not good
@@ -261,8 +255,7 @@ def scenarios(work):
             raise SystemExit("The monitor listens on a port without RANGER_TOKEN")
         print("\nok   no open port without RANGER_TOKEN")
 
-        # The monitor takes a stop in the last minute before a shutdown for a part of that shutdown.
-        time.sleep(60)
+        time.sleep(SHUTDOWN)
         run("docker", "restart", "-t", "60", DAEMON)
         wait_for("the restarted daemon", lambda: docker("info", "--format", "{{.ServerVersion}}", check=False).strip())
         wait_for_looks(monitors, 6)
