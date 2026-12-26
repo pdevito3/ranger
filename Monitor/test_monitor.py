@@ -131,6 +131,13 @@ class Alerts(unittest.TestCase):
         self.record(740, 90, 95)
         self.assertEqual(self.mails()[1:], ["Disk usage at or above 90%\nTemperature at or above 80°C for 180 seconds"])
 
+    def test_mail_outage_leaves_out_a_problem_that_ended(self):
+        for second in range(0, 241, 60):
+            self.record(second, 90, 95)
+        for second in range(300, 661, 60):
+            self.record(second, 90)
+        self.assertEqual(self.mails(), ["Temperature at or above 80°C for 180 seconds"])
+
     def test_disk_alert_and_retention(self):
         self.assertTrue(self.record(0, 50, 91))
         self.assertTrue(self.record(86401, 50, None))
@@ -197,7 +204,7 @@ class FakeDockerHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n")
         else:
             self.server.looks += 1
-            body = json.dumps([dict(Id="a" * 64, Names=["/web"], Image="nginx", State=self.server.state, Status="",
+            body = json.dumps([dict(Id="a" * 64, Names=["/linking/alias", "/web"], Image="nginx", State=self.server.state, Status="",
                                     Labels={})]).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))

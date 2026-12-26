@@ -75,14 +75,38 @@ class ContainerRules(unittest.TestCase):
         self.assertEqual(self.look("running", ident="3", status="Up 5 seconds (unhealthy)"), ["web is unhealthy"])
 
 
+    def test_crash_of_an_unhealthy_container_is_a_new_alert(self):
+        tracked, news = {}, []
+        crash = [self.event("die", 100, exit=1)]
+        for state, events in [("running", [])] * 3 + [("exited", crash)] * 2:
+            self.now += 30
+            rows = [Container("1", "web", "nginx", state, "Up (unhealthy)" if state == "running" else "")]
+            self.memory, problems = alerts.check_containers(self.memory, Look(self.now, rows, events))
+            if alerts.step(tracked, problems, self.now):
+                news.append(alerts.current_problems(tracked))
+        self.assertEqual(news, [["web is unhealthy"], ["web is unhealthy", "web stopped with exit code 1"]])
+
+    def test_interrupt_by_the_user(self):
+        self.look("running")
+        self.assertEqual(self.look("exited", self.event("kill", signal="2"), self.event("die", 2, exit=130)), [])
+
+    def test_renamed_container_keeps_its_own_memory(self):
+        def rows(first, second):
+            return [Container("1", first, "nginx", "running", ""), Container("2", second, "nginx", "exited", "")]
+        self.look("running")
+        stopped = [Event("2", 1001, "kill", "15"), Event("2", 1002, "die", exit=0)]
+        memory, _ = alerts.check_containers(self.memory, Look(1100, rows("web", "spare"), stopped))
+        _, problems = alerts.check_containers(memory, Look(1200, rows("web-new", "web"), []))
+        self.assertEqual(problems, [])
+
+
 class Phases(unittest.TestCase):
     def run_steps(self, pattern, period=30):
         tracked, found = {}, []
         for number, names in enumerate(pattern):
             problems = [alerts.Problem(name, name.upper()) for name in names]
-            news = alerts.step(tracked, problems, number * period)
-            if news is not None:
-                found.append((number * period, news))
+            if alerts.step(tracked, problems, number * period):
+                found.append((number * period, alerts.current_problems(tracked)))
         return found
 
     def test_one_bad_sample_is_silent(self):
@@ -98,6 +122,14 @@ class Phases(unittest.TestCase):
     def test_news_lists_a_problem_that_can_come_back(self):
         self.assertEqual(self.run_steps(["a", "a", "b", "b"] + ["ab"] * 3), [(30, ["A"]), (90, ["A", "B"])])
 
+    def test_clock_that_goes_back_does_not_delay_the_end(self):
+        tracked, problem = {}, [alerts.Problem("disk", "disk is full")]
+        for now in (100000, 100030):
+            alerts.step(tracked, problem, now)
+        alerts.step(tracked, [], 100060)
+        alerts.step(tracked, [], 1000)
+        self.assertTrue(alerts.step(tracked, [], 1300))
+
     def test_flapping_makes_few_alerts(self):
         day = ["a" if number * 30 % 900 < 90 else "" for number in range(2880)]
         self.assertEqual(len(self.run_steps(day)), 5)
@@ -106,11 +138,12 @@ class Phases(unittest.TestCase):
         tracked = {}
         problem = [alerts.Problem("container:web", "web is unhealthy")]
         alerts.step(tracked, problem, 0)
-        self.assertEqual(alerts.step(tracked, problem, 30), ["web is unhealthy"])
+        self.assertTrue(alerts.step(tracked, problem, 30))
         for now in range(60, 6000, 30):
-            self.assertIsNone(alerts.step(tracked, [], now, ["container:"]))
-        self.assertIsNone(alerts.step(tracked, [], 6000))
-        self.assertEqual(alerts.step(tracked, [], 6300), [])
+            self.assertFalse(alerts.step(tracked, [], now, ["container:"]))
+        self.assertFalse(alerts.step(tracked, [], 6000))
+        self.assertTrue(alerts.step(tracked, [], 6300))
+        self.assertEqual(alerts.current_problems(tracked), [])
 
 
 if __name__ == "__main__":

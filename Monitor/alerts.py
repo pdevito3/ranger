@@ -53,7 +53,7 @@ class Seen:
         """Docker can report an event a second time. The result must stay the same."""
         if event.action == "start":
             self.asked = self.exit = None
-        elif event.action == "kill" and event.signal in ("9", "15"):
+        elif event.action == "kill" and event.signal in ("2", "9", "15"):
             self.asked = event.at
         elif event.action == "die":
             self.exit = event.exit
@@ -66,7 +66,7 @@ class Seen:
             self.asked = event.at
 
     def check(self, container, now):
-        self.crashes = [at for at in self.crashes if at > now - LOOP_SECONDS]
+        self.crashes = [at for at in self.crashes if abs(now - at) < LOOP_SECONDS]
         loop = len(self.crashes) >= LOOP_CRASHES
         self.ran = self.ran or loop or container.state == "running"
         if container.state == "running":
@@ -83,11 +83,12 @@ class Seen:
 
 
 def check_containers(memory, look):
+    by_id = {seen.id: seen for seen in memory.values()}
     kept, problems = {}, []
     for container in look.containers:
         if container.oneoff:
             continue
-        old = memory.get(container.name)
+        old = by_id.get(container.id) or memory.get(container.name)
         seen = old if old and old.id == container.id else Seen(container.id, ran=bool(old and old.ran))
         kept[container.name] = seen
         for event in look.events:
@@ -95,7 +96,9 @@ def check_containers(memory, look):
                 seen.apply(event)
         text = seen.check(container, look.at)
         if text:
-            problems.append(Problem("container:" + container.name, f"{container.name} {text}"))
+            # A crash of an unhealthy container is a new problem, not a new text for the old one.
+            key = "container:" + container.name + (":health" if text == "is unhealthy" else "")
+            problems.append(Problem(key, f"{container.name} {text}"))
     return kept, problems
 
 
@@ -127,6 +130,7 @@ def step(tracked, problems, now, unknown_prefixes=()):
         else:
             alert.text, alert.phase = text, "open"
     for key, alert in list(tracked.items()):
+        alert.since = min(alert.since, now)
         if key in active or key.startswith(tuple(unknown_prefixes)):
             continue
         if alert.phase == "pending" and not alert.times_opened:
@@ -139,5 +143,9 @@ def step(tracked, problems, now, unknown_prefixes=()):
             alert.phase, alert.since, closed = "closed", now, True
         elif alert.phase == "closed" and now - alert.since >= DAY:
             del tracked[key]
-    current = [alert.text for alert in tracked.values() if alert.phase in ("open", "clearing")]
-    return current if opened or closed and not current else None
+    return opened or closed and not current_problems(tracked)
+
+
+def current_problems(tracked):
+    """A problem that is clearing can come back without news, so it still counts."""
+    return [alert.text for alert in tracked.values() if alert.phase in ("open", "clearing")]

@@ -21,6 +21,11 @@ class UnixConnection(http.client.HTTPConnection):
         self.sock.connect(self.path)
 
 
+def name_of(row):
+    """A container also has the names that a linked container gives it, such as /web/database."""
+    return min(row["Names"] or [row["Id"][:12]], key=lambda name: name.count("/")).lstrip("/")
+
+
 class Docker:
     def __init__(self, address):
         self.url = urlsplit(address)
@@ -43,7 +48,7 @@ class Docker:
         return body
 
     def containers(self, timeout=4):
-        return [Container(row["Id"], (row["Names"] or [row["Id"][:12]])[0].lstrip("/"), row["Image"], row["State"],
+        return [Container(row["Id"], name_of(row), row["Image"], row["State"],
                           row["Status"], (row["Labels"] or {}).get("com.docker.compose.oneoff") == "True")
                 for row in json.loads(self.request("GET", "/containers/json?all=1", timeout))]
 

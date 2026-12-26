@@ -15,7 +15,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Monitor"))
 from alerts import SHUTDOWN
 
-DAEMON = "ranger-monitor-test"
+DAEMON = f"ranger-monitor-test-{os.getpid()}"
 DAEMON_IMAGE, IMAGE = "docker:29-dind", "python:3.14-alpine"
 INTERVAL = 3
 FOREVER = "exec sleep 99999"
@@ -161,7 +161,7 @@ def check(title, expected, monitors):
     failed = False
     for monitor in monitors:
         tracked = monitor.state()["tracked"]
-        found = {key[len("container:"):]: alert["text"] for key, alert in tracked.items() if alert["phase"] == "open"}
+        found = {key.split(":")[1]: alert["text"] for key, alert in tracked.items() if alert["phase"] == "open"}
         news = [line for line in monitor.log().splitlines() if "News: " in line]
         for name in sorted(expected.keys() | found.keys()):
             wanted = f"{name} {expected[name]}" if expected.get(name) else None

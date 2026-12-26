@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from alerts import Look, Problem, Seen, Tracked, check_containers, forget_shutdown, step
+from alerts import Look, Problem, Seen, Tracked, check_containers, current_problems, forget_shutdown, step
 from docker_api import ERRORS, Docker
 
 EVENT_OVERLAP = 60  # A stop request can come before a sample, and the end of the container after it.
@@ -204,13 +204,16 @@ class History:
             looked, problems = look.at, problems + found
         else:
             unknown = unknown + ["container:"]
-        news = step(tracked, problems, now, unknown)
+        changed = step(tracked, problems, now, unknown)
+        news = current_problems(tracked)
         db.execute("INSERT OR REPLACE INTO state VALUES (1, ?)", (json.dumps(dict(
             looked=looked, seen={name: asdict(value) for name, value in seen.items()},
             tracked={key: asdict(value) for key, value in tracked.items()})),))
-        if news is not None:
-            db.execute("INSERT INTO news (body) VALUES (?)", (json.dumps(news),))
-            db.execute("DELETE FROM news WHERE id < (SELECT max(id) FROM news)")
+        if not changed:
+            db.execute("UPDATE news SET body = ?", (json.dumps(news),))
+            return None
+        db.execute("INSERT INTO news (body) VALUES (?)", (json.dumps(news),))
+        db.execute("DELETE FROM news WHERE id < (SELECT max(id) FROM news)")
         return news
 
     def looked(self):

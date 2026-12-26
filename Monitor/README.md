@@ -24,7 +24,7 @@ sudo tailscale serve --bg --https=8443 http://127.0.0.1:8765
 tailscale serve status
 ```
 
-To update an older version, run the two `install -m 0644` commands again, then `sudo systemctl daemon-reload` and `sudo systemctl restart ranger-monitor`. The monitor keeps the readings of an older database. It deletes mail that the older version did not send yet, and sends the present problems again.
+To update an older version, run the two `install -m 0644` commands again, then `sudo systemctl daemon-reload` and `sudo systemctl restart ranger-monitor`. The monitor keeps the readings of an older database. It deletes mail that the older version did not send yet, and sends the present problems again. If `DOCKER_HOST` has a different form than `unix:///path` or `tcp://host:port`, the monitor does not start.
 
 In Ranger, add the HTTPS origin printed by Serve, including its port, and the token from `sudoedit /etc/ranger-monitor.env`. Repeat on the second host with its own token. Allow your iPhone to reach the chosen port in your tailnet access rules. The collector binds only to loopback. [Tailscale Serve command reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
@@ -44,7 +44,7 @@ The monitor sends news about these problems:
 
 These cases give no alert:
 
-- You stop, restart, kill, remove or recreate a container with any Docker tool.
+- You stop, restart, kill, remove or recreate a container with any Docker tool. One exception: `docker kill -s TERM` gives an alert if the container needs more than a minute to end.
 - A container ends with exit code 0. The monitor cannot see if it was a job or a service.
 - A container was already off when the monitor started for the first time.
 - One crash, if the restart policy starts the container again.
