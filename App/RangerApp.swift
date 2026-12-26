@@ -3,9 +3,10 @@ import SwiftUI
 
 @main
 struct RangerApp: App {
-    @StateObject private var store = FleetStore()
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @Environment(\.scenePhase) private var phase
     private let refreshID = "com.paul.ranger.refresh"
+    private var store: FleetStore { delegate.store }
 
     init() { LogExport.removeFiles() }
 

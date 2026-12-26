@@ -12,6 +12,7 @@ final class FleetStore: ObservableObject {
     @Published private(set) var running = RunningCommands()
     @Published private(set) var cleanupResults: [UUID: CleanupResult] = [:]
     @Published private(set) var commandFailures: [CommandFailure] = []
+    @Published private(set) var visit: ServerVisit?
     private let defaults = UserDefaults.standard
     private struct WidgetAccess: Decodable { let widgetToken: String? }
     private var collectorEndpoints: [URL: CollectorEndpoint] = [:]
@@ -340,6 +341,11 @@ final class FleetStore: ObservableObject {
                 await refresh()
             }
         } catch { record("Notification authorization failed") }
+    }
+
+    func open(serverOfAlert identifier: String) {
+        guard let host = hosts.first(where: { $0.id == UUID(uuidString: identifier) }) else { return }
+        visit = ServerVisit(server: host.id)
     }
 
     private func startDelivery(_ host: Host, alerts: [String], inventoryKnown: Bool) {

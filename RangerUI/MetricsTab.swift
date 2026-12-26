@@ -3,15 +3,16 @@ import SwiftUI
 struct MetricsTab: View {
     @EnvironmentObject private var fleet: FleetStore
     @State private var adding = false
+    @State private var path: [UUID]
+
+    init(opening server: UUID?) { _path = State(initialValue: server.map { [$0] } ?? []) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(fleet.hosts) { host in
-                        NavigationLink {
-                            HostDetails(hostID: host.id)
-                        } label: {
+                        NavigationLink(value: host.id) {
                             ServerCard(host: host, isLink: true)
                         }
                         .buttonStyle(CardButtonStyle())
@@ -43,6 +44,7 @@ struct MetricsTab: View {
                         .accessibilityIdentifier("add-server")
                 }
             }
+            .navigationDestination(for: UUID.self) { HostDetails(hostID: $0) }
             .sheet(isPresented: $adding) { HostEditor(host: nil) }
         }
     }

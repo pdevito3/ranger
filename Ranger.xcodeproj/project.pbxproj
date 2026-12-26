@@ -39,6 +39,7 @@
 		4916F2498EF9A239B7A4522E /* LiveReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DAC5119729413DDA39DA95E /* LiveReadings.swift */; };
 		4AE422E200A84B46A764128D /* ComposeProjectPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F93C9944E9674F500B71C44 /* ComposeProjectPage.swift */; };
 		4D6178D7C224DA66212AD539 /* ReadingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA8642E1179772CBBA05E578 /* ReadingViews.swift */; };
+		4EBC85E68125CF318E017038 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 424668FBD166F6D85655B0DA /* AppDelegate.swift */; };
 		54ED7DAC6ADDC721C11AF847 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 338774BFEC884E4C812BDF52 /* Models.swift */; };
 		580C6D3F431E5BE6D5AF72D6 /* ContainerCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917921DB99E2BD45B4C02066 /* ContainerCommandTests.swift */; };
 		5B12F2895BC24A672ED28139 /* LoadingContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */; };
@@ -159,6 +160,7 @@
 		351493B5D4D26E9EFBFAA068 /* LiveReadingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveReadingsTests.swift; sourceTree = "<group>"; };
 		36217F9AF3E851F11E78A12B /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
 		376C26DC2F561ABC28137551 /* RangerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RangerSettings.swift; sourceTree = "<group>"; };
+		424668FBD166F6D85655B0DA /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		438E2DF2983FB9136AC73BA5 /* LoadingContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingContent.swift; sourceTree = "<group>"; };
 		440FACD97AF4A0C6830DCA10 /* SSHWidgetRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHWidgetRecord.swift; sourceTree = "<group>"; };
 		46055038E80A90A1D5E9F16A /* ContainerCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerCommand.swift; sourceTree = "<group>"; };
@@ -314,6 +316,7 @@
 		C7AB1257DBEA38A578EA9F0F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				424668FBD166F6D85655B0DA /* AppDelegate.swift */,
 				7226DE61903FE150DA1C5A00 /* Assets.xcassets */,
 				46055038E80A90A1D5E9F16A /* ContainerCommand.swift */,
 				D291E615A02AE8EE2315333D /* ContainerInventory.swift */,
@@ -568,6 +571,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4EBC85E68125CF318E017038 /* AppDelegate.swift in Sources */,
 				C20B65A1D9D4CFD2A14C583F /* CleanupPanel.swift in Sources */,
 				4AE422E200A84B46A764128D /* ComposeProjectPage.swift in Sources */,
 				6B01DBF26FFA90449B0FD007 /* ConnectionNotice.swift in Sources */,
