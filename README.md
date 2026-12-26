@@ -79,10 +79,10 @@ Settings includes System, Light and Dark appearances, Forest and Ember icons, an
 
 ## Existing collector connections
 
-Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks, logs and the System section need an SSH host. The widget reads a collector directly, and an older collector sends it only the temperature and alerts until you update the collector. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP. [Collector setup](Monitor/README.md)
+Existing HTTPS collector entries continue to work. A collector does not send CPU usage, throughput, uptime or container ports, so those values appear as `--`. It also does not send Compose projects, so its containers appear in one list. Images, volumes, networks, logs and the System section need an SSH host. The widget reads a collector directly, and an older collector sends it only the temperature and alerts until you update the collector. Choose **Collector** only if you already use one or want continuous server-side monitoring while your phone sleeps. Collectors can optionally send alert email over SMTP, also when a container stops or fails. [Collector setup](Monitor/README.md)
 
 ## Development
 
 Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. A device build needs an Apple Developer team with the Push Notifications capability. For this build, set your development team and `RANGER_BUNDLE_IDENTIFIER` in project.yml and regenerate the project with XcodeGen.
 
-Run `python3 -m unittest discover -s Monitor -v` for the optional collector. With Xcode and uv installed, run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the local-history, SSH, SFTP and collector integration tests. The script starts disposable loopback services and generates a new SSH host key for each run.
+Run `python3 -m unittest discover -s Monitor -v` for the optional collector, and `python3 scripts/test-monitor-docker.py` to check its container alerts against a separate Docker daemon. With Xcode and uv installed, run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the local-history, SSH, SFTP and collector integration tests. The script starts disposable loopback services and generates a new SSH host key for each run.

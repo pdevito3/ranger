@@ -9,10 +9,12 @@ jobs:
   collector:
     name: Linux collector
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s Monitor -v
+      - name: Check container alerts with a real Docker daemon
+        run: python3 scripts/test-monitor-docker.py
 
   simulator:
     name: iPhone simulator
