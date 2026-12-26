@@ -44,15 +44,15 @@ The monitor sends news about these problems:
 
 These cases give no alert:
 
-- You stop, restart, kill, remove or recreate a container with any Docker tool. One exception: `docker kill -s TERM` gives an alert if the container needs more than a minute to end.
+- You stop, restart, kill, remove or recreate a container with any Docker tool. One exception: `docker kill -s TERM` or `-s INT` gives an alert if the container needs more than a minute to end.
 - A container ends with exit code 0. The monitor cannot see if it was a job or a service.
 - A container was already off when the monitor started for the first time.
 - One crash, if the restart policy starts the container again.
 - A container of `docker compose run`, or one that ends with an error before a sample sees it running.
 
-An alert opens when two samples in a row show the problem. One news item has all open problems, also one that went away a short time ago and can come back. "All is OK again" follows when no problem is left and the last one stayed away for 5 minutes. This time doubles each time that the same problem comes back, up to 1 hour. After a day without the problem, it is 5 minutes again. If a reading is missing or Docker does not answer, its alerts stay as they are.
+An alert opens when two samples in a row show the problem. One news item has all open problems, also one that went away a short time ago and can come back. The text of that one starts with "Earlier:". "All is OK again" follows when no problem is left and the last one stayed away for 5 minutes. This time doubles each time that the same problem comes back, up to 1 hour. After a day without the problem, it is 5 minutes again. If a reading is missing or Docker does not answer, its alerts stay as they are.
 
-A stop in the last minute before a shutdown of Docker looks like a part of that shutdown. If the container is still off after the restart, the monitor reports it. Docker remembers only its last 256 events. If you stop a container while the monitor is off, the monitor can report that stop later.
+A stop in the last minute before a shutdown of Docker looks like a part of that shutdown. If the container is still off after the restart, the monitor reports it. Docker remembers only its last 256 events. If you stop a container while the monitor is off or Docker does not answer, the monitor can report that stop later.
 
 The service log shows each news item. To see it, run `journalctl -u ranger-monitor`. The HTTP API lists the alerts for temperature, disk and peer, and the state of each container. It does not list container problems as alerts.
 

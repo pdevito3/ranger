@@ -63,6 +63,13 @@ class ContainerRules(unittest.TestCase):
         alerts.forget_shutdown(self.memory, self.now)
         self.assertEqual(self.look("exited"), [])
 
+    def test_clock_that_goes_back_after_a_stop_request(self):
+        self.look("running")
+        self.look("exited", self.event("kill", signal="15"), self.event("die", 2, exit=0))
+        self.now -= 3600
+        alerts.forget_shutdown(self.memory, self.now)
+        self.assertEqual(self.look("exited"), [])
+
     def test_not_a_service(self):
         self.assertEqual(self.look("exited"), [])
         self.assertEqual(self.look("exited", self.event("die", exit=127)), [])
@@ -84,7 +91,7 @@ class ContainerRules(unittest.TestCase):
             self.memory, problems = alerts.check_containers(self.memory, Look(self.now, rows, events))
             if alerts.step(tracked, problems, self.now):
                 news.append(alerts.current_problems(tracked))
-        self.assertEqual(news, [["web is unhealthy"], ["web is unhealthy", "web stopped with exit code 1"]])
+        self.assertEqual(news, [["web is unhealthy"], ["Earlier: web is unhealthy", "web stopped with exit code 1"]])
 
     def test_interrupt_by_the_user(self):
         self.look("running")
@@ -120,7 +127,7 @@ class Phases(unittest.TestCase):
                          [(30, ["A"]), (90, ["A", "B"]), (480 + 300, [])])
 
     def test_news_lists_a_problem_that_can_come_back(self):
-        self.assertEqual(self.run_steps(["a", "a", "b", "b"] + ["ab"] * 3), [(30, ["A"]), (90, ["A", "B"])])
+        self.assertEqual(self.run_steps(["a", "a", "b", "b"] + ["ab"] * 3), [(30, ["A"]), (90, ["Earlier: A", "B"])])
 
     def test_clock_that_goes_back_does_not_delay_the_end(self):
         tracked, problem = {}, [alerts.Problem("disk", "disk is full")]

@@ -105,7 +105,7 @@ def check_containers(memory, look):
 def forget_shutdown(memory, last_look):
     """Docker writes the same events when it shuts down, so a stop in the last minute before that is not a request."""
     for seen in memory.values():
-        if seen.asked is not None and seen.asked >= last_look - SHUTDOWN:
+        if seen.asked is not None and abs(last_look - seen.asked) <= SHUTDOWN:
             seen.asked = seen.exit = None
 
 
@@ -148,4 +148,5 @@ def step(tracked, problems, now, unknown_prefixes=()):
 
 def current_problems(tracked):
     """A problem that is clearing can come back without news, so it still counts."""
-    return [alert.text for alert in tracked.values() if alert.phase in ("open", "clearing")]
+    return [alert.text if alert.phase == "open" else "Earlier: " + alert.text
+            for alert in tracked.values() if alert.phase in ("open", "clearing")]
