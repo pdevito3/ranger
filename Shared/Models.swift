@@ -149,6 +149,7 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
     private(set) var isOneOff: Bool? = nil
     private(set) var cpuPercent: Double? = nil
     private(set) var memoryBytes: Double? = nil
+    private(set) var isAlertSender: Bool? = nil
 
     static let alertPrefix = "Docker: "
 
@@ -192,6 +193,10 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
         case .removing, .dead, .unknown: []
         }
     }
+}
+
+extension [ManagedContainer] {
+    var runningAlertSender: ManagedContainer? { first { $0.isAlertSender == true && $0.isRunning } }
 }
 
 struct RangerError: LocalizedError, Equatable {
