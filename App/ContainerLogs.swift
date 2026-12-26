@@ -1,7 +1,7 @@
 import Foundation
 
 struct ContainerLogs: Equatable, Sendable {
-    struct Line: Identifiable, Equatable, Sendable {
+    struct Line: Identifiable, Hashable, Sendable {
         fileprivate(set) var id: Int
         /// Nanoseconds since 1970, as a `Date` is not exact enough.
         let time: Int
@@ -13,6 +13,8 @@ struct ContainerLogs: Equatable, Sendable {
             let (seconds, nanoseconds) = time.quotientAndRemainder(dividingBy: ContainerLogs.second)
             return Date(timeIntervalSince1970: Double(seconds)).formatted(.iso8601).dropLast() + String(format: ".%09dZ", nanoseconds)
         }
+
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
     /// The last line that Docker returned. Docker keeps the order of the lines, so all lines after this one are new.

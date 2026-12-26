@@ -659,6 +659,10 @@ final class RangerUITests: XCTestCase {
             XCTAssertTrue(newestLogLine(in: app).isHittable, app.debugDescription)
             waitForNewLine()
         }
+        app.searchFields["Filter logs"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.swipeDown()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "A scroll must close the keyboard")
         app.swipeDown()
         XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
         sleep(5)
