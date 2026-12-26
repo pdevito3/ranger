@@ -114,8 +114,7 @@ final class LiveConnectionTests: XCTestCase {
         URL(filePath: try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_FIXTURE"])).appending(path: name)
     }
 
-    /// Lets the sender register a server, and keeps its answer back while the file exists.
-    private func answerFile(_ server: UUID) throws -> URL { try fixtureFile("hold-" + server.uuidString) }
+    private func fileThatHoldsTheAnswer(of server: UUID) throws -> URL { try fixtureFile("hold-" + server.uuidString) }
 
     private func isKnown(_ server: UUID) -> Bool {
         let phones = try? JSONSerialization.jsonObject(with: Data(contentsOf: fixtureFile("phones-alerts.json"))) as? [String: Any]
@@ -172,7 +171,7 @@ final class LiveConnectionTests: XCTestCase {
     @MainActor
     func testADoubleEntryRegistersAgainIfItsAnswerComesAfterTheRemovalOfTheOther() async throws {
         let fleet = FleetStore(), id = UUID(), double = UUID()
-        let answer = try answerFile(id)
+        let answer = try fileThatHoldsTheAnswer(of: id)
         try Data().write(to: answer)
         start(fleet)
         let kept = try save(id, username: "alerts", in: fleet)
@@ -196,7 +195,7 @@ final class LiveConnectionTests: XCTestCase {
         start(closed)
         let kept = try save(id, username: "alerts", in: closed)
         await wait { closed.alertRegistrar.registration(of: kept) != nil }
-        let answer = try answerFile(double)
+        let answer = try fileThatHoldsTheAnswer(of: double)
         try Data().write(to: answer)
         let removed = try save(double, username: "alerts", in: closed)
         await wait { self.isKnown(double) && !self.isKnown(id) }

@@ -3,14 +3,13 @@ import UserNotifications
 
 @MainActor
 final class AlertRegistrar: ObservableObject {
-    @Published private(set) var isAllowed = false
+    @Published var isAllowed = false
     @Published private var registrations: [UUID: AlertRegistration] { didSet { save(registrations, as: "alertRegistrations") } }
     @Published private var failures: [UUID: String] = [:]
     @Published private var registering: [UUID: Task<Void, Never>] = [:]
     @Published private var tokenFailure: String?
     private var token: String?
-    /// The sender that can know this phone, also if its answer did not arrive.
-    private var senders: [UUID: AlertRegistration.Address] { didSet { save(senders, as: "alertSenders") } }
+    private var possibleSenders: [UUID: AlertRegistration.Address] { didSet { save(possibleSenders, as: "alertSenders") } }
     private var attempted: Set<UUID> = []
     private var awaitingUnregistration: [Host] { didSet { save(awaitingUnregistration, as: "serversAwaitingUnregistration") } }
 
@@ -20,7 +19,7 @@ final class AlertRegistrar: ObservableObject {
         }
         let registrations: [UUID: AlertRegistration] = saved("alertRegistrations") ?? [:]
         self.registrations = registrations
-        senders = saved("alertSenders") ?? registrations.mapValues(\.address)
+        possibleSenders = saved("alertSenders") ?? registrations.mapValues(\.address)
         awaitingUnregistration = saved("serversAwaitingUnregistration") ?? []
         awaitingUnregistration.forEach { finishUnregistration(of: $0) }
     }
@@ -66,19 +65,19 @@ final class AlertRegistrar: ObservableObject {
 
     func update(_ host: Host, with inventory: [ManagedContainer]?) {
         if failures[host.id] != nil, inventory?.contains(where: { $0.isAlertSender == true }) == false { failures[host.id] = nil }
-        guard let token = token ?? senders[host.id]?.token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
+        guard let token = token ?? possibleSenders[host.id]?.token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
         let address = AlertRegistration.Address(container: sender.id, token: token)
-        guard !attempted.contains(host.id) || senders[host.id] != address,
+        guard !attempted.contains(host.id) || possibleSenders[host.id] != address,
               registrations[host.id]?.isCurrent(for: address, at: .now) != true else { return }
         attempted.insert(host.id)
-        senders[host.id] = address
+        possibleSenders[host.id] = address
         registering[host.id] = Task {
             do {
                 let request = AlertSender.Request(server: host.id, token: token, key: try AlertEncryptionKey.publicKey(), topic: AppIdentity.topic,
                                                   team: AppIdentity.team, environment: AppIdentity.pushEnvironment)
                 let answer = try await SSHMonitor.register(request, on: host)
                 if !awaitsUnregistration(host.id) {
-                    senders[host.id] = address
+                    possibleSenders[host.id] = address
                     registrations[host.id] = AlertRegistration(address: address, date: .now, answer: answer)
                     if registrations[host.id]?.testAlert.isAccepted == true { attempted.remove(host.id) }
                     failures[host.id] = nil
@@ -113,12 +112,12 @@ final class AlertRegistrar: ObservableObject {
     func forget(_ host: Host) {
         registrations[host.id] = nil
         failures[host.id] = nil
-        senders[host.id] = nil
+        possibleSenders[host.id] = nil
         attempted.remove(host.id)
     }
 
     func removeLogin(of host: Host) {
-        let sender = senders[host.id]
+        let sender = possibleSenders[host.id]
         forget(host)
         guard let sender else { return Credentials.remove(host.credentialKey) }
         awaitingUnregistration.append(host)
@@ -127,7 +126,7 @@ final class AlertRegistrar: ObservableObject {
 
     /// The sender keeps one entry for each phone. If the user added a server two times, the other entry must register again.
     private func registerAgain(at address: AlertRegistration.Address?) {
-        for (id, sender) in senders where sender == address {
+        for (id, sender) in possibleSenders where sender == address {
             registrations[id] = nil
             attempted.remove(id)
         }
@@ -147,7 +146,7 @@ final class AlertRegistrar: ObservableObject {
         Task {
             defer { endBackgroundTask() }
             await registration?.value
-            for (id, other) in registering where senders[id] == address { await other.value }
+            for (id, other) in registering where possibleSenders[id] == address { await other.value }
             registerAgain(at: address)
             try? await SSHMonitor.unregister(host)
             Credentials.remove(host.credentialKey)

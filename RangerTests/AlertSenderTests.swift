@@ -116,15 +116,15 @@ struct AlertSenderTests {
     @Test func settingsKeepsAFailureWhileTheServerCannotBeReached() async throws {
         let registrar = AlertRegistrar(), host = Host(id: UUID(), name: "Attic", url: try #require(URL(string: "ssh://ranger@127.0.0.1")))
         defer { registrar.forget(host) }
+        registrar.isAllowed = true
         registrar.failedToGetToken(CocoaError(.featureUnsupported))
         #expect(registrar.state(of: host, inventory: nil).title == "No alert sender")
 
         registrar.received(token: "5e")
         registrar.update(host, with: [sender("running")])
         await registrar.finishRegistrations()
-        // The unit tests have no permission for alerts.
         for inventory in [[sender("running")], nil] {
-            #expect(registrar.state(of: host, inventory: inventory).title != "No alert sender")
+            #expect(registrar.state(of: host, inventory: inventory).title == "Ranger could not turn on alerts")
         }
         registrar.update(host, with: [])
         #expect(registrar.state(of: host, inventory: nil).title == "No alert sender")
