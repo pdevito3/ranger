@@ -14,6 +14,7 @@ import smtplib
 import socket
 import sqlite3
 import ssl
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -154,6 +155,9 @@ class History:
                 CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS receiver (name TEXT PRIMARY KEY, told INTEGER NOT NULL,
                     shows_problems INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS registration (server TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE,
+                    key BLOB NOT NULL, topic TEXT NOT NULL, team TEXT NOT NULL, environment TEXT NOT NULL,
+                    told INTEGER, shows_problems INTEGER NOT NULL, retry_at REAL NOT NULL);
                 DROP TABLE IF EXISTS mail;
             """)
 
@@ -214,6 +218,11 @@ class History:
         db.execute("DELETE FROM news WHERE id < (SELECT max(id) FROM news)")
         return news
 
+    def latest_news(self):
+        with self.connection() as db:
+            row = db.execute("SELECT id, body FROM news ORDER BY id DESC LIMIT 1").fetchone()
+        return (row[0], json.loads(row[1])) if row else (0, [])
+
     def looked(self):
         with self.connection() as db:
             return json.loads(db.execute("SELECT body FROM state").fetchone()[0])["looked"]
@@ -230,17 +239,16 @@ def news_text(news):
 
 
 def deliver(history):
+    news_id, problems = history.latest_news()
     with history.connection() as db:
-        news = db.execute("SELECT id, body FROM news ORDER BY id DESC LIMIT 1").fetchone()
         told, shows_problems = db.execute(
             "SELECT told, shows_problems FROM receiver WHERE name = 'mail'").fetchone() or (0, False)
-    if not news or news[0] <= told:
+    if news_id <= told:
         return
-    problems = json.loads(news[1])
     if problems or shows_problems:
         send_mail(news_text(problems))
     with history.connection() as db:
-        db.execute("INSERT OR REPLACE INTO receiver VALUES ('mail', ?, ?)", (news[0], bool(problems)))
+        db.execute("INSERT OR REPLACE INTO receiver VALUES ('mail', ?, ?)", (news_id, bool(problems)))
 
 
 def send_mail(text):
@@ -331,6 +339,63 @@ def serve(history, docker, token, max_age):
     logging.warning("Ranger listening on 127.0.0.1:%d", server.server_port)
 
 
+def open_history():
+    return History(os.environ.get("RANGER_DB", "ranger.sqlite3"))
+
+
+def open_docker():
+    return Docker(os.getenv("DOCKER_HOST") or "unix:///var/run/docker.sock")
+
+
+def load_push():
+    """Only the image has the packages that push needs, so the import is not at the top."""
+    try:
+        import push
+    except ImportError:
+        raise ValueError("Alerts on a phone need the Ranger image on the server") from None
+    return push
+
+
+def open_apple(push):
+    key, key_id = os.getenv("RANGER_APNS_KEY"), os.getenv("RANGER_APNS_KEY_ID")
+    if not key or not key_id:
+        raise ValueError("Set RANGER_APNS_KEY and RANGER_APNS_KEY_ID on the server")
+    return push.Apple(key, key_id)
+
+
+def register(text):
+    push = load_push()
+    phone = push.Registration.parse(push.decode(text))
+    answer = push.register(open_history(), open_apple(push), phone, time.time())
+    try:
+        open_docker().containers()
+        containers = True
+    except ERRORS:
+        containers = False
+    reading = collect()
+    return dict(containers=containers, temperature=reading["temperature"] is not None,
+                disk=reading["diskPercent"] is not None, apple=answer and dict(status=answer[0], reason=answer[1]))
+
+
+def unregister(text):
+    push = load_push()
+    push.unregister(open_history(), push.server_id(push.decode(text)))
+    return {}
+
+
+def command(args):
+    """The app runs these commands in the container, over SSH."""
+    commands = dict(register=register, unregister=unregister)
+    if len(args) != 2 or args[0] not in commands:
+        raise SystemExit("Usage: ranger_monitor.py [register|unregister <base64 of JSON>]")
+    try:
+        print(json.dumps(commands[args[0]](args[1])))
+    except ValueError as error:
+        raise SystemExit(str(error))
+    except (OSError, sqlite3.Error) as error:
+        raise SystemExit(f"The alert sender has a problem: {error}")
+
+
 def main():
     token = os.environ.get("RANGER_TOKEN", "")
     if token and not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", token):
@@ -342,26 +407,41 @@ def main():
         for name in ["FROM", "TO"] + (["PASSWORD"] if os.getenv("RANGER_SMTP_USER") else []):
             if not os.getenv("RANGER_SMTP_" + name):
                 raise SystemExit("Set RANGER_SMTP_" + name)
-    history = History(os.environ.get("RANGER_DB", "ranger.sqlite3"))
+    history = open_history()
     peer = Peer.configured()
-    docker = Docker(os.getenv("DOCKER_HOST") or "unix:///var/run/docker.sock")
+    docker = open_docker()
+    apple = None
+    if os.getenv("RANGER_APNS_KEY") or os.getenv("RANGER_APNS_KEY_ID"):
+        try:
+            push = load_push()
+            apple = open_apple(push)
+        except ValueError as error:
+            logging.warning("No alerts on phones: %s", error)
 
-    executor = ThreadPoolExecutor(max_workers=1) if peer else None
-    probe = None
+    executor = ThreadPoolExecutor(max_workers=2)
+    probe = pushing = None
+
+    def push_news():
+        try:
+            push.deliver(history, apple, time.time())
+        except Exception:
+            logging.exception("Push failed, the next sample tries again")
 
     def sample(look=None):
-        nonlocal probe
+        nonlocal probe, pushing
         reachable = None
         if probe is not None and probe.done():
             reachable = probe.result()
             probe = None
-        if executor is not None and probe is None:
+        if peer and probe is None:
             probe = executor.submit(peer.reachable)
         reading = collect()
         reading["freshFor"] = max(300, 2 * rules.interval + 5)
         news = history.record(reading, rules, peer, reachable, look)
         if news is not None:
             logging.warning("News: %s", news_text(news).replace("\n", "; "))
+        if apple and (pushing is None or pushing.done()):
+            pushing = executor.submit(push_news)
 
     sample()
     if token:
@@ -406,4 +486,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:]:
+        command(sys.argv[1:])
+    else:
+        main()

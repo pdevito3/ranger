@@ -301,6 +301,17 @@ class Endpoint(unittest.TestCase):
         with self.assertRaises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.1", port), 1)
 
+    def test_push_settings_without_the_packages_of_the_image(self):
+        (self.root / "cryptography.py").write_text("raise ImportError")
+        settings = dict(PYTHONPATH=str(self.root), RANGER_APNS_KEY="key", RANGER_APNS_KEY_ID="ABC123DEFG")
+        process = self.launch(RANGER_INTERVAL="1", **settings)
+        self.assertIn("need the Ranger image", process.stderr.readline())
+        self.wait_for(lambda: self.docker.looks >= 2)
+        self.assertIsNone(process.poll())
+        done = subprocess.run([sys.executable, str(Path(__file__).with_name("ranger_monitor.py")), "register", "e30="],
+                              env=settings, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "Alerts on a phone need the Ranger image on the server\n"))
+
     def test_connection_that_ends_in_the_middle_of_an_answer(self):
         self.docker.add_event("start")
         process = self.launch(RANGER_INTERVAL="1")
