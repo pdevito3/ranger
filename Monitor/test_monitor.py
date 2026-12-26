@@ -196,7 +196,8 @@ class FakeDockerHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             until = float(re.search(r"&until=([\d.]+)", self.path)[1])
             time.sleep(max(0, until - time.time()))
-            for line in self.server.events:
+            since = float(re.search(r"since=([\d.]+)", self.path)[1])
+            for line in [line for line in self.server.events if json.loads(line)["timeNano"] / 1e9 >= since]:
                 self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
             if self.server.cut and "&filters=" in self.path:
                 self.server.cut = False
@@ -301,6 +302,7 @@ class Endpoint(unittest.TestCase):
             socket.create_connection(("127.0.0.1", port), 1)
 
     def test_connection_that_ends_in_the_middle_of_an_answer(self):
+        self.docker.add_event("start")
         process = self.launch(RANGER_INTERVAL="1")
         self.wait_for(lambda: self.docker.looks)
         self.docker.add_event("die", exitCode="7")
@@ -322,6 +324,21 @@ class Endpoint(unittest.TestCase):
         self.wait_for(lambda: self.docker.looks >= looks + 2)
         self.docker.events = []
         self.assertIn("News: web did not start again", process.stderr.readline())
+
+    def test_stop_by_the_user_after_a_restart_that_no_request_shows(self):
+        self.docker.add_event("start")
+        process = self.launch(RANGER_INTERVAL="1")
+        self.wait_for(lambda: self.docker.looks)
+        self.docker.events = []
+        self.docker.add_event("start")
+        self.docker.add_event("kill", signal="15")
+        self.docker.add_event("die", exitCode="143")
+        self.docker.add_event("stop")
+        self.docker.state = "exited"
+        looks = self.docker.looks
+        self.wait_for(lambda: self.docker.looks >= looks + 5)
+        process.terminate()
+        self.assertNotIn("News", process.stderr.read())
 
     def test_read_only(self):
         self.start(False)

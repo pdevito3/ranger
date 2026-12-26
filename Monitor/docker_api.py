@@ -72,8 +72,10 @@ class Docker:
                 for row in rows]
 
     def stored_events(self, timeout):
-        """Return the time of each event that Docker still has."""
-        lines = self.request("GET", f"/events?since=0&until={time.time():.9f}", timeout).splitlines()
+        """Return the time of each event that Docker still has.
+
+        An event that comes during the request deletes the oldest one, so the answer must include it."""
+        lines = self.request("GET", f"/events?since=0&until={time.time() + 0.2:.9f}", timeout).splitlines()
         return [json.loads(line)["timeNano"] / 1e9 for line in lines if line]
 
     def control(self, container_id, action):

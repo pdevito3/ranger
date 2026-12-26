@@ -385,8 +385,11 @@ def main():
             before, stored = stored, docker.stored_events(timeout)
             events_lost = lost_events(stored, before, looked)
             if events_lost:
-                # After a crash, Docker ends the containers that are left, with the same events as a stop by the user.
-                trusted = back or time.time()
+                if before and stored:
+                    trusted = stored[0]
+                else:
+                    # After a crash, Docker ends the containers that are left, with the same events as a stop by the user.
+                    trusted = back or time.time()
             events = docker.events(events_since(looked, trusted, time.time()), max(0, deadline - time.monotonic()), timeout)
             look = Look(time.time(), docker.containers(timeout), events, events_lost)
             if answered is False:
@@ -398,8 +401,7 @@ def main():
             answered, stored, look, back = False, None, None, None
             while time.monotonic() < deadline:
                 time.sleep(min(1, max(0, deadline - time.monotonic())))
-                if back is None and docker.answers():
-                    back = time.time()
+                back = (back or time.time()) if docker.answers() else None
         sample(look)
 
 

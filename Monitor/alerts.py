@@ -126,7 +126,7 @@ def lost_events(stored, before, looked):
     With systemd, a request during a restart waits and does not fail, so only the stored events show that restart."""
     if before is None:
         return not stored or stored[0] > looked
-    return bool(before) and stored[:1] != before[:1] and len(stored) < STORED_EVENTS
+    return bool(before) and before[-1] not in stored and len(stored) < STORED_EVENTS
 
 
 def forget_shutdown(memory, last_look):

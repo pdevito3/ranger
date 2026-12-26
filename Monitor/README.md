@@ -55,6 +55,8 @@ An alert opens when two samples in a row show the problem. One news item has all
 
 A stop in the last minute before a shutdown of Docker looks like a part of that shutdown. If the container is still off after the restart, the monitor reports it. Docker remembers only its last 256 events. If you stop a container while the monitor is off or cannot connect to Docker, the monitor can report that stop later.
 
+On a host with systemd, each request of the monitor starts Docker again after `systemctl stop docker`. To keep Docker off, run `sudo systemctl stop docker.socket docker`.
+
 The service log shows each news item. To see it, run `journalctl -u ranger-monitor`. The HTTP API lists the alerts for temperature, disk and peer, and the state of each container. It does not list container problems as alerts.
 
 ## Configure readings and notifications

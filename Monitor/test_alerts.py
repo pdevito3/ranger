@@ -100,6 +100,7 @@ class ContainerRules(unittest.TestCase):
     def test_docker_that_deletes_its_oldest_events_did_not_restart(self):
         stored = list(range(alerts.STORED_EVENTS + 1))
         self.assertFalse(alerts.lost_events(stored[1:], stored[:-1], looked=stored[-2]))
+        self.assertFalse(alerts.lost_events(stored[2:], stored[:-1], looked=stored[-2]))
 
     def test_clock_that_goes_back_after_a_restart_of_docker(self):
         self.assertEqual(alerts.events_since(looked=1000, trusted=1005, now=400), 400 - alerts.EVENT_OVERLAP)
