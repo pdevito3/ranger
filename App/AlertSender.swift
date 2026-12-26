@@ -101,9 +101,9 @@ extension Snapshot {
     func localAlerts(with registration: AlertRegistration?, at now: Date = .now) -> [String] {
         guard let registration, let inventory, let sender = inventory.runningAlertSender,
               registration.isTrusted(by: sender, at: now) else { return alerts }
-        // The sender reports a restart loop only if the container fails.
-        let restarting = inventory.filter { $0.runState == .restarting }.compactMap(\.alert)
-        return alerts.filter { restarting.contains($0) || !registration.covers($0) }
+        // The sender reports a restart loop only if the container fails, and no container of `docker compose run`.
+        let unreported = inventory.filter { $0.runState == .restarting || $0.isOneOff == true }.compactMap(\.alert)
+        return alerts.filter { unreported.contains($0) || !registration.covers($0) }
     }
 }
 

@@ -18,7 +18,7 @@ final class AlertRegistrar: ObservableObject {
         }
         registrations = saved("alertRegistrations") ?? [:]
         awaitingUnregistration = saved("serversAwaitingUnregistration") ?? []
-        awaitingUnregistration.forEach(finishUnregistration)
+        awaitingUnregistration.forEach { finishUnregistration(of: $0) }
     }
 
     private func save(_ value: some Encodable, as key: String) {
@@ -26,7 +26,7 @@ final class AlertRegistrar: ObservableObject {
     }
 
     func start() {
-        attempts = [:]
+        allowNewAttempts()
         Task {
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             isAllowed = [.authorized, .provisional, .ephemeral].contains(status)
@@ -75,6 +75,8 @@ final class AlertRegistrar: ObservableObject {
                     if registrations[host.id]?.testAlert.isAccepted == true { attempts[host.id] = nil }
                     failures[host.id] = nil
                 }
+            } catch where Task.isCancelled {
+                attempts[host.id] = nil
             } catch {
                 if !awaitsUnregistration(host.id) { failures[host.id] = error.localizedDescription }
             }
@@ -82,8 +84,16 @@ final class AlertRegistrar: ObservableObject {
         }
     }
 
+    func allowNewAttempts() { attempts = [:] }
+
+    /// iOS cancels a background refresh that runs too long.
     func finishRegistrations() async {
-        for registration in registering.values { await registration.value }
+        let registrations = Array(registering.values)
+        await withTaskCancellationHandler {
+            for registration in registrations { await registration.value }
+        } onCancel: {
+            registrations.forEach { $0.cancel() }
+        }
     }
 
     func tryAgain(_ host: Host, with inventory: [ManagedContainer]?) {
@@ -100,27 +110,36 @@ final class AlertRegistrar: ObservableObject {
 
     func removeLogin(of host: Host) {
         let isKnownToSender = registrations[host.id] != nil || registering[host.id] != nil || failures[host.id] != nil
-        // The sender keeps one entry for each phone, so a second entry for the same server must register again.
-        if let address = registrations[host.id]?.address {
-            for (id, other) in registrations where other.address == address {
-                registrations[id] = nil
-                attempts[id] = nil
-            }
-        }
+        let address = attempts[host.id] ?? registrations[host.id]?.address
         forget(host)
         guard isKnownToSender else { return Credentials.remove(host.credentialKey) }
         awaitingUnregistration.append(host)
-        finishUnregistration(of: host)
+        finishUnregistration(of: host, at: address)
+    }
+
+    /// The sender keeps one entry for each phone. If the user added a server two times, the other entry must register again.
+    private func registerAgain(at address: AlertRegistration.Address?) {
+        for (id, other) in registrations where other.address == address {
+            registrations[id] = nil
+            attempts[id] = nil
+        }
     }
 
     private func awaitsUnregistration(_ id: UUID) -> Bool { awaitingUnregistration.contains { $0.id == id } }
 
-    private func finishUnregistration(of host: Host) {
+    private func finishUnregistration(of host: Host, at address: AlertRegistration.Address? = nil) {
+        registerAgain(at: address)
         let registration = registering[host.id]
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Unregister")
+        var background = UIBackgroundTaskIdentifier.invalid
+        func endBackgroundTask() {
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Unregister") { endBackgroundTask() }
         Task {
-            defer { UIApplication.shared.endBackgroundTask(background) }
+            defer { endBackgroundTask() }
             await registration?.value
+            registerAgain(at: address)
             try? await SSHMonitor.unregister(host)
             Credentials.remove(host.credentialKey)
             awaitingUnregistration.removeAll { $0.credentialKey == host.credentialKey }

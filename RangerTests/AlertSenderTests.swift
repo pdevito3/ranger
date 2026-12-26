@@ -92,10 +92,13 @@ struct AlertSenderTests {
         #expect(running.localAlerts(with: saved, at: Self.start + 48 * 3_600) == running.alerts)
     }
 
-    @Test func thePhoneReportsAContainerThatRestarts() throws {
-        let loop = ManagedContainer(id: "c", name: "job", image: "job", state: "restarting")
-        let running = try snapshotWithProblems([sender("running"), loop])
-        #expect(running.localAlerts(with: registration(try answer()), at: Self.start) == [Self.memory, "Docker: job is restarting"])
+    @Test(arguments: [
+        (ManagedContainer(id: "c", name: "job", image: "job", state: "restarting"), "Docker: job is restarting"),
+        (ManagedContainer(id: "c", name: "job", image: "job", state: "running", status: "Up 1 hour (unhealthy)", isOneOff: true), "Docker: job is unhealthy")
+    ])
+    func thePhoneReportsAContainerThatTheSenderIgnores(container: ManagedContainer, alert: String) throws {
+        let running = try snapshotWithProblems([sender("running"), container])
+        #expect(running.localAlerts(with: registration(try answer()), at: Self.start) == [Self.memory, alert])
     }
 
     private func state(_ containers: [ManagedContainer]?, _ registration: AlertRegistration? = nil, isRegistering: Bool = false,

@@ -33,6 +33,7 @@ struct RangerApp: App {
     }
 
     private func refreshInBackground() async {
+        store.alertRegistrar.allowNewAttempts()
         await store.refresh()
         await store.alertRegistrar.finishRegistrations()
         await store.finishDeliveries()
