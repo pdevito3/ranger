@@ -79,14 +79,15 @@ LOG_START = time.time()
 STORED_LINES = 200
 SECONDS_PER_LINE = 3
 SECONDS_PER_BUSY_LINE = 0.005
+LINES_WITH_LONG_NUMBER = 60
 
 
-def log_lines(container, number, last, interval):
+def log_lines(container, number, last, interval, request_offset):
     steps = STORED_LINES + int((time.time() - LOG_START) / interval)
     for step in range(max(1, steps - 5_000), steps + 1):
         nanoseconds = int(LOG_START) * 10**9 + int(interval * 10**9) * (step - STORED_LINES) + number * 400_000_000
         if nanoseconds > last:
-            text = f"{container.name} request {step} completed in {step * 7 % 90 + 3} ms"
+            text = f"{container.name} request {step + request_offset} completed in {step * 7 % 90 + 3} ms"
             if step % 50 == 4:
                 text = f"\x1b[33mWARN\x1b[0m {container.name} retried a slow query \udcff"
             yield nanoseconds, number, text
@@ -97,13 +98,14 @@ def log_frames(system, docker, logs):
     last = [int(log.split(",")[2].replace("-", "0")) for log in logs]
     limit = 2000 if any(last) else 200
     interval = SECONDS_PER_BUSY_LINE if system == "busy" else SECONDS_PER_LINE
+    request_offset = 1_000 + LINES_WITH_LONG_NUMBER - STORED_LINES - int((time.time() - LOG_START) / interval) if system == "recreated" else 0
     for frame in itertools.count():
         lines, state = [], []
         for number, container in enumerate(containers):
-            if system == "recreated" and container.name in ("jellyfin", "portainer_agent") and frame > 2:
+            if system == "recreated" and container.name in ("jellyfin", "portainer_agent") and frame > 0:
                 state.append(f"failed {number} Error response from daemon: No such container: {container.id}")
                 continue
-            new = list(log_lines(container, number, last[number], interval))
+            new = list(log_lines(container, number, last[number], interval, request_offset))
             last[number] = new[-1][0] if new else last[number]
             lines += new
             state.append(f"mark {number} {last[number]} 1")
