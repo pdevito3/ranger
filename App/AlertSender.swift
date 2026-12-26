@@ -119,7 +119,7 @@ enum ServerAlerts: Equatable {
         if let inventory, sender == nil {
             let isStopped = inventory.contains { $0.isAlertSender == true }
             self = isStopped ? .senderStopped : registration == nil ? .noSender : .senderRemoved
-        } else if inventory == nil, registration == nil {
+        } else if inventory == nil, registration == nil, failure == nil {
             self = .noSender
         } else if !isAllowed {
             self = .notificationsOff

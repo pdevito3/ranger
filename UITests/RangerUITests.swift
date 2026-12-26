@@ -413,10 +413,16 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Copied \(count) lines"].waitForExistence(timeout: 5), app.debugDescription)
         capture("Copied logs")
         warning.press(forDuration: 1.5)
-        XCTAssertTrue(app.buttons["Copy line"].waitForExistence(timeout: 5), app.debugDescription)
+        let copyLine = app.buttons["Copy line"]
+        XCTAssertTrue(copyLine.waitForExistence(timeout: 5), app.debugDescription)
         capture("Log line actions")
-        app.buttons["Copy line"].tap()
-        XCTAssertTrue(app.staticTexts["Copied 1 line"].waitForExistence(timeout: 5), app.debugDescription)
+        // The menu can lose a tap while it opens. The text goes away after 4 seconds.
+        var isCopied = false
+        for _ in 0..<3 where !isCopied && copyLine.exists {
+            copyLine.tap()
+            isCopied = app.staticTexts["Copied 1 line"].waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(isCopied, app.debugDescription)
         app.buttons["log-actions"].tap()
         app.buttons["Share as file"].tap()
         let file = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'portainer_agent [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}[.][0-9]{2}([.]log)?'")).firstMatch

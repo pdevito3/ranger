@@ -110,42 +110,52 @@ final class LiveConnectionTests: XCTestCase {
         XCTAssertEqual(lost, "The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
     }
 
-    @MainActor
-    func testASenderForgetsARemovedServerBeforeItsLoginIsDeleted() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        let pin = try XCTUnwrap(environment["RANGER_SSH_FINGERPRINT"])
-        let phones = URL(filePath: try XCTUnwrap(environment["RANGER_FIXTURE"])).appending(path: "phones-alerts.json")
-        let fleet = FleetStore(), id = UUID(), other = UUID(), double = UUID()
-        func save(_ id: UUID, username: String, address: String = "127.0.0.1") throws {
-            try fleet.saveSSH(id: id, name: username, address: address, username: username, port: 18766,
-                              password: "simulator-only", fingerprint: pin)
-        }
-        func isKnown(_ id: UUID) -> Bool {
-            let phones = (try? JSONSerialization.jsonObject(with: Data(contentsOf: phones)) as? [String: Any]) ?? [:]
-            return phones[id.uuidString] != nil
-        }
-        func wait(for condition: @escaping () -> Bool) async {
-            await fulfillment(of: [expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)], timeout: 30)
-        }
-        func host(_ id: UUID) throws -> Host { try XCTUnwrap(fleet.hosts.first { $0.id == id }) }
+    private func fixtureFile(_ name: String) throws -> URL {
+        URL(filePath: try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_FIXTURE"])).appending(path: name)
+    }
 
+    private func fileThatHoldsTheAnswer(of server: UUID) throws -> URL { try fixtureFile("hold-" + server.uuidString) }
+
+    private func isKnown(_ server: UUID) -> Bool {
+        let phones = try? JSONSerialization.jsonObject(with: Data(contentsOf: fixtureFile("phones-alerts.json"))) as? [String: Any]
+        return phones?[server.uuidString] != nil
+    }
+
+    private func wait(for condition: @escaping () -> Bool) async {
+        await fulfillment(of: [expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)], timeout: 30)
+    }
+
+    @MainActor
+    private func save(_ id: UUID, username: String, address: String = "127.0.0.1", in fleet: FleetStore) throws -> Host {
+        let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        try fleet.saveSSH(id: id, name: username, address: address, username: username, port: 18766,
+                          password: "simulator-only", fingerprint: pin)
+        return try XCTUnwrap(fleet.hosts.first { $0.id == id })
+    }
+
+    @MainActor
+    private func start(_ fleet: FleetStore) {
         fleet.startLive()
         fleet.alertRegistrar.received(token: String(repeating: "0a", count: 32))
-        try save(id, username: "alerts")
-        try save(other, username: "ranger")
-        await wait { isKnown(id) && fleet.alertRegistrar.registration(of: Host(id: id, name: "", url: phones)) != nil }
+    }
 
-        let first = try host(id)
-        try save(id, username: "alerts", address: "localhost")
-        let second = try host(id)
+    @MainActor
+    func testASenderForgetsARemovedServerBeforeItsLoginIsDeleted() async throws {
+        let fleet = FleetStore(), id = UUID(), double = UUID()
+        start(fleet)
+        let first = try save(id, username: "alerts", in: fleet)
+        let unknown = try save(UUID(), username: "ranger", in: fleet)
+        await wait { self.isKnown(id) && fleet.alertRegistrar.registration(of: first) != nil }
+
+        let second = try save(id, username: "alerts", address: "localhost", in: fleet)
         XCTAssertNotEqual(first.credentialKey, second.credentialKey)
         await wait { (try? Credentials.read(first.credentialKey)) == nil }
-        await wait { isKnown(id) && fleet.alertRegistrar.registration(of: second) != nil }
+        await wait { self.isKnown(id) && fleet.alertRegistrar.registration(of: second) != nil }
 
-        try save(double, username: "alerts")
-        await wait { isKnown(double) && !isKnown(id) }
-        fleet.remove(try host(double))
-        await wait { isKnown(id) && !isKnown(double) }
+        let copy = try save(double, username: "alerts", in: fleet)
+        await wait { self.isKnown(double) && !self.isKnown(id) }
+        fleet.remove(copy)
+        await wait { self.isKnown(id) && !self.isKnown(double) }
 
         fleet.remove(second)
         XCTAssertFalse(fleet.hosts.contains { $0.id == id })
@@ -153,10 +163,53 @@ final class LiveConnectionTests: XCTestCase {
         await wait { (try? Credentials.read(second.credentialKey)) == nil }
         XCTAssertFalse(isKnown(id))
 
-        let unknown = try host(other)
         fleet.remove(unknown)
         XCTAssertThrowsError(try Credentials.read(unknown.credentialKey))
         fleet.stopLive()
+    }
+
+    @MainActor
+    func testADoubleEntryRegistersAgainIfItsAnswerComesAfterTheRemovalOfTheOther() async throws {
+        let fleet = FleetStore(), id = UUID(), double = UUID()
+        let answer = try fileThatHoldsTheAnswer(of: id)
+        try Data().write(to: answer)
+        start(fleet)
+        let kept = try save(id, username: "alerts", in: fleet)
+        await wait { self.isKnown(id) }
+        let removed = try save(double, username: "alerts", in: fleet)
+        await wait { self.isKnown(double) && fleet.alertRegistrar.registration(of: removed) != nil }
+
+        fleet.remove(removed)
+        try await Task.sleep(for: .seconds(3))
+        try FileManager.default.removeItem(at: answer)
+        await wait { self.isKnown(id) && !self.isKnown(double) }
+        await wait { (try? Credentials.read(removed.credentialKey)) == nil }
+        fleet.remove(kept)
+        await wait { !self.isKnown(id) }
+        fleet.stopLive()
+    }
+
+    @MainActor
+    func testADoubleEntryRegistersAgainIfTheAppClosedDuringTheRegistrationOfTheOther() async throws {
+        let closed = FleetStore(), id = UUID(), double = UUID()
+        start(closed)
+        let kept = try save(id, username: "alerts", in: closed)
+        await wait { closed.alertRegistrar.registration(of: kept) != nil }
+        let answer = try fileThatHoldsTheAnswer(of: double)
+        try Data().write(to: answer)
+        let removed = try save(double, username: "alerts", in: closed)
+        await wait { self.isKnown(double) && !self.isKnown(id) }
+        closed.stopLive()
+
+        let opened = FleetStore()
+        XCTAssertNotNil(opened.alertRegistrar.registration(of: kept))
+        opened.remove(removed)
+        start(opened)
+        await wait { self.isKnown(id) && !self.isKnown(double) }
+        opened.remove(kept)
+        await wait { !self.isKnown(id) }
+        opened.stopLive()
+        try FileManager.default.removeItem(at: answer)
     }
 
     func testLogsContinueInANewConnection() async throws {

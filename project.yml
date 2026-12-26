@@ -23,6 +23,7 @@ targets:
     sources: [App, RangerUI, Shared]
     dependencies:
       - target: RangerWidget
+      - target: RangerNotify
       - package: swift-nio-ssh
         product: NIOSSH
       - package: swift-nio
@@ -82,10 +83,43 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "$(RANGER_BUNDLE_IDENTIFIER).widget"
         SKIP_INSTALL: YES
+  RangerNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Notify
+      - Shared/AlertEncryptionKey.swift
+      - Shared/Credentials.swift
+      - Shared/Health.swift
+      - Shared/Models.swift
+      - Shared/SealedAlert.swift
+      - Shared/WidgetCache.swift
+      - Shared/WidgetHostSummary.swift
+    entitlements:
+      path: Config/Notify.entitlements
+      properties:
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.paul.ranger.health-summary"]
+    info:
+      path: Config/Notify.plist
+      properties:
+        CFBundleDisplayName: Ranger Alerts
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        RangerSummaryGroup: "$(AppIdentifierPrefix)com.paul.ranger.health-summary"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).NotificationService"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(RANGER_BUNDLE_IDENTIFIER).notify"
+        SKIP_INSTALL: YES
   RangerTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [RangerTests]
+    sources:
+      - RangerTests
+      - path: Monitor/sealed-alert.json
+        buildPhase: resources
     dependencies:
       - target: Ranger
     settings:

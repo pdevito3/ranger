@@ -5,7 +5,7 @@ import Security
 enum AlertEncryptionKey {
     static func publicKey() throws -> Data { try privateKey().publicKey.rawRepresentation }
 
-    private static func privateKey() throws -> Curve25519.KeyAgreement.PrivateKey {
+    static func privateKey() throws -> Curve25519.KeyAgreement.PrivateKey {
         let item = try SharedKeychain.item(service: "com.paul.ranger.push", account: "key")
         var value: CFTypeRef?
         let status = SecItemCopyMatching(item.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &value)
