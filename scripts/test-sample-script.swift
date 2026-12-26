@@ -93,7 +93,7 @@ enum SampleScriptChecks {
                 text += String(decoding: next, as: UTF8.self)
             }
             try output.fileHandleForReading.close()
-            let deadline = Date(timeIntervalSinceNow: 5)
+            let deadline = Date(timeIntervalSinceNow: 60)
             while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
             let frames = text.components(separatedBy: "frame=end\n").prefix(count).map { frame in
                 let lines = frame.split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1) }

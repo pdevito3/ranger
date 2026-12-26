@@ -81,7 +81,12 @@ final class RangerUITests: XCTestCase {
         fillSSHAccount(in: app, name: name, username: username)
         app.swipeUp()
         let controls = app.switches["Allow container actions"]
-        controls.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        // iOS ignores a tap while the form still moves after the swipe.
+        for _ in 0..<3 where controls.value as? String != "1" {
+            controls.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: controls)
+            _ = XCTWaiter.wait(for: [isOn], timeout: 5)
+        }
         XCTAssertEqual(controls.value as? String, "1")
         app.buttons["Save"].tap()
         let review = app.alerts["Verify server identity"]
@@ -659,6 +664,10 @@ final class RangerUITests: XCTestCase {
             XCTAssertTrue(newestLogLine(in: app).isHittable, app.debugDescription)
             waitForNewLine()
         }
+        app.searchFields["Filter logs"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.swipeDown()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "A scroll must close the keyboard")
         app.swipeDown()
         XCTAssertTrue(latest.waitForExistence(timeout: 5), app.debugDescription)
         sleep(5)
@@ -692,7 +701,9 @@ final class RangerUITests: XCTestCase {
             row(name, shows: "Alert notifications are off on this iPhone")
             capture("Alerts are off")
             enable.tap()
-            springboard.alerts.buttons["Allow"].tap()
+            let allow = springboard.alerts.buttons["Allow"]
+            XCTAssertTrue(allow.waitForExistence(timeout: 20), "iOS must ask for permission")
+            allow.tap()
         }
         app.swipeUp()
         row(name, shows: "Alerts are on")
