@@ -34,3 +34,14 @@ enum Credentials {
 
     static func remove(_ id: UUID) { SecItemDelete(query(id) as CFDictionary) }
 }
+
+enum SharedKeychain {
+    static func item(service: String, account: String) throws -> [String: Any] {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "RangerSummaryGroup") as? String,
+              !group.isEmpty else { throw CocoaError(.fileReadUnknown) }
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccessGroup as String: group,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account]
+    }
+}
