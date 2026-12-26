@@ -110,7 +110,7 @@ Each sample checks the peer's authenticated health endpoint. After three consecu
 The container image sends a push through the Apple Push Notification service (APNs). It opens no port. Ranger registers your iPhone over SSH, with `docker exec` in this container. The SSH account needs access to Docker.
 
 1. In your Apple developer account, create a key for APNs. Allow the environment and the bundle ID of your build of Ranger. Download the `.p8` file.
-2. Add these services to a compose file on the server. Replace `<owner>` and `<commit>` with the values of an image that the **Monitor image** workflow published. Use an empty folder on the disk that you want to measure in place of `/srv/ranger-disk`.
+2. Add these services to a compose file on the server. Replace `<owner>` and `<commit>` with the values of an image that the **Monitor image** workflow published. The image is for amd64 servers. Use an empty folder on the disk that you want to measure in place of `/srv/ranger-disk`.
 
 ```yaml
 services:
@@ -184,7 +184,7 @@ The monitor sends each iPhone only the latest news:
 | Any other answer | It logs the reason and tries again after 15 minutes. |
 | No connection | It tries again at each sample. |
 
-The app runs `python /app/ranger_monitor.py register <base64 of JSON>` and `python /app/ranger_monitor.py unregister <base64 of JSON>`. The answer of `register` tells if the monitor can read the containers, the temperature and the disk. It also has the answer of Apple to the test push. The field `apple` is null if an earlier push already reached the iPhone, because then no test push goes out.
+The app runs `python /app/ranger_monitor.py register <base64 of JSON>` and `python /app/ranger_monitor.py unregister <base64 of JSON>`. The answer of `register` tells if the monitor can read the containers, the temperature and the disk. It also has the answer of Apple to the test push. The field `apple` is null if an earlier push already reached the iPhone, because then no test push goes out. Add each server only once in Ranger, because a new entry for the same iPhone replaces the old one.
 
 ## Docker inventory and actions
 

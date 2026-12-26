@@ -22,7 +22,7 @@ except ImportError:
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+from cryptography.hazmat.primitives.serialization import BestAvailableEncryption, Encoding, NoEncryption, PrivateFormat
 
 from fake_apns import FakeAPNs
 import push
@@ -54,7 +54,7 @@ class Phones(unittest.TestCase):
         address = f"https://localhost:{self.apple_port}"
         env = dict(RANGER_DB=str(self.root / "ranger.db"), RANGER_APNS_KEY=KEY_TEXT, RANGER_APNS_KEY_ID="ABC123DEFG",
                    DOCKER_HOST=f"unix://{self.root}/no-docker.sock", CURL_CA_BUNDLE=str(self.root / "ca.pem"))
-        for patcher in (patch.dict(os.environ, env), patch.dict(push.ORIGINS, sandbox=address)):
+        for patcher in (patch.dict(os.environ, env), patch.dict(push.ORIGINS, sandbox=address, production=address)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.history, self.now = monitor.open_history(), time.time()
@@ -159,14 +159,43 @@ class Phones(unittest.TestCase):
         self.register_and_drop_test_push()
         self.news("web is unhealthy")
         self.deliver()
-        self.assertIsNone(self.register(token=OTHER_TOKEN))
-        self.assertIsNone(self.register(server=OTHER_SERVER, token=OTHER_TOKEN))
-        self.assertEqual(self.deliver(), [])
+        for change in (dict(token=OTHER_TOKEN), dict(server=OTHER_SERVER, token=OTHER_TOKEN)):
+            self.assertEqual(self.register(**change), {"status": 200, "reason": None})
+            self.assertEqual([message.get("test") for message in self.pushed()], [True])
+            self.assertEqual(self.deliver(), [["web is unhealthy"]])
         self.news()
         push.deliver(self.history, self.apple, self.now)
         request, = self.take_requests()
         self.assertEqual(request["headers"][":path"], "/3/device/" + OTHER_TOKEN)
         self.assertEqual(unsealed(request["body"]["sealed"]), {"server": OTHER_SERVER, "problems": []})
+
+    def test_changed_or_refused_registration_shows_the_answer_of_apple(self):
+        refused = {"status": 403, "reason": "BadEnvironmentKeyIdInToken"}
+        self.register_and_drop_test_push()
+        self.answer(**refused)
+        for _ in range(2):
+            self.assertEqual(self.register(environment="production"), refused)
+        self.answer(200)
+        self.register(environment="sandbox")
+        self.news("web is unhealthy")
+        self.answer(**refused)
+        self.deliver()
+        self.assertEqual(self.register(environment="sandbox"), refused)
+
+    def test_late_answer_to_news_does_not_count_for_a_new_registration(self):
+        self.answer(503)
+        self.register()
+        self.take_requests()
+        self.answer(200, delay=2)
+        self.news("web is unhealthy")
+        thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now + 3600))
+        thread.start()
+        self.wait_for_request()
+        self.register()
+        thread.join()
+        self.take_requests()
+        self.answer(200)
+        self.assertEqual(self.deliver(), [["web is unhealthy"]])
 
     def test_news_goes_once_to_each_phone(self):
         self.register_and_drop_test_push()
@@ -337,7 +366,9 @@ class Phones(unittest.TestCase):
         thread = threading.Thread(target=push.deliver, args=(self.history, self.apple, self.now))
         thread.start()
         self.wait_for_request()
-        processes = subprocess.run(["ps", "-axww", "-o", "args"], text=True, capture_output=True, check=True).stdout
+        processes = ""
+        while thread.is_alive() and "curl --config -" not in processes:
+            processes = subprocess.run(["ps", "-axww", "-o", "args"], text=True, capture_output=True, check=True).stdout
         thread.join()
         request, = self.take_requests()
         self.stop_apple()
@@ -348,6 +379,11 @@ class Phones(unittest.TestCase):
         for text in (TOKEN, request["body"]["sealed"], request["headers"]["authorization"].split()[1], KEY_TEXT.splitlines()[1]):
             self.assertNotIn(text, processes)
             self.assertNotIn(text, self.log.getvalue())
+
+    def test_key_with_a_password_is_refused(self):
+        key = SIGNING_KEY.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(b"secret")).decode()
+        with self.assertRaisesRegex(ValueError, "not the text of a .p8 file"):
+            push.Apple(key, "ABC123DEFG")
 
     def test_the_monitor_pushes_what_it_finds(self):
         self.register_and_drop_test_push()

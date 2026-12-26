@@ -8,6 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from uuid import UUID
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, hpke
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
@@ -21,6 +22,7 @@ MOST_PROBLEMS, MOST_TEXT = 20, 2800  # Apple accepts 4096 bytes, and sealing and
 SIGNATURE_SECONDS = 2400  # Apple accepts a signature for an hour, and wants the same one for 20 minutes.
 WAIT_SECONDS = 900
 TEST_SECONDS = 30
+STORE_SECONDS = 30 * 86400  # Apple stores the latest push for a phone that is off, for 30 days at most.
 
 
 def decode(text):
@@ -55,7 +57,8 @@ class Registration:
         server = server_id(request)
         for name, pattern in dict(token="([0-9a-fA-F]{2}){1,100}", key="[A-Za-z0-9+/]{43}=", topic="[A-Za-z0-9.-]{1,200}",
                                   team="[A-Z0-9]{10}", environment="|".join(ORIGINS)).items():
-            if not re.fullmatch(pattern, str(request.get(name))):
+            value = request.get(name)
+            if not isinstance(value, str) or not re.fullmatch(pattern, value):
                 raise ValueError(f"The app sent no valid {name}")
         return cls(server, request["token"].lower(), base64.b64decode(request["key"]), request["topic"],
                    request["team"], request["environment"])
@@ -90,7 +93,7 @@ class Apple:
     def __init__(self, key, key_id):
         try:
             self.key = private_key(key)
-        except ValueError:
+        except (ValueError, TypeError, UnsupportedAlgorithm):
             self.key = None
         if not isinstance(self.key, ec.EllipticCurvePrivateKey) or self.key.curve.name != "secp256r1":
             raise ValueError("RANGER_APNS_KEY on the server is not the text of a .p8 file")
@@ -111,7 +114,7 @@ class Apple:
     def send(self, phone, body, now):
         headers = {"authorization": "bearer " + self.signature(phone.team, now), "apns-topic": phone.topic,
                    "apns-push-type": "alert", "apns-priority": "10", "apns-collapse-id": phone.server,
-                   "apns-expiration": str(int(now) + 86400)}
+                   "apns-expiration": str(int(now) + STORE_SECONDS)}
         # Each user of the host can read the arguments of a process, so curl gets all values through stdin.
         config = [f"url = {quoted(ORIGINS[phone.environment] + '/3/device/' + phone.token)}", f"data-binary = {quoted(body)}",
                   *[f"header = {quoted(name + ': ' + value)}" for name, value in headers.items()]]
@@ -130,9 +133,10 @@ class Apple:
             return int(status), None
 
 
-def push(history, apple, phone, body, now, told, shows_problems):
+def push(history, apple, phone, body, now, told, shows_problems, retry_at):
     status, reason = apple.send(phone, body, now)
-    row, values = "WHERE server = ? AND token = ?", (phone.server, phone.token)
+    # If the phone registered again during the request, the answer is not about the new registration.
+    row, values = "WHERE server = ? AND token = ? AND retry_at = ?", (phone.server, phone.token, retry_at)
     with history.connection() as db:
         if status == 200:
             db.execute("UPDATE registration SET told = ?, shows_problems = ?, retry_at = 0 " + row,
@@ -149,17 +153,18 @@ def register(history, apple, phone, now):
         body = sealed_push(phone, [], test=True)
     except ValueError:
         raise ValueError("The app sent no valid key") from None
-    same = phone.server, phone.token
+    fields = phone.server, phone.token, phone.key, phone.topic, phone.team, phone.environment
+    retry_at = now + TEST_SECONDS
     with history.connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        told, shows_problems = db.execute("SELECT told, shows_problems FROM registration WHERE server = ? OR token = ? "
-                                          "ORDER BY token = ? DESC", (*same, phone.token)).fetchone() or (None, False)
-        db.execute("DELETE FROM registration WHERE server = ? OR token = ?", same)
+        told, shows_problems = db.execute(
+            "SELECT told, shows_problems FROM registration WHERE server = ? AND token = ? AND key = ? AND topic = ? "
+            "AND team = ? AND environment = ? AND retry_at = 0", fields).fetchone() or (None, False)
+        db.execute("DELETE FROM registration WHERE server = ? OR token = ?", fields[:2])
         # News would replace the test push or arrive before it, so it waits.
         db.execute("INSERT INTO registration VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                   (*same, phone.key, phone.topic, phone.team, phone.environment, told, shows_problems,
-                    now + TEST_SECONDS if told is None else 0))
-    return push(history, apple, phone, body, now, 0, False) if told is None else None
+                   (*fields, told, shows_problems, retry_at if told is None else 0))
+    return push(history, apple, phone, body, now, 0, False, retry_at) if told is None else None
 
 
 def unregister(history, server):
@@ -174,7 +179,7 @@ def deliver(history, apple, now):
                           "AND retry_at NOT BETWEEN ? AND ?", (news_id, bool(problems), now, now + WAIT_SECONDS)).fetchall()
     for *fields, told, shows_problems, retry_at in rows:
         phone = Registration(*fields)
-        status, reason = push(history, apple, phone, sealed_push(phone, problems), now, news_id, bool(problems))
+        status, reason = push(history, apple, phone, sealed_push(phone, problems), now, news_id, bool(problems), retry_at)
         answer = f"Apple answered {status} {reason or ''}".rstrip() if status else "no connection to Apple"
         if answer != apple.logged:
             logging.warning("Push: %s", answer if status else f"{answer}, {reason}")

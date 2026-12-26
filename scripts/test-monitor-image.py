@@ -99,10 +99,11 @@ def scenarios():
         wait_for("the fake APNs server", lambda: shell("docker exec apple nc -z 127.0.0.1 443 && echo up", check=False))
         answer = register(f"{number:064x}")
         answer.pop("temperature")
-        test_push = {"status": 200, "reason": None} if number == 0 else None
-        expect(f"registration, key text with {form}", answer, {"containers": True, "disk": True, "apple": test_push})
-    expect("one test push", pushes()[1], [{"server": SERVER, "problems": [], "test": True}])
-    expect_push.count = 1
+        expect(f"registration, key text with {form}", answer,
+               {"containers": True, "disk": True, "apple": {"status": 200, "reason": None}})
+    expect("the same registration again", register(f"{number:064x}")["apple"], None)
+    expect("one test push for each token", pushes()[1], [{"server": SERVER, "problems": [], "test": True}] * 3)
+    expect_push.count = 3
 
     expect("user", docker("exec", "ranger", "id", "-u").strip(), "10001")
     ports = docker("exec", "ranger", "cat", "/proc/net/tcp", "/proc/net/tcp6")
@@ -117,7 +118,7 @@ def scenarios():
     time.sleep(12)
     shell("cat > /fake/answer.json", input='{"status": 200, "delay": 6}')
     docker("exec", "web", "touch", "/go")
-    wait_for("a push for web", lambda: len(pushes()[0]) == 2)
+    wait_for("a push for web", lambda: len(pushes()[0]) == 4)
     processes = shell("cat /proc/[0-9]*/cmdline | tr '\\0' ' '")
     expect_push("push for a crash", "web stopped with exit code 1")
     shell("cat > /fake/answer.json", input='{"status": 200}')
