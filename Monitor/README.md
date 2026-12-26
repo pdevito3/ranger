@@ -37,22 +37,23 @@ The monitor sends news about these problems:
 | A container that ran before ends with an error code, and nobody stopped it | `web stopped with exit code 1` |
 | A container has 3 crashes in 10 minutes | `web restarts again and again` |
 | The health check of a container fails | `web is unhealthy` |
-| A container ran before a restart of the host or of Docker, and is off after it | `web did not start again` |
+| A container ran before a restart of the host, or before a restart or crash of Docker, and is off after it | `web did not start again` |
 | The temperature stays high for RANGER_HOT_SECONDS | `Temperature at or above 80°C for 300 seconds` |
 | The disk is almost full | `Disk usage at or above 90%` |
 | The peer host does not answer | `Peer nas.example:443 unavailable or stale` |
 
 These cases give no alert:
 
-- You stop, restart, kill, remove or recreate a container with any Docker tool. One exception: `docker kill -s TERM` or `-s INT` gives an alert if the container needs more than a minute to end.
+- You stop, restart, kill, remove or recreate a container with any Docker tool. Two exceptions give an alert: `docker kill` with a signal other than KILL, TERM or INT, if the container ends, and a container that needs more than a minute to end after `docker kill`.
 - A container ends with exit code 0. The monitor cannot see if it was a job or a service.
 - A container was already off when the monitor started for the first time.
+- A container that Docker created but cannot start, for example because its port is not free.
 - One crash, if the restart policy starts the container again.
 - A container of `docker compose run`, or one that ends with an error before a sample sees it running.
 
 An alert opens when two samples in a row show the problem. One news item has all open problems, also one that went away a short time ago and can come back. So the news can list a problem for some minutes after its end. "All is OK again" follows when no problem is left and the last one stayed away for 5 minutes. This time doubles each time that the same problem comes back, up to 1 hour. After a day without the problem, it is 5 minutes again. If a reading is missing or Docker does not answer, its alerts stay as they are.
 
-A stop in the last minute before a shutdown of Docker looks like a part of that shutdown. If the container is still off after the restart, the monitor reports it. Docker remembers only its last 256 events. If you stop a container while the monitor is off or Docker does not answer, the monitor can report that stop later.
+A stop in the last minute before a shutdown of Docker looks like a part of that shutdown. If the container is still off after the restart, the monitor reports it. Docker remembers only its last 256 events. If you stop a container while the monitor is off or cannot connect to Docker, the monitor can report that stop later.
 
 The service log shows each news item. To see it, run `journalctl -u ranger-monitor`. The HTTP API lists the alerts for temperature, disk and peer, and the state of each container. It does not list container problems as alerts.
 
@@ -115,4 +116,4 @@ All endpoints require `Authorization: Bearer <host-token>`. `GET /v1/status` ret
 
 Run `python3 -m unittest discover -s Monitor -v` from the repository root. The tests use temporary databases, a fake Docker API, and a real HTTP server on an ephemeral loopback port.
 
-Run `python3 scripts/test-monitor-docker.py` to check the container alerts against a real Docker daemon. It needs Docker and takes about 4 minutes. The daemon runs in its own privileged container, which the script deletes at the end. Your containers are not touched.
+Run `python3 scripts/test-monitor-docker.py` to check the container alerts against a real Docker daemon. It needs Docker and takes about 5 minutes. The daemon runs in its own privileged container, which the script deletes at the end. Your containers are not touched.

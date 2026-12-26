@@ -379,13 +379,17 @@ def main():
         threading.Thread(target=mail_loop, daemon=True).start()
 
     timeout = min(10, rules.interval / 2)
-    answered = None
+    answered, trusted = None, 0
     while True:
         deadline = time.monotonic() + rules.interval
         try:
             looked = history.looked()
             events_lost = not answered and docker.lost_events_since(looked, timeout)
-            events = docker.events(min(looked, time.time()) - EVENT_OVERLAP, max(0, deadline - time.monotonic()), timeout)
+            if events_lost:
+                # After a crash, Docker ends the containers that are left, with the same events as a stop by the user.
+                trusted = time.time()
+            since = max(min(looked, time.time()) - EVENT_OVERLAP, trusted)
+            events = docker.events(since, max(0, deadline - time.monotonic()), timeout)
             look = Look(time.time(), docker.containers(timeout), events, events_lost)
             if answered is False:
                 logging.warning("Docker answers again")

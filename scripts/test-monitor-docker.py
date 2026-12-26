@@ -47,6 +47,14 @@ AFTER_RESTART = {
     "clean-end-at-shutdown": "did not start again", "no-restart-policy": "did not start again",
 }
 
+# After a crash of Docker, even "unless-stopped" containers stay off.
+AFTER_CRASH = {**AFTER_RESTART, **dict.fromkeys(
+    ("off-after-crash", "unhealthy", "app-web-1", "comes-back", "restart-command"), "did not start again")}
+# Keeps the containers of the daemon alive when the daemon crashes, as on a real host.
+DAEMON_LOOP = """running() { while pidof dockerd > /dev/null; do sleep 0.5; done; }
+trap 'kill -TERM $(pidof dockerd); running; exit' TERM
+while true; do dockerd-entrypoint.sh & sleep 3; running; done"""
+
 
 def run(*command, check=True, **options):
     done = subprocess.run(command, text=True, capture_output=True, **options)
@@ -116,7 +124,7 @@ class Inside:
     name = "container"
 
     def __init__(self):
-        docker("run", "-d", "--name", "ranger", "--init", "--read-only", "--restart", "unless-stopped",
+        docker("run", "-d", "--name", "ranger", "--init", "--read-only", "--restart", "always",
                "-v", "/var/run/docker.sock:/var/run/docker.sock:ro", "-v", "/monitor:/app:ro", "-v", "ranger-data:/data",
                "-e", "RANGER_DB=/data/ranger.sqlite3", *[f"-e{key}={value}" for key, value in SETTINGS.items()],
                IMAGE, "python", "/app/ranger_monitor.py")
@@ -180,7 +188,7 @@ def check(title, expected, monitors):
 def scenarios(work):
     port = free_port()
     run("docker", "run", "-d", "--privileged", "--name", DAEMON, "-p", f"127.0.0.1:{port}:2375", "-e", "DOCKER_TLS_CERTDIR=",
-        "-v", f"{Path('Monitor').resolve()}:/monitor:ro", DAEMON_IMAGE)
+        "-v", f"{Path('Monitor').resolve()}:/monitor:ro", "--entrypoint", "sh", DAEMON_IMAGE, "-c", DAEMON_LOOP)
     wait_for("the Docker daemon", lambda: docker("info", "--format", "{{.ServerVersion}}", check=False).strip())
     docker("pull", "-q", IMAGE)
 
@@ -260,6 +268,14 @@ def scenarios(work):
         wait_for("the restarted daemon", lambda: docker("info", "--format", "{{.ServerVersion}}", check=False).strip())
         wait_for_looks(monitors, 6)
         check("After a restart of Docker", AFTER_RESTART, monitors)
+
+        start("off-after-crash", STOPS_CLEANLY)
+        wait_for_looks(monitors)
+        run("docker", "exec", DAEMON, "sh", "-c", "kill -KILL $(pidof dockerd)")
+        time.sleep(2)
+        wait_for("the daemon after its crash", lambda: docker("info", "--format", "{{.ServerVersion}}", check=False).strip())
+        wait_for_looks(monitors, 6)
+        check("After a crash of Docker", AFTER_CRASH, monitors)
     finally:
         outside.process.terminate()
         outside.process.wait()
