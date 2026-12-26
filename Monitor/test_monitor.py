@@ -310,6 +310,19 @@ class Endpoint(unittest.TestCase):
         self.assertIn("answers again", lines[1])
         self.assertIn("News: web stopped with exit code 7", lines[2])
 
+    def test_restart_of_docker_between_two_requests(self):
+        self.docker.add_event("start")
+        process = self.launch(RANGER_INTERVAL="1")
+        self.wait_for(lambda: self.docker.looks)
+        self.docker.add_event("kill", signal="15")
+        self.docker.add_event("die", exitCode="143")
+        self.docker.add_event("stop")
+        self.docker.state = "exited"
+        looks = self.docker.looks
+        self.wait_for(lambda: self.docker.looks >= looks + 2)
+        self.docker.events = []
+        self.assertIn("News: web did not start again", process.stderr.readline())
+
     def test_read_only(self):
         self.start(False)
         self.assertEqual(self.fetch("GET", "/v1/status", False)[0], 401)

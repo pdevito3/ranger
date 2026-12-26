@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from alerts import Look, Problem, Seen, Tracked, check_containers, current_problems, events_since, forget_shutdown, step
+from alerts import Look, Problem, Seen, Tracked, check_containers, current_problems, events_since, forget_shutdown, lost_events, step
 from docker_api import ERRORS, Docker
 
 
@@ -377,12 +377,13 @@ def main():
         threading.Thread(target=mail_loop, daemon=True).start()
 
     timeout = min(10, rules.interval / 2)
-    answered, trusted, back = None, 0, None
+    answered, stored, trusted, back = None, None, 0, None
     while True:
         deadline = time.monotonic() + rules.interval
         try:
             looked = history.looked()
-            events_lost = not answered and docker.lost_events_since(looked, timeout)
+            before, stored = stored, docker.stored_events(timeout)
+            events_lost = lost_events(stored, before, looked)
             if events_lost:
                 # After a crash, Docker ends the containers that are left, with the same events as a stop by the user.
                 trusted = back or time.time()
@@ -394,7 +395,7 @@ def main():
         except ERRORS as error:
             if answered is not False:
                 logging.warning("Docker does not answer, container alerts wait: %s", error)
-            answered, look, back = False, None, None
+            answered, stored, look, back = False, None, None, None
             while time.monotonic() < deadline:
                 time.sleep(min(1, max(0, deadline - time.monotonic())))
                 if back is None and docker.answers():

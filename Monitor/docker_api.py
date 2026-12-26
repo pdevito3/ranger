@@ -71,10 +71,10 @@ class Docker:
                       row["Actor"]["Attributes"].get("signal", ""), int(row["Actor"]["Attributes"].get("exitCode", 0)))
                 for row in rows]
 
-    def lost_events_since(self, moment, timeout):
-        """Docker loses its events when it restarts. More than 256 newer events have the same effect."""
+    def stored_events(self, timeout):
+        """Return the time of each event that Docker still has."""
         lines = self.request("GET", f"/events?since=0&until={time.time():.9f}", timeout).splitlines()
-        return all(json.loads(line)["timeNano"] / 1e9 > moment for line in lines[:1])
+        return [json.loads(line)["timeNano"] / 1e9 for line in lines if line]
 
     def control(self, container_id, action):
         # 304: the container is already in the requested state.

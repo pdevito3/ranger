@@ -5,6 +5,7 @@ from typing import Literal
 
 LOOP_SECONDS, LOOP_CRASHES = 600, 3
 GONE_SECONDS = 600
+STORED_EVENTS = 256  # Docker deletes its oldest event for each new one after that.
 EVENT_OVERLAP = 60  # A stop request can come before a sample, and the end of the container after it.
 SHUTDOWN = 60
 HOLD, LONGEST_HOLD, DAY = 300, 3600, 86400
@@ -117,6 +118,15 @@ def events_since(looked, trusted, now):
     if trusted > now:  # The clock went back.
         trusted = 0
     return max(min(looked, now) - EVENT_OVERLAP, trusted)
+
+
+def lost_events(stored, before, looked):
+    """Docker loses its stored events when it restarts. `before` is None if the monitor had no connection before.
+
+    With systemd, a request during a restart waits and does not fail, so only the stored events show that restart."""
+    if before is None:
+        return not stored or stored[0] > looked
+    return bool(before) and stored[:1] != before[:1] and len(stored) < STORED_EVENTS
 
 
 def forget_shutdown(memory, last_look):
