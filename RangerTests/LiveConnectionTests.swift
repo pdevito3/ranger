@@ -115,12 +115,12 @@ final class LiveConnectionTests: XCTestCase {
         let environment = ProcessInfo.processInfo.environment
         let pin = try XCTUnwrap(environment["RANGER_SSH_FINGERPRINT"])
         let phones = URL(filePath: try XCTUnwrap(environment["RANGER_FIXTURE"])).appending(path: "phones-alerts.json")
-        let fleet = FleetStore(), id = UUID(), other = UUID()
+        let fleet = FleetStore(), id = UUID(), other = UUID(), double = UUID()
         func save(_ id: UUID, username: String, address: String = "127.0.0.1") throws {
             try fleet.saveSSH(id: id, name: username, address: address, username: username, port: 18766,
                               password: "simulator-only", fingerprint: pin)
         }
-        func isKnown() -> Bool {
+        func isKnown(_ id: UUID) -> Bool {
             let phones = (try? JSONSerialization.jsonObject(with: Data(contentsOf: phones)) as? [String: Any]) ?? [:]
             return phones[id.uuidString] != nil
         }
@@ -128,27 +128,30 @@ final class LiveConnectionTests: XCTestCase {
             await fulfillment(of: [expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)], timeout: 30)
         }
         func host(_ id: UUID) throws -> Host { try XCTUnwrap(fleet.hosts.first { $0.id == id }) }
-        func state(_ id: UUID) -> ServerAlerts? { fleet.hosts.first { $0.id == id }.map(fleet.serverAlerts) }
-        func isOn(_ id: UUID) -> Bool { if case .on = state(id) { true } else { false } }
 
         fleet.startLive()
         fleet.alertRegistrar.received(token: String(repeating: "0a", count: 32))
         try save(id, username: "alerts")
         try save(other, username: "ranger")
-        await wait { isKnown() && fleet.alertRegistrar.registration(of: Host(id: id, name: "", url: phones)) != nil }
+        await wait { isKnown(id) && fleet.alertRegistrar.registration(of: Host(id: id, name: "", url: phones)) != nil }
 
         let first = try host(id)
         try save(id, username: "alerts", address: "localhost")
         let second = try host(id)
         XCTAssertNotEqual(first.credentialKey, second.credentialKey)
         await wait { (try? Credentials.read(first.credentialKey)) == nil }
-        await wait { isKnown() && fleet.alertRegistrar.registration(of: second) != nil }
+        await wait { isKnown(id) && fleet.alertRegistrar.registration(of: second) != nil }
+
+        try save(double, username: "alerts")
+        await wait { isKnown(double) && !isKnown(id) }
+        fleet.remove(try host(double))
+        await wait { isKnown(id) && !isKnown(double) }
 
         fleet.remove(second)
         XCTAssertFalse(fleet.hosts.contains { $0.id == id })
         XCTAssertNoThrow(try Credentials.read(second.credentialKey), "The app needs the login to unregister")
         await wait { (try? Credentials.read(second.credentialKey)) == nil }
-        XCTAssertFalse(isKnown())
+        XCTAssertFalse(isKnown(id))
 
         let unknown = try host(other)
         fleet.remove(unknown)

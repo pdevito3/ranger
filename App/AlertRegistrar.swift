@@ -50,15 +50,20 @@ final class AlertRegistrar: ObservableObject {
     func registration(of host: Host) -> AlertRegistration? { registrations[host.id] }
 
     func state(of host: Host, inventory: [ManagedContainer]?) -> ServerAlerts {
-        let registration = registrations[host.id], isAccepted = registration?.isAccepted == true
+        let registration = registrations[host.id]
+        let isAccepted = if let sender = inventory?.runningAlertSender {
+            registration?.isAccepted(by: sender) == true
+        } else {
+            registration?.testAlert.isAccepted == true
+        }
         return ServerAlerts(readableInventory: inventory, registration: registration, isRegistering: registering[host.id] != nil,
                             failure: failures[host.id] ?? (isAccepted ? nil : tokenFailure), isAllowed: isAllowed)
     }
 
     func update(_ host: Host, with inventory: [ManagedContainer]?) {
-        guard let token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
-        let address = AlertRegistration.Address(container: sender.id, token: token), old = registrations[host.id]
-        guard attempts[host.id] != address, old?.isCurrent(for: address, at: .now) != true else { return }
+        guard let token = token ?? registrations[host.id]?.address.token, let sender = inventory?.runningAlertSender, registering[host.id] == nil, !awaitsUnregistration(host.id) else { return }
+        let address = AlertRegistration.Address(container: sender.id, token: token)
+        guard attempts[host.id] != address, registrations[host.id]?.isCurrent(for: address, at: .now) != true else { return }
         attempts[host.id] = address
         registering[host.id] = Task {
             do {
@@ -66,7 +71,8 @@ final class AlertRegistrar: ObservableObject {
                                                   team: AppIdentity.team, environment: AppIdentity.pushEnvironment)
                 let answer = try await SSHMonitor.register(request, on: host)
                 if !awaitsUnregistration(host.id) {
-                    registrations[host.id] = AlertRegistration(answer, at: address, on: .now, replacing: old)
+                    registrations[host.id] = AlertRegistration(address: address, date: .now, answer: answer)
+                    if registrations[host.id]?.testAlert.isAccepted == true { attempts[host.id] = nil }
                     failures[host.id] = nil
                 }
             } catch {
@@ -74,6 +80,10 @@ final class AlertRegistrar: ObservableObject {
             }
             registering[host.id] = nil
         }
+    }
+
+    func finishRegistrations() async {
+        for registration in registering.values { await registration.value }
     }
 
     func tryAgain(_ host: Host, with inventory: [ManagedContainer]?) {
@@ -90,6 +100,13 @@ final class AlertRegistrar: ObservableObject {
 
     func removeLogin(of host: Host) {
         let isKnownToSender = registrations[host.id] != nil || registering[host.id] != nil || failures[host.id] != nil
+        // The sender keeps one entry for each phone, so a second entry for the same server must register again.
+        if let address = registrations[host.id]?.address {
+            for (id, other) in registrations where other.address == address {
+                registrations[id] = nil
+                attempts[id] = nil
+            }
+        }
         forget(host)
         guard isKnownToSender else { return Credentials.remove(host.credentialKey) }
         awaitingUnregistration.append(host)
@@ -100,7 +117,9 @@ final class AlertRegistrar: ObservableObject {
 
     private func finishUnregistration(of host: Host) {
         let registration = registering[host.id]
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Unregister")
         Task {
+            defer { UIApplication.shared.endBackgroundTask(background) }
             await registration?.value
             try? await SSHMonitor.unregister(host)
             Credentials.remove(host.credentialKey)

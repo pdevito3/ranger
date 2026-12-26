@@ -14,7 +14,7 @@ struct AlertSenderTests {
     }
 
     private func registration(_ answer: AlertSender.Answer) -> AlertRegistration {
-        AlertRegistration(answer, at: Self.address, on: Self.start, replacing: nil)
+        AlertRegistration(address: Self.address, date: Self.start, answer: answer)
     }
 
     private func sender(_ state: String) -> ManagedContainer {
@@ -38,21 +38,21 @@ struct AlertSenderTests {
 
     @Test func thePhoneLeavesTheAlertsOfARunningSenderToIt() throws {
         let running = try snapshotWithProblems([sender("running")])
-        #expect(running.localAlerts(with: registration(try answer())) == [Self.memory])
+        #expect(running.localAlerts(with: registration(try answer()), at: Self.start) == [Self.memory])
         #expect(running.alerts == [Self.heat, Self.memory, Self.web, Self.disk])
-        #expect(running.localAlerts(with: nil) == running.alerts)
+        #expect(running.localAlerts(with: nil, at: Self.start) == running.alerts)
     }
 
     @Test func thePhoneKeepsTheAlertsThatTheSenderCannotSend() throws {
         let running = try snapshotWithProblems([sender("running")])
-        #expect(running.localAlerts(with: registration(try answer(temperature: false))) == [Self.heat, Self.memory])
+        #expect(running.localAlerts(with: registration(try answer(temperature: false)), at: Self.start) == [Self.heat, Self.memory])
         let refused = registration(try answer(apple: #"{"status":403,"reason":"InvalidProviderToken"}"#))
-        #expect(running.localAlerts(with: refused) == running.alerts)
+        #expect(running.localAlerts(with: refused, at: Self.start) == running.alerts)
     }
 
     @Test(arguments: ["exited", "restarting", "paused", nil])
     func thePhoneAlertsItselfWhenTheSenderDoesNotRun(state: String?) throws {
-        let alerts = try snapshotWithProblems(state.map { [sender($0)] } ?? []).localAlerts(with: registration(try answer()))
+        let alerts = try snapshotWithProblems(state.map { [sender($0)] } ?? []).localAlerts(with: registration(try answer()), at: Self.start)
         #expect(Set(alerts).isSuperset(of: [Self.heat, Self.memory, Self.web, Self.disk, Self.noSender]))
     }
 
@@ -60,7 +60,7 @@ struct AlertSenderTests {
         #expect(try !snapshotWithProblems([], registered: false).alerts.contains(Self.noSender))
         let unknown = try snapshotWithProblems([], error: "Docker is unavailable")
         #expect(!unknown.alerts.contains(Self.noSender))
-        #expect(unknown.localAlerts(with: registration(try answer())) == [Self.heat, Self.memory, Self.disk])
+        #expect(unknown.localAlerts(with: registration(try answer()), at: Self.start) == [Self.heat, Self.memory, Self.disk])
     }
 
     @Test func aRegistrationIsDueAgainAfterADayOrAChange() throws {
@@ -74,9 +74,28 @@ struct AlertSenderTests {
         #expect(!registration(try answer(apple: #"{"status":null,"reason":null}"#)).isCurrent(for: Self.address, at: Self.start))
     }
 
-    @Test func aLaterAnswerKeepsWhatAppleSaid() throws {
-        let later = AlertRegistration(try answer(temperature: false, apple: "null"), at: Self.address, on: Self.start, replacing: registration(try answer()))
-        #expect(later.isAccepted && !later.answer.temperature)
+    @Test func anAnswerWithoutATestAlertMeansThatAppleAcceptedOneBefore() throws {
+        #expect(state([sender("running")], registration(try answer(apple: "null"))).title == "Alerts are on")
+    }
+
+    @Test func aNewSenderThatDoesNotKnowThePhoneIsNotTrusted() throws {
+        let new = ManagedContainer(id: "new", name: "ranger", image: "ranger", state: "running", isAlertSender: true)
+        let saved = registration(try answer()), running = try snapshotWithProblems([new])
+        #expect(running.localAlerts(with: saved, at: Self.start) == running.alerts)
+        #expect(state([new], saved).title == "Turning on alerts…")
+        #expect(state([new], saved, failure: "Set the key first.").title == "Ranger could not turn on alerts")
+    }
+
+    @Test func anOldRegistrationIsNotTrusted() throws {
+        let running = try snapshotWithProblems([sender("running")]), saved = registration(try answer())
+        #expect(running.localAlerts(with: saved, at: Self.start + 47 * 3_600) == [Self.memory])
+        #expect(running.localAlerts(with: saved, at: Self.start + 48 * 3_600) == running.alerts)
+    }
+
+    @Test func thePhoneReportsAContainerThatRestarts() throws {
+        let loop = ManagedContainer(id: "c", name: "job", image: "job", state: "restarting")
+        let running = try snapshotWithProblems([sender("running"), loop])
+        #expect(running.localAlerts(with: registration(try answer()), at: Self.start) == [Self.memory, "Docker: job is restarting"])
     }
 
     private func state(_ containers: [ManagedContainer]?, _ registration: AlertRegistration? = nil, isRegistering: Bool = false,
@@ -107,7 +126,8 @@ struct AlertSenderTests {
         let refused = state(running, registration(try answer(apple: #"{"status":403,"reason":"InvalidProviderToken"}"#)))
         #expect(refused.title == "Apple refused the test alert")
         #expect(refused.details == ["Check the Apple key and its key ID on the server.", "Apple’s answer: InvalidProviderToken"])
-        #expect(state(running, registration(try answer(apple: #"{"status":null,"reason":null}"#))).title == "The server could not reach Apple")
+        let offline = state(running, registration(try answer(apple: #"{"status":null,"reason":"No route"}"#)))
+        #expect(offline.title == "The server could not reach Apple" && offline.details == ["No route"])
     }
 
     @Test func theKeyStaysTheSameInTheGroupThatExtensionsCanRead() throws {

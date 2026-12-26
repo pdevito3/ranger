@@ -218,7 +218,7 @@ final class FleetStore: ObservableObject {
         guard let status else { return }
         snapshots[host.id] = status
         if errors[host.id] != nil { errors[host.id] = nil }
-        if isLive { alertRegistrar.update(host, with: status.inventory) }
+        alertRegistrar.update(host, with: status.inventory)
         var alerts = status.localAlerts(with: alertRegistrar.registration(of: host))
         if status.sample.isStale { alerts.append("Monitor samples are stale.") }
         guard schedule.isDue(.init(status), at: Date().timeIntervalSince1970) else { return }

@@ -61,7 +61,7 @@ iOS decides when Ranger can check a server in the background, so its own alerts 
 
 There is nothing to set up in the app. When alert notifications are on and Ranger finds the container, it registers this iPhone with `docker exec` over the SSH login of the server. It registers again once a day, and when the container or the address of the phone at Apple changes. It sends the address of the phone at Apple, the public key of the phone, the team and bundle ID of the app, and a random ID for the server. The private key stays in the Keychain of the phone. A new phone gets a test alert.
 
-**Settings** shows the state of each server: if alerts are on, what the sender cannot read, or why Apple refused the test alert. While the sender runs, Ranger makes no alert of its own for containers, disk usage and high temperature, unless the sender cannot read that value or Apple refused the phone. If the sender stops, Ranger makes these alerts again and says that the sender does not run. Tap an alert to open its server.
+**Settings** shows the state of each server: if alerts are on, what the sender cannot read, or why Apple refused the test alert. While the sender runs, Ranger makes no alert of its own for containers, disk usage and high temperature, unless the sender cannot read that value, Apple refused the phone, or the phone could not renew its registration for two days. Ranger also reports a container that restarts, because the sender reports only restarts after a failure. If the sender stops, Ranger makes these alerts again and says that the sender does not run. Tap an alert to open its server.
 
 When you remove a server or change its address or account, Ranger first tells the sender to forget the phone, and then deletes the login. If the server is off at that time, its sender can continue to send alerts. To stop them, add the server and remove it again.
 
@@ -83,6 +83,6 @@ Existing HTTPS collector entries continue to work. A collector does not send CPU
 
 ## Development
 
-Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. For a personal device build, set your development team and `RANGER_BUNDLE_IDENTIFIER` in project.yml and regenerate the project with XcodeGen.
+Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. A device build needs an Apple Developer team with the Push Notifications capability. For this build, set your development team and `RANGER_BUNDLE_IDENTIFIER` in project.yml and regenerate the project with XcodeGen.
 
 Run `python3 -m unittest discover -s Monitor -v` for the optional collector. With Xcode and uv installed, run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the local-history, SSH, SFTP and collector integration tests. The script starts disposable loopback services and generates a new SSH host key for each run.

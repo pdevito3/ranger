@@ -15,13 +15,15 @@ enum AlertSender {
             let status: Int?
             let reason: String?
 
+            static let acceptedBefore = Apple(status: 200, reason: nil)
+
             var isAccepted: Bool { status == 200 }
         }
 
         let containers: Bool
         let temperature: Bool
         let disk: Bool
-        fileprivate(set) var newTestAlert: Apple?
+        let newTestAlert: Apple?
 
         private enum CodingKeys: String, CodingKey {
             case containers, temperature, disk, newTestAlert = "apple"
@@ -73,22 +75,20 @@ struct AlertRegistration: Codable, Equatable {
     let date: Date
     let answer: AlertSender.Answer
 
-    init(_ answer: AlertSender.Answer, at address: Address, on date: Date, replacing old: AlertRegistration?) {
-        var answer = answer
-        answer.newTestAlert = answer.newTestAlert ?? old?.answer.newTestAlert
-        self.address = address
-        self.date = date
-        self.answer = answer
-    }
+    var testAlert: AlertSender.Answer.Apple { answer.newTestAlert ?? .acceptedBefore }
 
-    var isAccepted: Bool { answer.newTestAlert?.isAccepted == true }
+    func isAccepted(by sender: ManagedContainer) -> Bool { testAlert.isAccepted && address.container == sender.id }
 
     func isCurrent(for address: Address, at now: Date) -> Bool {
-        isAccepted && self.address == address && (0..<Self.lifetime).contains(now.timeIntervalSince(date))
+        testAlert.isAccepted && self.address == address && (0..<Self.lifetime).contains(now.timeIntervalSince(date))
+    }
+
+    /// Apple or the server can end a registration without an answer to the phone.
+    func isTrusted(by sender: ManagedContainer, at now: Date) -> Bool {
+        isAccepted(by: sender) && now.timeIntervalSince(date) < 2 * Self.lifetime
     }
 
     func covers(_ alert: String) -> Bool {
-        guard isAccepted else { return false }
         switch alert {
         case LocalHistory.heatAlert: return answer.temperature
         case LocalHistory.diskAlert: return answer.disk
@@ -98,9 +98,12 @@ struct AlertRegistration: Codable, Equatable {
 }
 
 extension Snapshot {
-    func localAlerts(with registration: AlertRegistration?) -> [String] {
-        guard let registration, inventory?.runningAlertSender != nil else { return alerts }
-        return alerts.filter { !registration.covers($0) }
+    func localAlerts(with registration: AlertRegistration?, at now: Date = .now) -> [String] {
+        guard let registration, let inventory, let sender = inventory.runningAlertSender,
+              registration.isTrusted(by: sender, at: now) else { return alerts }
+        // The sender reports a restart loop only if the container fails.
+        let restarting = inventory.filter { $0.runState == .restarting }.compactMap(\.alert)
+        return alerts.filter { restarting.contains($0) || !registration.covers($0) }
     }
 }
 
@@ -110,20 +113,22 @@ enum ServerAlerts: Equatable {
     case refused(AlertSender.Answer.Apple)
     case on(AlertSender.Answer, isCurrent: Bool)
 
-    init(readableInventory inventory: [ManagedContainer]?, registration: AlertRegistration?, isRegistering: Bool, failure: String?, isAllowed: Bool) {
-        if let inventory, inventory.runningAlertSender == nil {
+    init(readableInventory inventory: [ManagedContainer]?, registration saved: AlertRegistration?, isRegistering: Bool, failure: String?, isAllowed: Bool) {
+        let sender = inventory?.runningAlertSender
+        let registration = sender == nil || sender?.id == saved?.address.container ? saved : nil
+        if let inventory, sender == nil {
             let isStopped = inventory.contains { $0.isAlertSender == true }
             self = isStopped ? .senderStopped : registration == nil ? .noSender : .senderRemoved
         } else if inventory == nil, registration == nil {
             self = .noSender
         } else if !isAllowed {
             self = .notificationsOff
-        } else if isRegistering, registration?.isAccepted != true {
+        } else if isRegistering, registration?.testAlert.isAccepted != true {
             self = .turningOn
         } else if let failure {
             self = .failed(failure)
         } else if let registration {
-            let apple = registration.answer.newTestAlert ?? .init(status: nil, reason: nil)
+            let apple = registration.testAlert
             self = apple.isAccepted ? .on(registration.answer, isCurrent: inventory != nil) : .refused(apple)
         } else {
             self = .turningOn
@@ -147,7 +152,7 @@ enum ServerAlerts: Equatable {
         switch self {
         case .noSender, .senderStopped, .senderRemoved, .notificationsOff, .turningOn: []
         case .failed(let reason): [reason]
-        case .refused(let apple): [apple.explanation, apple.reason.map { "Apple’s answer: \($0)" }].compactMap(\.self)
+        case .refused(let apple): [apple.explanation, apple.reason.map { apple.status == nil ? $0 : "Apple’s answer: \($0)" }].compactMap(\.self)
         case .on(let answer, _):
             [answer.temperature ? nil : "The sender finds no temperature sensor.",
              answer.disk ? nil : "The sender cannot read the disk.",

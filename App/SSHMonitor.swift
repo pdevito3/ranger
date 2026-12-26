@@ -39,7 +39,7 @@ extension SSHMonitor {
     }
 
     static func unregister(_ host: Host) async throws {
-        _ = try await run(AlertSender.unregister(host.id), on: host)
+        _ = try await run(AlertSender.unregister(host.id), on: host, seconds: 60)
     }
 
     private static func change(_ script: String, on host: Host, seconds: Int64) async throws -> String {
