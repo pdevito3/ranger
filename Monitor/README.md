@@ -171,7 +171,7 @@ volumes:
 ```
 
 3. Set two variables for the compose file, in a `.env` file next to it or in the web form of your Docker tool:
-   - `RANGER_APNS_KEY`: the text of the `.p8` file. In a `.env` file, put the text between double quotes. The key also works if a web form replaces its line ends with spaces, or removes them.
+   - `RANGER_APNS_KEY`: the text of the `.p8` file. In a `.env` file, put the text between double quotes. The key also works if a web form replaces its line ends with spaces, or removes them. If a form reads one variable from each line, such as the advanced mode of Portainer, first put the key on one line.
    - `RANGER_APNS_KEY_ID`: the 10 characters of the key ID.
 
    People with access to Docker on this server can read the key with `docker inspect`. They can also see the device token in the events of Docker for a short time.
