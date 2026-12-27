@@ -6,7 +6,7 @@ work=$(mktemp -d)
 no_docker="unix://$work/no-docker.sock"
 printf '84000\n' > "$work/temperature"
 DOCKER_HOST="$no_docker" RANGER_SENSOR="$work/temperature" RANGER_DB="$work/history.sqlite3" RANGER_PORT=18765 \
-    RANGER_INTERVAL=1 RANGER_HOT_SECONDS=2 RANGER_TOKEN=ranger-simulator-integration-token-only \
+    RANGER_INTERVAL=5 RANGER_HOT_SECONDS=2 RANGER_TOKEN=ranger-simulator-integration-token-only \
     python3 Monitor/ranger_monitor.py >"$work/collector.log" 2>&1 &
 collector=$!
 uv run --script scripts/ssh-fixture.py "$work/fingerprint" >"$work/ssh.log" 2>&1 &

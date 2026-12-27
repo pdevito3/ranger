@@ -119,12 +119,9 @@ private struct HostLogs: View {
             }
             .disabled(logs == nil && feed.isRunning)
             .accessibilityIdentifier("pause-logs")
-            Menu("Log actions", systemImage: "ellipsis") {
-                Button("Copy " + shown.count.lines, systemImage: "doc.on.doc") { copy(shown) }
-                Button("Share as file", systemImage: "square.and.arrow.up") { share(shown) }
-            }
-            .disabled(shown.isEmpty)
-            .accessibilityIdentifier("log-actions")
+            LogMenu(lines: shown, copy: { copy($0) }, share: share)
+                .disabled(shown.isEmpty)
+                .accessibilityIdentifier("log-actions")
         }
         .task(id: copied) {
             try? await Task.sleep(for: .seconds(4))
@@ -209,6 +206,51 @@ private struct HostLogs: View {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 80).accessibilityIdentifier("loading")
         }
     }
+}
+
+/// Each update of the page replaces the items of an open SwiftUI `Menu` and loses a tap. UIKit asks for these items only when the menu opens.
+private struct LogMenu: UIViewRepresentable {
+    let lines: [ContainerLogs.Line]
+    let copy: ([ContainerLogs.Line]) -> Void
+    let share: ([ContainerLogs.Line]) -> Void
+    @ScaledMetric private var symbolSize = 17.0
+    /// The color that iOS gives a disabled button of a navigation bar. A disabled `UIButton` is paler.
+    private static let disabledColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.23) : UIColor(white: 0, alpha: 0.32) }
+
+    final class Coordinator {
+        var menu: LogMenu
+        init(_ menu: LogMenu) { self.menu = menu }
+    }
+
+    private var actions: [UIAction] {
+        [action("Copy " + lines.count.lines, icon: "doc.on.doc", copy), action("Share as file", icon: "square.and.arrow.up", share)]
+    }
+
+    private func action(_ title: String, icon: String, _ run: @escaping ([ContainerLogs.Line]) -> Void) -> UIAction {
+        let image = UIImage(systemName: icon)?.withTintColor(UIColor(.action), renderingMode: .alwaysOriginal)
+        return UIAction(title: title, image: image) { _ in run(lines) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.accessibilityLabel = "Log actions"
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [coordinator = context.coordinator] in $0(coordinator.menu.actions) }])
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.menu = self
+        let symbol = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular, scale: .large))
+        button.setImage(symbol, for: .normal)
+        button.setImage(symbol?.withTintColor(Self.disabledColor, renderingMode: .alwaysOriginal), for: .disabled)
+        button.isEnabled = context.environment.isEnabled
+    }
+
+    /// The size of a SwiftUI `Menu` with this symbol. Without it, the button takes all the width that is free.
+    func sizeThatFits(_ size: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? { CGSize(width: symbolSize + 21, height: 36) }
 }
 
 struct LogsNotice: View {
