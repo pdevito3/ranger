@@ -138,6 +138,19 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
+    private func expectShareSheet(in app: XCUIApplication) {
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'portainer_agent [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}[.][0-9]{2}([.]log)?'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 20), app.debugDescription)
+        capture("Share sheet")
+        // The share sheet belongs to another process, and it can lose a tap while it opens.
+        for _ in 0..<3 where file.exists {
+            app.buttons["header.closeButton"].tap()
+            _ = file.waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(file.exists, app.debugDescription)
+    }
+
+    @MainActor
     private func firstLogCount(in app: XCUIApplication) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Last 2[0-9]{2} lines'")).firstMatch
     }
@@ -436,15 +449,7 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(isCopied, app.debugDescription)
         app.buttons["log-actions"].tap()
         app.buttons["Share as file"].tap()
-        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'portainer_agent [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}[.][0-9]{2}([.]log)?'")).firstMatch
-        XCTAssertTrue(file.waitForExistence(timeout: 20), app.debugDescription)
-        capture("Share sheet")
-        // The share sheet belongs to another process, and it can lose a tap while it opens.
-        for _ in 0..<3 where file.exists {
-            app.buttons["header.closeButton"].tap()
-            _ = file.waitForNonExistence(timeout: 5)
-        }
-        XCTAssertFalse(file.exists, app.debugDescription)
+        expectShareSheet(in: app)
         endSearch(in: app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -613,6 +618,15 @@ final class RangerUITests: XCTestCase {
         waitForNewLine()
         XCTAssertTrue(newestLogLine(in: app).isHittable, "The page must follow the newest line")
         capture("Live logs")
+        let longerThanTheTimeBetweenNewLines: TimeInterval = 6
+        let copy = app.buttons.matching(NSPredicate(format: "label MATCHES 'Copy [0-9]+ lines'")).firstMatch
+        app.buttons["log-actions"].tap()
+        copy.press(forDuration: longerThanTheTimeBetweenNewLines)
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "A new line must not cancel a touch in the menu")
+        app.buttons["log-actions"].tap()
+        app.buttons["Share as file"].press(forDuration: longerThanTheTimeBetweenNewLines)
+        expectShareSheet(in: app)
+        waitForNewLine()
 
         XCTAssertFalse(latest.exists)
         app.swipeDown()
