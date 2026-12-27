@@ -67,7 +67,7 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| RANGER_TOKEN | none | Token for the HTTP API, 32 or more URL-safe characters. If it is empty, the monitor opens no port. |
+| RANGER_TOKEN | none | Token for the HTTP API, 32 or more URL-safe characters. If it is empty, the monitor does not open the port of the API. |
 | RANGER_INTERVAL | 60 | Seconds between samples (1 to 3600) |
 | RANGER_TEMP_C | 80 | High temperature in degrees Celsius |
 | RANGER_HOT_SECONDS | 300 | Continuous seconds at or above the threshold |
@@ -204,7 +204,7 @@ Each image also has a tag with the full SHA of its commit. This command shows th
 docker inspect ranger --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 ```
 
-To go back to an earlier version, replace `latest` with the SHA of that version, and run `docker compose up -d ranger`.
+To go back to an earlier version, replace `latest` with the SHA of that version, and run `docker compose up -d ranger`. If the image has no label with a commit, it is too old for an `http://` address in `RANGER_PEER_URL` and does not start. Then also remove `RANGER_PEER_URL`.
 
 ### Watch another server
 
@@ -225,9 +225,9 @@ Use the name and the address of the other server. The alert shows the name from 
 
 With `RANGER_INTERVAL=30`, 10 failures give an alert after about 5 minutes. An update or a restart of the other server is usually shorter, so it gives no alert.
 
-Port 8766 is open to each device that can reach the server, and it has no token. It answers `GET /v1/health` with `{"fresh": true}`, or with `{"fresh": false}` if the last sample is too old. It gives no other data and has no other path. The monitor accepts at most 4 connections at the same time on this port and closes each one after 5 seconds.
+Port 8766 is open to each device that can reach the server, and it has no token. It answers `GET /v1/health` with `{"fresh": true}`, or with `{"fresh": false}` if the last sample is too old. It gives no other data and has no other path. The monitor accepts at most 4 connections at the same time on this port and closes each one after 5 seconds. A device that keeps these connections busy can cause a false alert, so use this port only in a network that you trust.
 
-If both servers lose their power or their internet connection at the same time, no alert arrives.
+If both servers lose their power or their internet connection at the same time, no alert arrives. While a sender cannot connect to Apple, it does not count failures of the other server. So its own network outage causes no late false alert.
 
 ## Docker inventory and actions
 

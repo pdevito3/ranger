@@ -130,6 +130,16 @@ class Alerts(unittest.TestCase):
             self.assertEqual(news, ["nas.example does not answer"] if minute == 6 else None)
             self.history = monitor.History(self.history.path)
 
+    def test_no_peer_alert_while_the_monitor_has_no_connection(self):
+        with socket.create_server(("127.0.0.1", 0)) as closed:
+            peer = monitor.Peer("127.0.0.1", closed.getsockname()[1], "", 3)
+        def news(minutes, online):
+            for minute in minutes:
+                sample = dict(timestamp=minute * 60, temperature=40, diskPercent=10, memoryPercent=None, load=None)
+                yield self.history.record(sample, monitor.Rules(), peer, monitor.check_peer(peer, lambda: online))
+        self.assertEqual(list(news(range(0, 20), online=False)), [None] * 20)
+        self.assertEqual(list(news(range(20, 24), online=True)), [None, None, None, ["127.0.0.1 does not answer"]])
+
     def test_smtp_failure_retries_same_alert(self):
         self.record(0, 20, 95)
         self.record(60, 20, 95)

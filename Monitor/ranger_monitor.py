@@ -115,7 +115,7 @@ def evaluate(sample, rules, previous, hot_since):
 class Peer:
     host: str
     port: int
-    token: str  # Empty for plain HTTP, because HTTP would show it to the network.
+    token: str
     failures: int
 
     @classmethod
@@ -144,6 +144,13 @@ class Peer:
             return False
         finally:
             conn.close()
+
+
+def check_peer(peer, online):
+    if peer.reachable():
+        return True
+    # Without a connection of its own, the monitor cannot know if the peer is off.
+    return False if online() else None
 
 
 class History:
@@ -362,18 +369,17 @@ class HealthHandler(JSONHandler):
 
 
 class HealthServer(ThreadingHTTPServer):
-    """Each device on the network can connect, so slow or many clients must not use up the threads of the monitor."""
-    most_clients, client_seconds = 4, 5
+    max_clients, max_client_seconds = 4, 5
 
     def __init__(self, port, history, max_age):
         self.history, self.max_age, self.deadlines = history, max_age, {}
         super().__init__(("", port), HealthHandler)
 
     def verify_request(self, request, client_address):
-        return len(self.deadlines) < self.most_clients
+        return len(self.deadlines) < self.max_clients
 
     def process_request(self, request, client_address):
-        self.deadlines[request] = time.monotonic() + self.client_seconds
+        self.deadlines[request] = time.monotonic() + self.max_client_seconds
         super().process_request(request, client_address)
 
     def shutdown_request(self, request):
@@ -493,7 +499,7 @@ def main():
             reachable = probe.result()
             probe = None
         if peer and probe is None:
-            probe = executor.submit(peer.reachable)
+            probe = executor.submit(check_peer, peer, push.online if apple else lambda: True)
         reading = collect()
         reading["freshFor"] = max(300, 2 * rules.interval + 5)
         news = history.record(reading, rules, peer, reachable, look)

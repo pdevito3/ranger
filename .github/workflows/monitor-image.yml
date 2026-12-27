@@ -5,9 +5,8 @@ on:
     paths: ["Monitor/**"]
 permissions:
   contents: read
-# One run at a time, so main cannot get a newer image between the comparison and the push below.
 concurrency:
-  group: monitor-image
+  group: publish-monitor-latest
   queue: max
 jobs:
   test:
@@ -33,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compare this version with main
         id: compare
-        # A run of an older commit can come last. Only the version of main gets the tag latest.
+        # A run of an older commit can come last.
         run: |
           git fetch --depth=1 origin main
           if [ "$(git rev-parse HEAD:Monitor)" = "$(git rev-parse FETCH_HEAD:Monitor)" ]; then
