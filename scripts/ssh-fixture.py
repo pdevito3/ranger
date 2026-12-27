@@ -9,6 +9,7 @@ import base64
 import contextlib
 import itertools
 import json
+import logging
 import math
 from pathlib import Path
 import re
@@ -346,6 +347,7 @@ async def handle(process):
         return
     docker = DOCKERS[process.get_extra_info("username")]
     action = re.search(r"^output=\$\(without_lock docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1\)$", process.command, re.MULTILINE)
+    process.logger.info("Runs %s", action[1] if action else re.findall("# (ranger-[a-z0-9-]+)", process.command))
     if docker.is_cleaning and "flock " in process.command:
         process.stdout.write("Welcome\nranger-docker-locked\n")
         process.exit(0)
@@ -383,7 +385,9 @@ async def handle(process):
         await asyncio.sleep(1)
         for command, request in re.findall(r"tell (register|unregister) ([A-Za-z0-9+/=]+)", process.command):
             answer = docker.sender.answer(command, request)
-            while command == "register" and (WORK / f"hold-{json.loads(base64.b64decode(request))['server']}").exists():
+            server = json.loads(base64.b64decode(request))["server"]
+            process.logger.info("Alert sender: %s %s, answer %s", command, server, answer)
+            while command == "register" and (WORK / f"hold-{server}").exists():
                 await asyncio.sleep(0.2)
         process.stdout.write(answer + "\n")
         process.exit(0)
@@ -397,6 +401,9 @@ async def handle(process):
 
 
 async def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    # A command can contain the address of the phone at Apple, and CI publishes this log.
+    logging.getLogger("asyncssh").addFilter(lambda record: "  Command: " not in record.msg)
     key = asyncssh.generate_private_key("ssh-ed25519")
     root = WORK / "sftp"
     root.mkdir()

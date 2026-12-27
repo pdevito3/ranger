@@ -29,9 +29,18 @@ jobs:
         run: uv run --no-project --with-requirements Monitor/requirements-test.txt scripts/test-monitor-image.py
 
   simulator:
-    name: iPhone simulator
+    name: iPhone simulator, ${{ matrix.tests }}
     runs-on: macos-26
     timeout-minutes: 90
+    # GitHub has few Macs, so two jobs and not more. A new test runs in the second job, and no list needs a change.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: long tests
+            select: only-testing
+          - tests: all other tests
+            select: skip-testing
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -48,12 +57,23 @@ jobs:
           xcrun simctl boot "$simulator"
           xcrun simctl bootstatus "$simulator" -b
       - uses: astral-sh/setup-uv@v7
+      - name: Check the shared code on the Mac
+        if: matrix.select == 'skip-testing'
+        run: scripts/test-shared-code.sh
       - name: Test collector and SSH connections in the simulator
-        run: scripts/test-monitor-ui.sh -resultBundlePath "$RUNNER_TEMP/Ranger.xcresult"
-      - name: Preserve failed simulator diagnostics
-        if: failure()
+        env:
+          RANGER_RESULTS: ${{ runner.temp }}/results
+          LONG_TESTS: >-
+            testAlertsWhileRangerIsClosed
+            testDockerPagesOfAServer
+            testDockerSystemOfAServer
+            testLatestLogsOfABusyContainer
+            testReadingsChangeWithoutATouch
+        run: scripts/test-monitor-ui-ci.sh $(printf -- '-${{ matrix.select }}:RangerUITests/RangerUITests/%s ' $LONG_TESTS)
+      - name: Preserve the results of failed tests
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: simulator-results
-          path: ${{ runner.temp }}/Ranger.xcresult
+          name: simulator-results-${{ matrix.select }}
+          path: ${{ runner.temp }}/results
           if-no-files-found: ignore
