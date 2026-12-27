@@ -5,6 +5,10 @@ on:
     paths: ["Monitor/**"]
 permissions:
   contents: read
+# One run at a time, so main cannot get a newer image between the comparison and the push below.
+concurrency:
+  group: monitor-image
+  queue: max
 jobs:
   test:
     name: Test
@@ -27,6 +31,14 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Compare this version with main
+        id: compare
+        # A run of an older commit can come last. Only the version of main gets the tag latest.
+        run: |
+          git fetch --depth=1 origin main
+          if [ "$(git rev-parse HEAD:Monitor)" = "$(git rev-parse FETCH_HEAD:Monitor)" ]; then
+            echo "tag=ghcr.io/$GITHUB_REPOSITORY_OWNER/ranger-monitor:latest" >> "$GITHUB_OUTPUT"
+          fi
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -37,4 +49,7 @@ jobs:
           context: Monitor
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/ranger-monitor:${{ github.sha }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/ranger-monitor:${{ github.sha }}
+            ${{ steps.compare.outputs.tag }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
