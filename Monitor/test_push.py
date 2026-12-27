@@ -236,6 +236,7 @@ class Phones(unittest.TestCase):
         self.answer(200, delay=11)
         self.news("web is unhealthy")
         self.assertEqual(self.deliver(), [["web is unhealthy"]])
+        self.assertIn("Push: Apple did not answer in time\n", self.log.getvalue())
         self.assertEqual(self.deliver(14), [])
         self.answer(200)
         self.news()
