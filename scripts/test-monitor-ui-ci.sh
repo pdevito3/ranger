@@ -41,6 +41,9 @@ while IFS=$'\t' read -r test text; do
     if grep -qxF "${test#*/}" <<<"$passed"; then
         echo "::warning title=Passed only on the second attempt::$test: ${text//%/%25}"
         printf -- '- `%s` passed only on the second attempt. First failure: `%s`\n' "$test" "${text//\`/}" >>"${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+    elif [[ $status == 0 ]]; then
+        echo "::error::$test did not run in the second attempt"
+        status=1
     fi
 done <<<"$failures"
 exit "$status"
