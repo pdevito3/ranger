@@ -266,6 +266,12 @@ final class RangerUITests: XCTestCase {
             _ = XCTWaiter.wait(for: [isLeft], timeout: 5)
         }
         XCTAssertFalse(live.isSelected, app.debugDescription)
+        app.buttons["Server options"].tap()
+        let longerThanTheTimeBetweenReadings: TimeInterval = 3
+        app.buttons["Edit server"].press(forDuration: longerThanTheTimeBetweenReadings)
+        XCTAssertTrue(app.navigationBars["Edit server"].waitForExistence(timeout: 10), "A new reading must not cancel a touch in the menu")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Edit server"].waitForNonExistence(timeout: 10))
         removeServer(in: app)
     }
 
