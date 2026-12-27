@@ -42,7 +42,7 @@ The monitor sends news about these problems:
 | A container ran before a restart of the host, or before a restart or crash of Docker, and is off after it | `web did not start again` |
 | The temperature stays high for RANGER_HOT_SECONDS | `Temperature at or above 80°C for 300 seconds` |
 | The disk is almost full | `Disk usage at or above 90%` |
-| The peer host does not answer | `Peer nas.example:443 unavailable or stale` |
+| The other server is off, has no network, or its monitor stopped or takes no samples | `nas.example does not answer` |
 
 These cases give no alert:
 
@@ -78,6 +78,10 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 | RANGER_APNS_KEY | none | Text of the `.p8` key for APNs. Only the container image can use it. |
 | RANGER_APNS_KEY_ID | none | ID of that key, 10 characters |
 | RANGER_PORT | 8765 | Local listening port |
+| RANGER_HEALTH_PORT | none | Port on all addresses that answers only `GET /v1/health`, without a token |
+| RANGER_PEER_URL | none | Address of the other monitor: `https://` with a token, or `http://` without one |
+| RANGER_PEER_TOKEN | none | Token of the other monitor. Only for `https://`, because `http://` would show it to the network. |
+| RANGER_PEER_FAILURES | 3 | Failed checks in a row before the alert. The monitor makes one check for each sample. |
 | RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd and `/data/ranger.sqlite3` in the image |
 
 Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. The API reports a missing temperature or disk reading as an alert. No mail reports it. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM in use, without free memory, buffers, the file cache and reclaimable kernel memory. Load is the one-minute system load average. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
@@ -95,7 +99,7 @@ RANGER_SMTP_PASSWORD=your-provider-app-password
 
 The service sends one message for each news item. If the mail server does not answer, the service tries again each 15 seconds. It then sends only the latest news, not the older messages. If a problem starts and ends while the mail server is off, you get no message.
 
-For outage alerts, configure each host to watch the other. Set these values to the peer's origin and token, allow access between the two hosts on the Serve port, and configure SMTP on both.
+For outage alerts, configure each host to watch the other. For the container image, see [Watch another server](#watch-another-server). For the systemd service, set these values to the peer's origin and token, allow access between the two hosts on the Serve port, and configure SMTP on both.
 
 ```ini
 RANGER_PEER_URL=https://other-host.example.ts.net:8443
@@ -103,19 +107,19 @@ RANGER_PEER_TOKEN=token-from-the-other-host
 RANGER_PEER_FAILURES=3
 ```
 
-Each sample checks the peer's authenticated health endpoint. After three consecutive failed checks, the observing host reports the peer as unavailable. A successful check ends that. Stale samples, rejected credentials and an unreachable service all fail the check. Either host can send mail about its peer while it retains connectivity to the mail provider. A shared power or internet outage requires an observer outside that failure domain for immediate reporting.
+Each sample checks the peer's authenticated health endpoint. After three consecutive failed checks, the observing host reports that the peer does not answer. A successful check ends that. Stale samples, rejected credentials and an unreachable service all fail the check. Either host can send mail about its peer while it retains connectivity to the mail provider. A shared power or internet outage requires an observer outside that failure domain for immediate reporting.
 
 ## Send alerts to your iPhone
 
-The container image sends a push through the Apple Push Notification service (APNs). It opens no port. Ranger registers your iPhone over SSH, with `docker exec` in this container. The SSH account needs access to Docker.
+The container image sends a push through the Apple Push Notification service (APNs). It opens no port, unless you set `RANGER_HEALTH_PORT`. Ranger registers your iPhone over SSH, with `docker exec` in this container. The SSH account needs access to Docker.
 
 1. In your Apple developer account, create a key for APNs. Allow the environment and the bundle ID of your build of Ranger. Download the `.p8` file.
-2. Add these services to a compose file on the server. Replace `<owner>` and `<commit>` with the values of an image that the **Monitor image** workflow published. The image is for amd64 servers. Use an empty folder on the disk that you want to measure in place of `/srv/ranger-disk`.
+2. Add these services to a compose file on the server. Replace `<owner>` with the GitHub account whose **Monitor image** workflow published the image. The image is for amd64 servers. Use an empty folder on the disk that you want to measure in place of `/srv/ranger-disk`.
 
 ```yaml
 services:
   ranger:
-    image: ghcr.io/<owner>/ranger-monitor:<commit>
+    image: ghcr.io/<owner>/ranger-monitor:latest
     container_name: ranger
     init: true
     read_only: true
@@ -190,6 +194,41 @@ The monitor sends each iPhone only the latest news:
 
 The app runs `python /app/ranger_monitor.py register <base64 of JSON>` and `python /app/ranger_monitor.py unregister <base64 of JSON>`. The answer of `register` tells if the monitor can read the containers, the temperature and the disk. It also has the answer of Apple to the test push. The field `apple` is null if an earlier push already reached the iPhone, because then no test push goes out. Add each server only once in Ranger, because a new entry for the same iPhone replaces the old one.
 
+### Update the image
+
+The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`.
+
+Each image also has a tag with the full SHA of its commit. This command shows the commit of the image that runs:
+
+```sh
+docker inspect ranger --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+To go back to an earlier version, replace `latest` with the SHA of that version, and run `docker compose up -d ranger`.
+
+### Watch another server
+
+A server that is off cannot send an alert. If you have two servers, let each sender watch the other one. Add these lines to the service `ranger` on each server:
+
+```yaml
+    environment:
+      - RANGER_HEALTH_PORT=8766
+      - RANGER_PEER_URL=http://other-server:8766
+      - RANGER_PEER_FAILURES=10
+    extra_hosts:
+      - "other-server:192.0.2.10"
+    ports:
+      - "8766:8766"
+```
+
+Use the name and the address of the other server. The alert shows the name from `RANGER_PEER_URL`, for example "other-server does not answer". `extra_hosts` gives the container this name also if its DNS server does not know it. The iPhone must be registered on both servers.
+
+With `RANGER_INTERVAL=30`, 10 failures give an alert after about 5 minutes. An update or a restart of the other server is usually shorter, so it gives no alert.
+
+Port 8766 is open to each device that can reach the server, and it has no token. It answers `GET /v1/health` with `{"fresh": true}`, or with `{"fresh": false}` if the last sample is too old. It gives no other data and has no other path. The monitor accepts at most 4 connections at the same time on this port and closes each one after 5 seconds.
+
+If both servers lose their power or their internet connection at the same time, no alert arrives.
+
 ## Docker inventory and actions
 
 The monitor uses the Docker Engine API directly. It does not need the `docker` command. If it cannot connect to Docker, host metrics stay available and there are no container alerts. A fresh install uses an unprivileged dynamic user. If you choose to grant it access to a group-owned Docker socket, use `sudo systemctl edit ranger-monitor` and add:
@@ -203,7 +242,7 @@ Granting the Docker group gives the service root-equivalent access to the host. 
 
 ## API and tests
 
-All endpoints require `Authorization: Bearer <host-token>`. `GET /v1/status` returns the latest sample, history in ascending time order, active alert strings, Docker inventory, an optional inventory error, and whether controls are enabled. The status response also supplies a widget credential scoped to `GET /v1/summary`. The summary contains the time, temperature, memory usage, disk usage and load of the latest sample, and the number of active alerts. Rotating the host token rotates the widget credential. Open Ranger after rotation to update the widget. Sample timestamps are Unix seconds. Missing metrics are JSON null. `GET /v1/health` reports whether local sampling is fresh. `POST /v1/containers/{full-id}/{start|stop|restart}` accepts the 64-character ID from inventory and returns `{"ok":true}` after Docker confirms the command.
+All endpoints on `RANGER_PORT` require `Authorization: Bearer <host-token>`. `GET /v1/status` returns the latest sample, history in ascending time order, active alert strings, Docker inventory, an optional inventory error, and whether controls are enabled. The status response also supplies a widget credential scoped to `GET /v1/summary`. The summary contains the time, temperature, memory usage, disk usage and load of the latest sample, and the number of active alerts. Rotating the host token rotates the widget credential. Open Ranger after rotation to update the widget. Sample timestamps are Unix seconds. Missing metrics are JSON null. `GET /v1/health` reports whether local sampling is fresh. `POST /v1/containers/{full-id}/{start|stop|restart}` accepts the 64-character ID from inventory and returns `{"ok":true}` after Docker confirms the command.
 
 Run `python3 -m unittest discover -s Monitor -v` from the repository root. The tests use temporary databases, a fake Docker API, and a real HTTP server on an ephemeral loopback port.
 
