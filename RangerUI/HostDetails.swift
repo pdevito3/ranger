@@ -43,12 +43,7 @@ struct HostDetails: View {
                         }
                         .disabled(fleet.refreshing.contains(host.id))
                         .accessibilityLabel("Refresh server")
-                        Menu {
-                            Button("Edit server", systemImage: "pencil") { editing = true }
-                            Button("Remove server", systemImage: "trash", role: .destructive) { deleting = true }
-                        } label: {
-                            Label("Server options", systemImage: "ellipsis.circle")
-                        }
+                        ServerMenu(editing: $editing, deleting: $deleting)
                     }
                 }
                 .sheet(isPresented: $editing) { HostEditor(host: host) }
@@ -100,6 +95,21 @@ struct HostDetails: View {
         }
         .buttonStyle(CardButtonStyle())
         .cardSurface(tint: (fleet.snapshots[host.id]?.system).tint)
+    }
+}
+
+/// A separate view, because each reading updates the page, and an update of an open menu replaces its items and loses a tap.
+private struct ServerMenu: View {
+    @Binding var editing: Bool
+    @Binding var deleting: Bool
+
+    var body: some View {
+        Menu {
+            Button("Edit server", systemImage: "pencil") { editing = true }
+            Button("Remove server", systemImage: "trash", role: .destructive) { deleting = true }
+        } label: {
+            Label("Server options", systemImage: "ellipsis.circle")
+        }
     }
 }
 
