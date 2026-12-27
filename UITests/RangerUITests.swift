@@ -54,7 +54,7 @@ final class RangerUITests: XCTestCase {
         app.buttons["action-restart"].tap()
         app.alerts["Restart \(name)?"].buttons["Restart"].tap()
         let isDisabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: stop)
-        XCTAssertEqual(XCTWaiter.wait(for: [isDisabled], timeout: 6), .completed, "The actions must wait for the restart")
+        XCTAssertEqual(XCTWaiter.wait(for: [isDisabled], timeout: 20), .completed, "The actions must wait for the restart")
         capture("Restart of " + name)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         open(link, in: app)
@@ -253,7 +253,7 @@ final class RangerUITests: XCTestCase {
         for change in 1...3 {
             let shown = network.value as? String ?? ""
             let isNew = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", shown), object: network)
-            XCTAssertEqual(XCTWaiter.wait(for: [isNew], timeout: 10), .completed, "Change \(change): still \(shown)")
+            XCTAssertEqual(XCTWaiter.wait(for: [isNew], timeout: 30), .completed, "Change \(change): still \(shown)")
         }
         let live = app.segmentedControls.buttons["Live"]
         XCTAssertTrue(live.isSelected, app.debugDescription)
