@@ -126,21 +126,31 @@ class Peer:
         url = urlsplit(address)
         token = os.environ.get("RANGER_PEER_TOKEN", "")
         failures = int(os.getenv("RANGER_PEER_FAILURES", "3"))
-        if (url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None
-                or url.path not in ("", "/") or url.query or url.fragment or not token or failures < 1):
-            raise ValueError("Configure an HTTPS peer origin, token, and positive failure count")
-        return cls(url.hostname, url.port or 443, token, failures)
+        if ((url.scheme, bool(token)) not in (("https", True), ("http", False))
+                or not url.hostname or url.username is not None or url.password is not None
+                or url.path not in ("", "/") or url.query or url.fragment or failures < 1):
+            raise ValueError("Configure an HTTPS peer origin with a token, or an HTTP peer origin without one, "
+                             "and a positive failure count")
+        return cls(url.hostname, url.port or (443 if token else 80), token, failures)
 
     def reachable(self):
-        conn = http.client.HTTPSConnection(self.host, self.port, timeout=5)
+        connection = http.client.HTTPSConnection if self.token else http.client.HTTPConnection
+        conn = connection(self.host, self.port, timeout=5)
         try:
-            conn.request("GET", "/v1/health", headers={"Authorization": "Bearer " + self.token})
+            conn.request("GET", "/v1/health", headers={"Authorization": "Bearer " + self.token} if self.token else {})
             response = conn.getresponse()
             return response.status == 200 and json.loads(response.read(1024)).get("fresh") is True
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
             return False
         finally:
             conn.close()
+
+
+def check_peer(peer, online):
+    if peer.reachable():
+        return True
+    # Without a connection of its own, the monitor cannot know if the peer is off.
+    return False if online() else None
 
 
 class History:
@@ -184,7 +194,7 @@ class History:
                     failures = 0 if reachable else failures + 1
                 db.execute("INSERT OR REPLACE INTO peer VALUES (?, ?)", (target, failures))
                 if failures >= peer.failures:
-                    problems.append(Problem("peer", f"Peer {target} unavailable or stale"))
+                    problems.append(Problem("peer", f"{peer.host} does not answer"))
             else:
                 db.execute("DELETE FROM peer")
             db.execute("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?, ?)",
@@ -227,6 +237,11 @@ class History:
         with self.connection() as db:
             return json.loads(db.execute("SELECT body FROM state").fetchone()[0])["looked"]
 
+    def fresh(self, max_age):
+        with self.connection() as db:
+            latest = db.execute("SELECT max(at) FROM samples").fetchone()[0]
+        return latest is not None and -5 <= time.time() - latest <= max_age
+
     def snapshot(self):
         with self.connection() as db:
             rows = db.execute("SELECT body, alerts FROM samples ORDER BY at").fetchall()
@@ -264,7 +279,7 @@ def send_mail(text):
         smtp.send_message(msg)
 
 
-class Handler(BaseHTTPRequestHandler):
+class JSONHandler(BaseHTTPRequestHandler):
     def reply(self, status, obj):
         data = json.dumps(obj, allow_nan=False).encode()
         self.send_response(status)
@@ -274,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+
+class Handler(JSONHandler):
     def authorized(self, summary=False):
         value = self.headers.get("Authorization", "").encode()
         if hmac.compare_digest(value, self.server.authorization) or (summary and hmac.compare_digest(value, self.server.widget_authorization)):
@@ -293,9 +310,7 @@ class Handler(BaseHTTPRequestHandler):
                                         load=sample["load"], alertCount=len(json.loads(alerts)),
                                         freshFor=sample.get("freshFor", 300)))
         if self.path == "/v1/health":
-            with self.server.history.connection() as db:
-                latest = db.execute("SELECT max(at) FROM samples").fetchone()[0]
-            fresh = latest is not None and -5 <= time.time() - latest <= self.server.max_age
+            fresh = self.server.history.fresh(self.server.max_age)
             return self.reply(200 if fresh else 503, {"fresh": fresh})
         if self.path != "/v1/status":
             return self.reply(404, {"error": "Unknown endpoint"})
@@ -337,6 +352,56 @@ def serve(history, docker, token, max_age):
     server.max_age = max_age
     threading.Thread(target=server.serve_forever, daemon=True).start()
     logging.warning("Ranger listening on 127.0.0.1:%d", server.server_port)
+
+
+class HealthHandler(JSONHandler):
+    def version_string(self):
+        return "Ranger"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path != "/v1/health":
+            return self.reply(404, {"error": "Unknown endpoint"})
+        fresh = self.server.history.fresh(self.server.max_age)
+        self.reply(200 if fresh else 503, {"fresh": fresh})
+
+
+class HealthServer(ThreadingHTTPServer):
+    max_clients, max_client_seconds = 4, 5
+
+    def __init__(self, port, history, max_age):
+        self.history, self.max_age, self.deadlines = history, max_age, {}
+        super().__init__(("", port), HealthHandler)
+
+    def verify_request(self, request, client_address):
+        return len(self.deadlines) < self.max_clients
+
+    def process_request(self, request, client_address):
+        self.deadlines[request] = time.monotonic() + self.max_client_seconds
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        self.deadlines.pop(request, None)
+        super().shutdown_request(request)
+
+    def service_actions(self):
+        # A socket timeout starts again with each byte, so it does not stop a client that sends one byte at a time.
+        for request, deadline in list(self.deadlines.items()):
+            if time.monotonic() > deadline:
+                with contextlib.suppress(OSError):
+                    request.shutdown(socket.SHUT_RDWR)
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError):
+            super().handle_error(request, client_address)
+
+
+def serve_health(history, port, max_age):
+    server = HealthServer(port, history, max_age)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    logging.warning("Ranger answers health checks on port %d", server.server_port)
 
 
 def open_history():
@@ -434,7 +499,7 @@ def main():
             reachable = probe.result()
             probe = None
         if peer and probe is None:
-            probe = executor.submit(peer.reachable)
+            probe = executor.submit(check_peer, peer, push.online if apple else lambda: True)
         reading = collect()
         reading["freshFor"] = max(300, 2 * rules.interval + 5)
         news = history.record(reading, rules, peer, reachable, look)
@@ -444,8 +509,11 @@ def main():
             pushing = executor.submit(push_news)
 
     sample()
+    max_age = 2 * rules.interval + 5
     if token:
-        serve(history, docker, token, 2 * rules.interval + 5)
+        serve(history, docker, token, max_age)
+    if os.getenv("RANGER_HEALTH_PORT"):
+        serve_health(history, int(os.environ["RANGER_HEALTH_PORT"]), max_age)
     if email:
         def mail_loop():
             while True:

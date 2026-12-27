@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import socket
 import smtplib
 import socketserver
@@ -29,6 +30,7 @@ class Sampling(unittest.TestCase):
             (cpu / "name").write_text("coretemp")
             (cpu / "temp1_input").write_text("84500")
             (cpu / "temp2_input").write_text("74000")
+            (cpu.parent / "hwmon1").symlink_to(root / "driver-that-is-gone")
             (root / "meminfo").write_text("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable: 40 kB\nBuffers: 3 kB\nCached: 20 kB\n"
                                           "Shmem: 2 kB\nSReclaimable: 5 kB\n")
             sample = monitor.collect(root, root / "meminfo")
@@ -44,6 +46,25 @@ class Sampling(unittest.TestCase):
             self.assertEqual(monitor.collect(Path(tmp), meminfo)["memoryPercent"], 67)
             meminfo.write_text("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable: 40 kB\nCached: 20 kB\n")
             self.assertIsNone(monitor.collect(Path(tmp), meminfo)["memoryPercent"])
+
+
+class PeerSettings(unittest.TestCase):
+    def configured(self, url, token=None):
+        settings = dict(RANGER_PEER_URL=url, RANGER_PEER_FAILURES="10", **({"RANGER_PEER_TOKEN": token} if token else {}))
+        with patch.dict(os.environ, settings, clear=True):
+            return monitor.Peer.configured()
+
+    def test_https_with_a_token_or_http_without_one(self):
+        self.assertEqual(self.configured("https://nas.example:8443", "peer-token"), monitor.Peer("nas.example", 8443, "peer-token", 10))
+        self.assertEqual(self.configured("https://nas.example", "peer-token").port, 443)
+        self.assertEqual(self.configured("http://nas.example:8766/"), monitor.Peer("nas.example", 8766, "", 10))
+        self.assertEqual(self.configured("http://nas.example").port, 80)
+
+    def test_a_token_never_goes_over_http(self):
+        for url, token in (("http://nas.example", "peer-token"), ("https://nas.example", None), ("ftp://nas.example", None),
+                           ("http://user@nas.example", None), ("http://nas.example/v1/health", None)):
+            with self.subTest(url), self.assertRaises(ValueError):
+                self.configured(url, token)
 
 
 class Alerts(unittest.TestCase):
@@ -106,8 +127,18 @@ class Alerts(unittest.TestCase):
             sample = dict(timestamp=minute * 60, temperature=40, diskPercent=10, memoryPercent=None, load=None)
             news = self.history.record(sample, monitor.Rules(), peer, reachable)
             self.assertEqual(bool(self.history.snapshot()["alerts"]), minute in (5, 6))
-            self.assertEqual(news, ["Peer nas.example:443 unavailable or stale"] if minute == 6 else None)
+            self.assertEqual(news, ["nas.example does not answer"] if minute == 6 else None)
             self.history = monitor.History(self.history.path)
+
+    def test_no_peer_alert_while_the_monitor_has_no_connection(self):
+        with socket.create_server(("127.0.0.1", 0)) as closed:
+            peer = monitor.Peer("127.0.0.1", closed.getsockname()[1], "", 3)
+        def news(minutes, online):
+            for minute in minutes:
+                sample = dict(timestamp=minute * 60, temperature=40, diskPercent=10, memoryPercent=None, load=None)
+                yield self.history.record(sample, monitor.Rules(), peer, monitor.check_peer(peer, lambda: online))
+        self.assertEqual(list(news(range(0, 20), online=False)), [None] * 20)
+        self.assertEqual(list(news(range(20, 24), online=True)), [None, None, None, ["127.0.0.1 does not answer"]])
 
     def test_smtp_failure_retries_same_alert(self):
         self.record(0, 20, 95)
@@ -230,8 +261,8 @@ class Endpoint(unittest.TestCase):
         self.addCleanup(self.docker.shutdown)
 
     def launch(self, **settings):
-        env = dict(RANGER_DB=str(self.root / "history.db"), DOCKER_HOST=f"unix://{self.root}/docker.sock",
-                   RANGER_DISK_PERCENT="100", **settings)
+        env = {"RANGER_DB": str(self.root / "history.db"), "DOCKER_HOST": f"unix://{self.root}/docker.sock",
+               "RANGER_DISK_PERCENT": "100", **settings}
         process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("ranger_monitor.py"))],
                                    env=env, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
         def cleanup():
@@ -242,10 +273,17 @@ class Endpoint(unittest.TestCase):
         return process
 
     def start(self, controls, **settings):
-        process = self.launch(RANGER_PORT="0", RANGER_TOKEN=self.token, RANGER_CONTROL=str(int(controls)), **settings)
-        line = process.stderr.readline()
+        self.process = self.launch(RANGER_PORT="0", RANGER_TOKEN=self.token, RANGER_CONTROL=str(int(controls)), **settings)
+        line = self.process.stderr.readline()
         self.assertIn("127.0.0.1:", line)
         self.port = int(line.rstrip().split(":")[-1])
+
+    def launch_with_health(self, **settings):
+        process = self.launch(RANGER_HEALTH_PORT="0", RANGER_INTERVAL="1", **settings)
+        line = process.stderr.readline()
+        self.assertIn("health checks on port", line)
+        self.port = int(line.split()[-1])
+        return process
 
     def wait_for(self, condition):
         deadline = time.monotonic() + 10
@@ -300,6 +338,72 @@ class Endpoint(unittest.TestCase):
         self.assertIsNone(process.poll())
         with self.assertRaises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.1", port), 1)
+
+    def test_health_without_a_token_shows_nothing_else(self):
+        self.start(True, RANGER_HEALTH_PORT="0")
+        api_port, self.port = self.port, int(self.process.stderr.readline().split()[-1])
+        self.assertEqual(self.fetch("GET", "/v1/health", False), (200, {"fresh": True}))
+        for path in ("/", "/v1/status", "/v1/summary", "/v1/health/", "/v1/health?x"):
+            self.assertEqual(self.fetch("GET", path), (404, {"error": "Unknown endpoint"}))
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", f"/v1/containers/{self.container_id}/stop", headers={"Authorization": "Bearer " + self.token})
+        self.assertEqual(conn.getresponse().status, 501)
+        conn.close()
+        self.assertEqual(self.docker.commands, [])
+        self.port = api_port
+        self.assertEqual(self.fetch("GET", "/v1/health", False)[0], 401)
+
+    def test_health_of_old_samples(self):
+        history = monitor.History(self.root / "old.db")
+        server = monitor.HealthServer(0, history, 65)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.port = server.server_port
+        self.assertEqual(self.fetch("GET", "/v1/health", False), (503, {"fresh": False}))
+        for age, answer in ((70, (503, {"fresh": False})), (60, (200, {"fresh": True}))):
+            sample = dict(timestamp=time.time() - age, temperature=40, diskPercent=10, memoryPercent=None, load=None)
+            history.record(sample, monitor.Rules())
+            self.assertEqual(self.fetch("GET", "/v1/health", False), answer)
+
+    def test_slow_and_many_health_clients(self):
+        process = self.launch_with_health()
+
+        def connect():
+            client = socket.create_connection(("127.0.0.1", self.port), 10)
+            self.addCleanup(client.close)
+            return client
+
+        def closed(client):
+            try:
+                return client.recv(1024) == b""
+            except ConnectionResetError:
+                return True
+
+        started = time.monotonic()
+        slow = [connect() for _ in range(4)]
+        for _ in range(20):
+            self.assertTrue(closed(connect()))
+        self.assertEqual(select.select(slow, [], [], 0)[0], [])
+        looks = self.docker.looks
+        with self.assertRaises(OSError):
+            while time.monotonic() - started < 9:
+                slow[0].sendall(b"G")
+                time.sleep(0.2)
+        self.assertTrue(all(closed(client) for client in slow[1:]))
+        self.assertGreater(self.docker.looks, looks + 2)
+        self.assertEqual(self.fetch("GET", "/v1/health", False), (200, {"fresh": True}))
+        process.terminate()
+        self.assertEqual(process.stderr.read(), "")
+
+    def test_two_monitors_watch_each_other(self):
+        other = self.launch_with_health()
+        process = self.launch(RANGER_DB=str(self.root / "second.db"), RANGER_INTERVAL="1", RANGER_PEER_FAILURES="2",
+                              RANGER_PEER_URL=f"http://localhost:{self.port}")
+        looks = self.docker.looks
+        self.wait_for(lambda: self.docker.looks >= looks + 8)
+        other.terminate()
+        self.assertIn("News: localhost does not answer", process.stderr.readline())
 
     def test_push_settings_without_the_packages_of_the_image(self):
         (self.root / "cryptography.py").write_text("raise ImportError")

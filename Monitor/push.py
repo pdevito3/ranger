@@ -4,8 +4,10 @@ import base64
 import json
 import logging
 import re
+import socket
 import subprocess
 from dataclasses import astuple, dataclass
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -89,6 +91,15 @@ def quoted(value):
 def private_key(p8_text):
     """Read the text of a .p8 file, also if its line ends are missing or are spaces."""
     return load_der_private_key(base64.b64decode(re.sub(r"-----[^-]+-----|\s", "", p8_text), validate=True), None)
+
+
+def online():
+    origin = urlsplit(ORIGINS["sandbox"])
+    try:
+        socket.create_connection((origin.hostname, origin.port or 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
 
 
 class Apple:

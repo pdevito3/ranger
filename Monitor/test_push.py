@@ -319,6 +319,12 @@ class Phones(unittest.TestCase):
         self.assertEqual(self.register(), {"status": 200, "reason": None})
         self.assertIsNone(self.register())
 
+    def test_online_only_while_apple_accepts_connections(self):
+        self.assertTrue(push.online())
+        self.stop_apple()
+        self.assertFalse(push.online())
+        self.start_apple(self.apple_port)
+
     def test_outage_sends_only_the_present_state(self):
         self.register_and_drop_test_push()
         self.stop_apple()
