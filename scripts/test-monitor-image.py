@@ -32,8 +32,13 @@ TEST_SERVICES = """
 services:
   ranger:
     image: ranger-monitor
-    environment: [RANGER_INTERVAL=3, CURL_CA_BUNDLE=/fake/ca.pem]
+    environment: [RANGER_INTERVAL=3, CURL_CA_BUNDLE=/fake/ca.pem, "RANGER_PEER_URL=http://other-server:8766"]
     volumes: ["/fake/ca.pem:/fake/ca.pem:ro"]
+  other-server:
+    image: ranger-monitor
+    container_name: other-server
+    init: true
+    environment: [RANGER_INTERVAL=3, RANGER_HEALTH_PORT=8766]
   apple:
     image: fake-apns
     container_name: apple
@@ -139,6 +144,8 @@ def scenarios():
 
     docker("start", "web", "db")
     expect_push("all is OK again")
+    docker("stop", "other-server")
+    expect_push("push for another server that is off", "other-server does not answer")
     print(shell("docker logs ranger 2>&1"))
 
 
