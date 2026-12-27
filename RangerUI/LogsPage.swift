@@ -214,6 +214,8 @@ private struct LogMenu: UIViewRepresentable {
     let copy: ([ContainerLogs.Line]) -> Void
     let share: ([ContainerLogs.Line]) -> Void
     @ScaledMetric private var symbolSize = 17.0
+    /// The color that iOS gives a disabled button of a navigation bar. A disabled `UIButton` is paler.
+    private static let disabledColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.23) : UIColor(white: 0, alpha: 0.32) }
 
     final class Coordinator {
         var menu: LogMenu
@@ -241,7 +243,9 @@ private struct LogMenu: UIViewRepresentable {
 
     func updateUIView(_ button: UIButton, context: Context) {
         context.coordinator.menu = self
-        button.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular, scale: .large)), for: .normal)
+        let symbol = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular, scale: .large))
+        button.setImage(symbol, for: .normal)
+        button.setImage(symbol?.withTintColor(Self.disabledColor, renderingMode: .alwaysOriginal), for: .disabled)
         button.isEnabled = context.environment.isEnabled
     }
 

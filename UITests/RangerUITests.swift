@@ -620,9 +620,16 @@ final class RangerUITests: XCTestCase {
         capture("Live logs")
         let longerThanTheTimeBetweenNewLines: TimeInterval = 6
         let copy = app.buttons.matching(NSPredicate(format: "label MATCHES 'Copy [0-9]+ lines'")).firstMatch
-        app.buttons["log-actions"].tap()
-        copy.press(forDuration: longerThanTheTimeBetweenNewLines)
-        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "A new line must not cancel a touch in the menu")
+        let copied = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Copied [0-9]+ lines'")).firstMatch
+        var hasCopied = false
+        // The page shows "Copied" for only 4 seconds, and a slow Mac can miss it.
+        for _ in 0..<3 where !hasCopied {
+            app.buttons["log-actions"].tap()
+            copy.press(forDuration: longerThanTheTimeBetweenNewLines)
+            hasCopied = copied.exists || copied.waitForExistence(timeout: 3)
+            XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "A new line must not cancel a touch in the menu")
+        }
+        XCTAssertTrue(hasCopied, "The menu must copy the lines")
         app.buttons["log-actions"].tap()
         app.buttons["Share as file"].press(forDuration: longerThanTheTimeBetweenNewLines)
         expectShareSheet(in: app)
