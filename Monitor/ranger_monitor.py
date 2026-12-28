@@ -125,7 +125,7 @@ def read_counters(proc=Path("/proc"), sysfs=None):
 
 
 def rates(before, after):
-    """The definitions are the same as in `CounterRates` of the app, so that stored and live values agree."""
+    """The same definitions as `CounterRates` in the app, which also counts interfaces without hardware by their names."""
     if before is None:
         return dict(cpuPercent=None, network=None, diskIO=None)
     cpu = None

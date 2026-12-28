@@ -140,7 +140,9 @@ services:
     volumes:
       - ranger-data:/data
       - /srv/ranger-disk:/disk:ro
-      - /sys:/host/sys:ro
+      - /sys/class/net:/host/sys/class/net:ro
+      - /sys/block:/host/sys/block:ro
+      - /sys/devices:/host/sys/devices:ro
     networks:
       - default
       - ranger-docker
@@ -211,7 +213,7 @@ If `RANGER_INTERVAL` is more than 60, the history in Ranger can have gaps.
 
 ### Update the image
 
-The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`. An older compose file has no `RANGER_HOST_SYS` and no line for `/sys`. Add them, or the history has gaps in network and disk throughput.
+The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`. An older compose file has no `RANGER_HOST_SYS` and no lines for `/sys`. Add them, or the history has gaps in network and disk throughput.
 
 Each image also has a tag with the full SHA of its commit. This command shows the commit of the image that runs:
 

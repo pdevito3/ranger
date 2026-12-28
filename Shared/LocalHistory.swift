@@ -17,8 +17,7 @@ struct LocalHistory: Codable {
     private var hotSince: TimeInterval?
 
     private var highMemorySince: TimeInterval?
-    /// The time of the newest stored reading that this history has, from the clock of the server.
-    private(set) var newestStored: TimeInterval?
+    private(set) var newestStoredServerTime: TimeInterval?
 
     private static func sustained(_ active: Bool, since: inout TimeInterval?, previous: TimeInterval?, now: TimeInterval) -> Bool {
         guard active else { since = nil; return false }
@@ -72,7 +71,7 @@ struct LocalHistory: Codable {
             .filter { Self.isRecent($0, at: now) && minutes.insert(Self.minute(of: $0)).inserted }
         self.snapshot = snapshot.replacingHistory((known + added).sorted { $0.timestamp < $1.timestamp })
         // If the server clock went back, the next request must not ask for samples after a time in the future.
-        newestStored = stored.readings.map(\.timestamp).max() ?? newestStored.map { min($0, stored.now) }
+        newestStoredServerTime = stored.readings.map(\.timestamp).max() ?? newestStoredServerTime.map { min($0, stored.now) }
     }
 
     private static func minute(of reading: Reading) -> Double { floor(reading.timestamp / 60) }

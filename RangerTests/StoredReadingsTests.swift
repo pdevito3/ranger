@@ -34,7 +34,7 @@ struct StoredReadingsTests {
         history.merge(stored([360, 310, 240, 180, 120, 60, 5]), at: Self.now)
         #expect(ages(history) == [[360, 2], [300, 1], [240, 2], [180, 2], [120, 2], [60, 2], [0, 1]])
         #expect(history.snapshot?.sample == sample)
-        #expect(history.newestStored == Self.now - 5)
+        #expect(history.newestStoredServerTime == Self.now - 5)
         let segments = history.snapshot?.history.segments(maximumGap: LocalHistory.maximumGap) { $0.cpuPercent }
         #expect(segments?.count == 1)
     }
@@ -59,18 +59,18 @@ struct StoredReadingsTests {
         var history = history()
         history.merge(stored([120, 60], clock: Self.now + difference), at: Self.now)
         #expect(ages(history) == [[120, 2], [60, 2], [0, 1]])
-        #expect(history.newestStored == Self.now + difference - 60)
+        #expect(history.newestStoredServerTime == Self.now + difference - 60)
     }
 
     @Test func theNextRequestContinuesAfterTheServerClockWentBack() {
         var history = history()
         history.merge(stored([60]), at: Self.now)
         history.merge(StoredReadings(now: Self.now, readings: []), at: Self.now)
-        #expect(history.newestStored == Self.now - 60)
+        #expect(history.newestStoredServerTime == Self.now - 60)
         history.merge(StoredReadings(now: Self.now - 7_200, readings: []), at: Self.now)
-        #expect(history.newestStored == Self.now - 7_200)
+        #expect(history.newestStoredServerTime == Self.now - 7_200)
         history.merge(stored([60], clock: Self.now - 10_000), at: Self.now)
-        #expect(history.newestStored == Self.now - 10_060)
+        #expect(history.newestStoredServerTime == Self.now - 10_060)
     }
 
     @Test func aHotServerInStoredReadingsRaisesNoAlert() {
@@ -99,17 +99,17 @@ struct StoredReadingsTests {
         """
         try Data(json.utf8).write(to: file)
         var history = try LocalHistory.read(from: file, at: Self.now)
-        #expect(history.newestStored == nil)
+        #expect(history.newestStoredServerTime == nil)
         history.merge(stored([60]), at: Self.now)
         try history.write(to: file)
         history = try LocalHistory.read(from: file, at: Self.now)
-        #expect(ages(history) == [[60, 2], [0, 1]] && history.newestStored == Self.now - 60)
+        #expect(ages(history) == [[60, 2], [0, 1]] && history.newestStoredServerTime == Self.now - 60)
     }
 
     @Test func nothingIsStoredBeforeTheFirstReadingOfThePhone() {
         var history = LocalHistory()
         history.merge(stored([60]), at: Self.now)
-        #expect(history.snapshot == nil && history.newestStored == nil)
+        #expect(history.snapshot == nil && history.newestStoredServerTime == nil)
     }
 
     @Test func readsTheAnswerOfTheSender() throws {

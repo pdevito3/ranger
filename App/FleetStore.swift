@@ -249,12 +249,11 @@ final class FleetStore: ObservableObject {
         startDelivery(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
     }
 
-    /// `stopFeed` cancels this task when the app closes, or when the user removes or edits the server.
     private func readStoredHistory(of host: Host) {
         guard historyReads[host.id]?.isCancelled != false else { return }
         historyReads[host.id] = Task {
             do {
-                let stored = try await SSHMonitor.storedReadings(after: histories[host.id]?.newestStored ?? 0, on: host)
+                let stored = try await SSHMonitor.storedReadings(after: histories[host.id]?.newestStoredServerTime ?? 0, on: host)
                 guard !Task.isCancelled else { return }
                 histories[host.id]?.merge(stored, at: Date().timeIntervalSince1970)
                 snapshots[host.id] = histories[host.id]?.snapshot
