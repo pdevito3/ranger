@@ -29,16 +29,6 @@ STORE_SECONDS = 30 * 86400  # Apple stores the latest push for a phone that is o
 SAME_PHONE = "server = ? AND token = ? AND key = ? AND topic = ? AND team = ? AND environment = ?"
 
 
-def decode(text):
-    try:
-        request = json.loads(base64.b64decode(text, validate=True))
-    except ValueError:
-        request = None
-    if not isinstance(request, dict):
-        raise ValueError("The request of the app is not base64 of a JSON object")
-    return request
-
-
 def server_id(request):
     """In the form of `uuidString` in Swift, because iOS compares this text with the ID of a local alert."""
     try:

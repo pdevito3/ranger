@@ -1,6 +1,8 @@
+import base64
 import contextlib
 import http.client
 from http.server import BaseHTTPRequestHandler
+import io
 import json
 import os
 from pathlib import Path
@@ -46,6 +48,169 @@ class Sampling(unittest.TestCase):
             self.assertEqual(monitor.collect(Path(tmp), meminfo)["memoryPercent"], 67)
             meminfo.write_text("MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable: 40 kB\nCached: 20 kB\n")
             self.assertIsNone(monitor.collect(Path(tmp), meminfo)["memoryPercent"])
+
+
+class Rates(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.time = 1000
+        self.write("stat", "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 1 1 1 1 1 1 1 1 1")
+        self.interface("eth0", 5_000, 7_000)
+        self.interface("veth1", 1, 1, device=False)
+        self.disk("sda", 100, 200)
+        self.disk("loop0", 1, 1, device=False)
+        self.before = self.read()
+
+    def write(self, path, text):
+        path = self.root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def interface(self, name, received, sent, device=True):
+        if device:
+            self.write(f"class/net/{name}/device/vendor", "")
+        self.write(f"class/net/{name}/statistics/rx_bytes", f"{received}\n")
+        self.write(f"class/net/{name}/statistics/tx_bytes", f"{sent}\n")
+
+    def disk(self, name, read, written, device=True):
+        if device:
+            self.write(f"block/{name}/device/model", "")
+        self.write(f"block/{name}/stat", f"  9 9 {read} 9 9 9 {written} 9 9 9 9\n")
+
+    def read(self):
+        self.time += 10
+        with patch.object(monitor.time, "monotonic", return_value=self.time):
+            return monitor.read_counters(self.root, self.root)
+
+    def rates(self):
+        return monitor.rates(self.before, self.read())
+
+    def test_rates_between_two_samples(self):
+        self.write("stat", "cpu  150 0 120 1500 130 0 0 0 50 0")
+        self.interface("eth0", 25_000, 8_000)
+        self.interface("eth1", 9_000_000, 9_000_000)
+        self.interface("veth1", 9_000_000, 9_000_000, device=False)
+        self.disk("sda", 120, 1_200)
+        self.disk("loop0", 9_000, 9_000, device=False)
+        self.assertEqual(self.rates(), {"cpuPercent": 7.78, "network": {"down": 2000, "up": 100}, "diskIO": {"down": 1024, "up": 51200}})
+
+    def test_first_sample_has_no_rates(self):
+        self.assertEqual(monitor.rates(None, self.before), {"cpuPercent": None, "network": None, "diskIO": None})
+
+    def test_counters_that_go_back(self):
+        self.write("stat", "cpu  1 0 1 7 1 0 0 0 0 0")
+        self.interface("eth0", 0, 8_000)
+        self.disk("sda", 0, 300)
+        self.assertEqual(self.rates(), {"cpuPercent": None, "network": None, "diskIO": None})
+
+    def test_missing_and_damaged_files(self):
+        (self.root / "stat").unlink()
+        self.write("class/net/eth0/statistics/rx_bytes", "")
+        self.write("block/sda/stat", "1 2")
+        self.assertEqual(self.rates(), {"cpuPercent": None, "network": None, "diskIO": None})
+        nowhere = monitor.read_counters(self.root / "gone", self.root / "gone")
+        self.assertEqual(monitor.rates(nowhere, nowhere), {"cpuPercent": None, "network": None, "diskIO": None})
+
+    def test_a_container_does_not_report_its_own_traffic_or_the_disks_of_another_machine(self):
+        for file in (self.root / "class/net/eth0/device").iterdir():
+            file.unlink()
+        (self.root / "class/net/eth0/device").rmdir()
+        self.before = self.read()
+        self.interface("eth0", 25_000, 8_000, device=False)
+        self.disk("sda", 120, 1_200)
+        self.write("stat", "cpu  150 0 120 1500 130 0 0 0 50 0")
+        self.assertEqual(self.rates(), {"cpuPercent": 7.78, "network": None, "diskIO": None})
+
+    def test_the_interfaces_of_the_host_come_from_the_mounted_folder(self):
+        with patch.dict(os.environ, RANGER_HOST_SYS=str(self.root)):
+            self.assertEqual(monitor.read_counters(self.root).network, {"eth0": (5_000, 7_000)})
+
+
+class StoredHistory(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "samples.db"
+        patcher = patch.dict(os.environ, RANGER_DB=str(self.path), RANGER_DISK_PATH="/disk")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.now = 1_798_000_020.5
+        clock = patch.object(monitor.time, "time", side_effect=lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def store(self, *samples):
+        with monitor.open_history().connection() as db:
+            db.executemany("INSERT INTO samples VALUES (?, ?, NULL, '', '[]')",
+                           [(sample["timestamp"], json.dumps(sample)) for sample in samples])
+
+    def ask(self, request):
+        text = request if isinstance(request, str) else base64.b64encode(json.dumps(request).encode()).decode()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            monitor.command(["history", text])
+        self.output = output.getvalue()
+        self.assertEqual(self.output.count("\n"), 1)
+        return json.loads(self.output)
+
+    def times(self, after):
+        return [reading["timestamp"] - self.now for reading in self.ask({"after": after})["readings"]]
+
+    def sample(self, age, **values):
+        return dict(dict(timestamp=self.now - age, temperature=None, memoryPercent=None, diskPercent=None, load=None), **values)
+
+    def test_the_last_sample_of_each_minute_oldest_first(self):
+        self.store(*(self.sample(age) for age in (0, 10, 30, 60, 80.5, 90)))
+        self.assertEqual(self.times(0), [-80.5, -10, 0])
+        self.assertEqual(self.ask({"after": 0})["now"], self.now)
+
+    def test_only_samples_after_the_given_time(self):
+        self.store(*(self.sample(age) for age in (0, 60, 120, 180)))
+        self.assertEqual(self.times(self.now - 120), [-60, 0])
+        self.assertEqual(self.times(self.now), [])
+
+    def test_only_the_last_24_hours_and_nothing_in_the_future(self):
+        self.store(*(self.sample(age) for age in (-60, 60, 86_399, 86_401)))
+        self.assertEqual(self.times(-1), [-86_399, -60])
+
+    def test_all_samples_after_a_correction_of_the_clock(self):
+        self.store(self.sample(60), self.sample(3_600))
+        self.assertEqual(self.times(self.now + 1), [-3_600, -60])
+
+    def test_values_of_new_and_old_samples(self):
+        self.store(self.sample(60, temperature=41.375, load=0.52001953125, freshFor=300),
+                   self.sample(0, memoryPercent=64.25, diskPercent=17, cpuPercent=3.5, network=None, diskIO=dict(down=1, up=2), freshFor=300))
+        old, new = self.ask({"after": 0})["readings"]
+        self.assertEqual(old, dict(timestamp=self.now - 60, temperature=41.38, load=0.52))
+        self.assertEqual(new, dict(timestamp=self.now, memoryPercent=64.25, diskPercent=17, cpuPercent=3.5, diskIO=dict(down=1, up=2)))
+
+    def test_no_disk_usage_of_the_container_itself(self):
+        self.store(self.sample(0, diskPercent=17, load=1))
+        del os.environ["RANGER_DISK_PATH"]
+        self.assertEqual(self.ask({"after": 0})["readings"], [dict(timestamp=self.now, load=1)])
+
+    def test_invalid_requests(self):
+        self.store(self.sample(0))
+        for request in ({}, {"after": None}, {"after": "0"}, {"after": True}, {"after": float("nan")}, {"after": float("inf")},
+                        {"after": 10 ** 400}, [0], "%%", ""):
+            with self.subTest(request), self.assertRaises(SystemExit) as stop:
+                self.ask(request)
+            self.assertRegex(stop.exception.code, "^The (app sent no valid time|request of the app is not base64 of a JSON object)$")
+
+    def test_an_answer_while_the_monitor_writes(self):
+        self.store(self.sample(0))
+        with contextlib.closing(sqlite3.connect(self.path)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            self.assertEqual(self.times(0), [0])
+            writer.rollback()
+
+    def test_24_hours_stay_far_below_the_limit_of_the_app(self):
+        traffic = dict(down=1_234_567_890, up=1_234_567_890)
+        self.store(*(self.sample(age + 0.123456, temperature=104.25, memoryPercent=64.25, diskPercent=17.25, load=12.34, cpuPercent=12.34,
+                                 network=traffic, diskIO=traffic, freshFor=300) for age in range(0, 86_400, 30)))
+        self.assertGreaterEqual(len(self.ask({"after": 0})["readings"]), 1_440)
+        self.assertLess(len(self.output), 0.75 * 512 * 1024)
 
 
 class PeerSettings(unittest.TestCase):
@@ -477,7 +642,8 @@ class Endpoint(unittest.TestCase):
         token = status["widgetToken"]
         code, summary = self.fetch("GET", "/v1/summary", token=token)
         self.assertEqual(code, 200)
-        self.assertEqual(summary, dict(status["sample"], alertCount=len(status["alerts"])))
+        sample = {name: value for name, value in status["sample"].items() if name not in ("cpuPercent", "network", "diskIO")}
+        self.assertEqual(summary, dict(sample, alertCount=len(status["alerts"])))
         self.assertIsNotNone(summary["diskPercent"])
         self.assertEqual(self.fetch("GET", "/v1/status", token=token)[0], 401)
         self.assertEqual(self.fetch("POST", "/v1/containers/" + self.container_id + "/stop", token=token)[0], 401)
