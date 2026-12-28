@@ -36,6 +36,7 @@ struct RangerApp: App {
         store.alertRegistrar.allowNewAttempts()
         await store.refresh()
         await store.alertRegistrar.finishRegistrations()
+        await store.finishHistoryReads()
         await store.finishDeliveries()
     }
 

@@ -38,13 +38,25 @@ services:
     image: ranger-monitor
     container_name: other-server
     init: true
-    environment: [RANGER_INTERVAL=3, RANGER_HEALTH_PORT=8766]
+    environment: [RANGER_INTERVAL=3, RANGER_HEALTH_PORT=8766, RANGER_HOST_SYS=/host/sys]
+    volumes: ["/fake/sys:/host/sys:ro"]
   apple:
     image: fake-apns
     container_name: apple
     volumes: ["/fake:/fake"]
     networks: {default: {aliases: [api.sandbox.push.apple.com]}}
 networks: {default: {internal: true}}
+"""
+# The interfaces of the test daemon are all virtual, so one sender reads the counters of a pretended server.
+FAKE_HARDWARE = """
+cd /fake/sys && mkdir -p class/net/eth0/device class/net/eth0/statistics block/sda/device
+count=0
+while count=$((count + 1000)); do
+    echo $count > class/net/eth0/statistics/rx_bytes
+    echo $count > class/net/eth0/statistics/tx_bytes
+    echo "1 1 $count 1 1 1 $count 1 1 1 1" > block/sda/stat
+    sleep 1
+done
 """
 
 
@@ -62,6 +74,11 @@ def register(token, server=SERVER):
                    topic="com.example.invalid", team="DEF123GHIJ", environment="sandbox")
     text = base64.b64encode(json.dumps(request).encode()).decode()
     return json.loads(docker("exec", "ranger", "python", "/app/ranger_monitor.py", "register", text))
+
+
+def stored(sender, after=0):
+    text = base64.b64encode(json.dumps(dict(after=after)).encode()).decode()
+    return json.loads(docker("exec", sender, "python", "/app/ranger_monitor.py", "history", text))
 
 
 def pushes():
@@ -91,7 +108,8 @@ def scenarios():
     docker("build", "-q", "-t", "ranger-monitor", "/monitor")
     docker("build", "-q", "-t", "fake-apns", "-f", "-", "/monitor", input=FAKE_IMAGE)
     services = re.search(r"```yaml\n(services:.*?)```", Path("Monitor/README.md").read_text(), re.S)[1]
-    shell("mkdir -p /work /fake && cat > /work/readme.yml", input=services)
+    shell("mkdir -p /work /fake/sys && cat > /work/readme.yml", input=services)
+    run("docker", "exec", "-d", DAEMON, "sh", "-c", FAKE_HARDWARE)
     shell("cat > /work/test.yml", input=TEST_SERVICES)
     shell("cat > /fake/answer.json", input='{"status": 200}')
     # The certificate must exist before the sender mounts it.
@@ -111,6 +129,13 @@ def scenarios():
     expect_push.count = 3
 
     expect("user", docker("exec", "ranger", "id", "-u").strip(), "10001")
+    wait_for("stored rates", lambda: {"cpuPercent", "network", "diskIO"} <= set(stored("other-server")["readings"][-1]))
+    wait_for("stored CPU usage", lambda: "cpuPercent" in stored("ranger")["readings"][-1])
+    answer = stored("ranger")
+    expect("no traffic of the container itself", "network" in answer["readings"][-1], False)
+    expect("disk usage of the server", "diskPercent" in answer["readings"][-1], True)
+    expect("the sender sees the interfaces of the server", "docker0" in docker("exec", "ranger", "ls", "/host/sys/class/net").split(), True)
+    expect("no reading twice", all(reading["timestamp"] > answer["now"] for reading in stored("ranger", answer["now"])["readings"]), True)
     ports = docker("exec", "ranger", "cat", "/proc/net/tcp", "/proc/net/tcp6")
     # Docker has its own DNS server at 127.0.0.11 in each container.
     expect("no open port", [line for line in ports.splitlines() if " 0A " in line and "0B00007F" not in line], [])

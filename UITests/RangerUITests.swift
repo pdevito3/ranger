@@ -772,6 +772,74 @@ final class RangerUITests: XCTestCase {
         }
     }
 
+    /// The chart has one element for each part of its time axis that has readings.
+    @MainActor
+    private func expectLastDay(of server: String, in app: XCUIApplication, isFull: Bool) {
+        open("server-card-" + server, in: app)
+        let chart = app.descendants(matching: .any)["history-chart"], day = app.segmentedControls.buttons["24h"]
+        XCTAssertTrue(day.waitForExistence(timeout: 30), app.debugDescription)
+        // A reading that arrives during the tap can undo it.
+        for _ in 0..<3 where !day.isSelected {
+            day.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: day)], timeout: 5)
+        }
+        XCTAssertTrue(chart.waitForExistence(timeout: 20), app.debugDescription)
+        let parts = chart.children(matching: .any)
+        if isFull {
+            let isFilled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count >= 8"), object: parts)
+            XCTAssertEqual(XCTWaiter.wait(for: [isFilled], timeout: 30), .completed, app.debugDescription)
+        } else {
+            XCTAssertLessThanOrEqual(parts.count, 2, app.debugDescription)
+        }
+    }
+
+    @MainActor
+    func testHistoryOfTheTimeWhileRangerWasClosed() throws {
+        continueAfterFailure = false
+        let fixture = URL(filePath: try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_FIXTURE"]))
+        let stopSender = fixture.appending(path: "stop-sender")
+        addTeardownBlock { try? FileManager.default.removeItem(at: stopSender) }
+        func requestedTimes() throws -> [Double] {
+            let requests = try String(contentsOf: fixture.appending(path: "history-requests.jsonl"), encoding: .utf8)
+            return try requests.split(separator: "\n").map { try JSONDecoder().decode([String: Double].self, from: Data($0.utf8))["after"] ?? -1 }
+        }
+        let app = XCUIApplication()
+        // With this value, the app does its background refresh when it leaves the screen.
+        app.launchEnvironment["RANGER_DEVICE_TOKEN"] = String(repeating: "5f", count: 32)
+        try Data().write(to: stopSender)
+        let name = addDockerServer(in: app, username: "stored", label: "Stored")
+        expectLastDay(of: name, in: app, isFull: false)
+        capture("24 hours without stored samples")
+
+        app.terminate()
+        try FileManager.default.removeItem(at: stopSender)
+        app.launch()
+        expectLastDay(of: name, in: app, isFull: true)
+        capture("24 hours with stored samples")
+        let network = app.buttons["history-Network"]
+        for _ in 0..<4 where !network.isHittable { app.buttons["history-Disk"].swipeLeft() }
+        network.tap()
+        let isSelected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: network)
+        XCTAssertEqual(XCTWaiter.wait(for: [isSelected], timeout: 10), .completed, app.debugDescription)
+        capture("24 hours of network throughput with stored samples")
+        XCTAssertEqual(try requestedTimes(), [0], "One connection reads the stored samples one time")
+
+        XCUIDevice.shared.press(.home)
+        let deadline = Date(timeIntervalSinceNow: 30)
+        while try requestedTimes().count < 2, .now < deadline { usleep(200_000) }
+        let times = try requestedTimes()
+        XCTAssertEqual(times.count, 2, "The background refresh reads the stored samples")
+        XCTAssertGreaterThan(try XCTUnwrap(times.last), Date.now.timeIntervalSince1970 - 3_600, "The app asks only for new samples")
+
+        app.terminate()
+        try Data().write(to: stopSender)
+        app.launch()
+        expectLastDay(of: name, in: app, isFull: true)
+        capture("24 hours after a restart of the app")
+        removeServer(in: app)
+        XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
     @MainActor
     func testLatestLogsOfABusyContainer() throws {
         continueAfterFailure = false
