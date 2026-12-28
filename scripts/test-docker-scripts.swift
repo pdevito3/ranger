@@ -182,6 +182,17 @@ enum DockerScriptChecks {
             expect(reason(sent.answer), "Set RANGER_APNS_KEY first.", "\(shell) error of the alert sender")
             sent = try senderAnswer("exec*) exit 1 ;;")
             expect(reason(sent.answer), "The alert sender did not answer.", "\(shell) error without a message")
+            for (cases, now, failure) in [("exec*) echo '{\"now\":9,\"readings\":[]}' ;;", 9.0, nil),
+                                          ("exec*) echo 'Usage: ranger_monitor.py' >&2; exit 1 ;;", nil, "Usage: ranger_monitor.py")] {
+                let docker = try FakeDocker("ps*) echo \(sender) ;;\n" + cases)
+                defer { try? FileManager.default.removeItem(at: docker.root) }
+                let (output, calls) = try docker.run(AlertSender.history(after: 70.25), in: shell)
+                let stored = Result<StoredReadings, Error> { try AlertSender.answer(in: output) }
+                expect(try? stored.get().now, now, "\(shell) stored readings")
+                if case .failure(let error) = stored { expect(error.localizedDescription, failure, "\(shell) sender without stored readings") }
+                expect(calls.last, "exec \(sender) python /app/ranger_monitor.py history \(Data(#"{"after":70.25}"#.utf8).base64EncodedString())",
+                       "\(shell) request for stored readings")
+            }
             let stopped = try FakeDocker("ps*) ;;")
             defer { try? FileManager.default.removeItem(at: stopped.root) }
             expect(reason(Result { try AlertSender.answer(in: stopped.run(AlertSender.register(phone), in: shell).output) }),

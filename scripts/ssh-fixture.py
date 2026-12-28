@@ -10,8 +10,10 @@ import contextlib
 import itertools
 import json
 import math
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 from typing import NamedTuple
@@ -19,6 +21,9 @@ import zlib
 
 import asyncssh
 
+MONITOR = Path(__file__).resolve().parent.parent / "Monitor"
+sys.path.insert(0, str(MONITOR))
+import ranger_monitor
 
 SYSTEMS = {
     "ranger": ("debian", "Debian GNU/Linux 12 (bookworm)", 24_597_600),
@@ -29,6 +34,7 @@ SYSTEMS = {
     "busy": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
     "alerts": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
     "refused": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
+    "stored": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
 }
 WORK = Path(sys.argv[1]).parent
 
@@ -122,6 +128,8 @@ class FakeAlertSender:
         self.account, self.phones, self.accepted, self.refusals = account, {}, set(), int(account == "refused")
 
     def answer(self, command, request):
+        if command == "history":
+            return stored_history(request) if self.account == "stored" else "failed=Usage: ranger_monitor.py [register|unregister <base64 of JSON>]"
         request = json.loads(base64.b64decode(request, validate=True))
         if command == "unregister":
             self.phones.pop(request["server"], None)
@@ -144,6 +152,29 @@ class FakeAlertSender:
         return json.dumps(answer)
 
 
+def store_a_day():
+    """The samples of a sender that ran for the last 24 hours, in its own database."""
+    now, hours = time.time(), 3600
+    with ranger_monitor.History(WORK / "stored.sqlite3").connection() as db:
+        for moment in (now - age for age in range(0, 86_400, 30)):
+            def value(name, low, high, period):
+                return round(level("stored " + name, low, high, period, moment), 2)
+            sample = dict(timestamp=moment, temperature=value("temperature", 42, 47, 14 * hours), memoryPercent=value("memory", 64, 68, 20 * hours),
+                          diskPercent=17.2, load=value("load", 0.1, 0.9, 9 * hours), freshFor=300, cpuPercent=value("cpu", 2, 15, 9 * hours),
+                          network=dict(down=round(value("received", 2_000, 24_000, 11 * hours)), up=round(value("sent", 1_000, 18_000, 16 * hours))),
+                          diskIO=dict(down=round(value("read", 0, 240_000, 13 * hours)), up=round(value("written", 10_000, 970_000, 10 * hours))))
+            db.execute("INSERT INTO samples VALUES (?, ?, NULL, '', '[]')", (moment, json.dumps(sample)))
+
+
+def stored_history(request):
+    if not (WORK / "stored.sqlite3").exists():
+        store_a_day()
+    with (WORK / "history-requests.jsonl").open("a") as file:
+        file.write(base64.b64decode(request).decode() + "\n")
+    return subprocess.run([sys.executable, str(MONITOR / "ranger_monitor.py"), "history", request], text=True, capture_output=True, check=True,
+                          env=dict(os.environ, RANGER_DB=str(WORK / "stored.sqlite3"), RANGER_DISK_PATH="/")).stdout
+
+
 class AccountDocker:
     def __init__(self, account):
         self.sender = FakeAlertSender(account)
@@ -157,7 +188,7 @@ class AccountDocker:
             Container(6, "nightly-backup", "restic/restic:0.18.1", project="media", up=""),
             Container(7, "media-paperless-run-1", "ghcr.io/paperless-ngx/paperless-ngx:latest", project="media", up="", run_of="paperless"),
         ]
-        if account in ("alerts", "refused"):
+        if account in ("alerts", "refused", "stored"):
             self.containers.append(Container(8, "ranger", "ghcr.io/example/ranger-monitor:1", up="Up 2 days", cpu=0.02, memory="16.2MiB"))
         self.images = dict(enumerate([
             Image("codeberg.org/forgejo/forgejo", "16", 194, "2 weeks ago", [3]),
@@ -268,16 +299,16 @@ class AccountDocker:
                 yield container.id
 
 
-def level(name, low, high, period):
+def level(name, low, high, period, moment=None):
     """A value that drifts between its limits and differs at each 2-second tick."""
-    tick, phase = time.time() // 2, zlib.crc32(name.encode()) % 628 / 100
+    tick, phase = (moment or time.time()) // 2, zlib.crc32(name.encode()) % 628 / 100
     drift = 0.85 * math.sin(phase + 4 * math.pi * tick / period) + 0.15 * math.sin(phase + 2.4 * tick)
     return low + (high - low) * (1 + drift) / 2
 
 
 def frames(system, docker):
     os_id, os_name, uptime = SYSTEMS[system]
-    if system == "alerts":
+    if system in ("alerts", "stored"):
         docker.containers[-1].running = not (WORK / "stop-sender").exists()
     received = sent = read = written = busy = 0
     ticks, last = 1, time.monotonic()
@@ -381,7 +412,7 @@ async def handle(process):
             process.exit(0)
             return
         await asyncio.sleep(1)
-        for command, request in re.findall(r"tell (register|unregister) ([A-Za-z0-9+/=]+)", process.command):
+        for command, request in re.findall(r"tell (register|unregister|history) ([A-Za-z0-9+/=]+)", process.command):
             answer = docker.sender.answer(command, request)
             while command == "register" and (WORK / f"hold-{json.loads(base64.b64decode(request))['server']}").exists():
                 await asyncio.sleep(0.2)

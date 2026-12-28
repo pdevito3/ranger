@@ -23,6 +23,7 @@ final class FleetStore: ObservableObject {
     }
 
     private var feeds: [UUID: Task<Void, Never>] = [:]
+    private var historyReads: [UUID: Task<Void, Never>] = [:]
     private var isLive = false
     private var events: [String]
     private var lastAlerts: [String: [String]]
@@ -164,6 +165,7 @@ final class FleetStore: ObservableObject {
 
     private func stopFeed(_ id: UUID) {
         feeds.removeValue(forKey: id)?.cancel()
+        historyReads.removeValue(forKey: id)?.cancel()
         refreshing.remove(id)
     }
 
@@ -175,9 +177,14 @@ final class FleetStore: ObservableObject {
                 let credential = try Credentials.read(host.credentialKey)
                 if host.isSSH {
                     guard let pin = host.fingerprint else { throw RangerError("Edit this server and enter its SSH host key fingerprint.") }
+                    var needsStoredReadings = true
                     for try await sample in SSHMonitor.samples(url: host.url, password: credential, fingerprint: pin) {
                         guard !Task.isCancelled else { return }
                         show(observe(sample, of: host), of: host, schedule: &schedule)
+                        if needsStoredReadings, snapshots[host.id]?.inventory?.runningAlertSender != nil {
+                            needsStoredReadings = false
+                            readStoredHistory(of: host)
+                        }
                         answered()
                         guard isLive else { return }
                         failures = 0
@@ -241,6 +248,26 @@ final class FleetStore: ObservableObject {
         record("Monitor read failed (\((error as NSError).domain) \((error as NSError).code))")
         startDelivery(host, alerts: ["Ranger could not read this monitor. Check its connection or settings."], inventoryKnown: false)
     }
+
+    /// `stopFeed` cancels this task when the app closes, or when the user removes or edits the server.
+    private func readStoredHistory(of host: Host) {
+        guard historyReads[host.id]?.isCancelled != false else { return }
+        historyReads[host.id] = Task {
+            do {
+                let stored = try await SSHMonitor.storedReadings(after: histories[host.id]?.newestStored ?? 0, on: host)
+                guard !Task.isCancelled else { return }
+                histories[host.id]?.merge(stored, at: Date().timeIntervalSince1970)
+                snapshots[host.id] = histories[host.id]?.snapshot
+                saveHistory(of: host)
+            } catch {
+                guard !Task.isCancelled else { return }
+                record("Unable to read the stored history of the alert sender")
+            }
+            historyReads[host.id] = nil
+        }
+    }
+
+    func finishHistoryReads() async { await finish(Array(historyReads.values)) }
 
     private func saveHistory(of host: Host) {
         guard let history = histories[host.id] else { return }
@@ -432,6 +459,15 @@ final class FleetStore: ObservableObject {
         let header = "Ranger \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")\nServers: \(hosts.count)\n"
         try (header + events.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
         return file
+    }
+}
+
+/// iOS cancels a background refresh that runs too long.
+func finish(_ tasks: [Task<Void, Never>]) async {
+    await withTaskCancellationHandler {
+        for task in tasks { await task.value }
+    } onCancel: {
+        tasks.forEach { $0.cancel() }
     }
 }
 

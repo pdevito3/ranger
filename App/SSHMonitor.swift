@@ -38,6 +38,10 @@ extension SSHMonitor {
         try AlertSender.answer(in: await run(AlertSender.register(request), on: host, seconds: 60))
     }
 
+    static func storedReadings(after time: TimeInterval, on host: Host) async throws -> StoredReadings {
+        try AlertSender.answer(in: await run(AlertSender.history(after: time), on: host))
+    }
+
     static func unregister(_ host: Host) async throws {
         _ = try await run(AlertSender.unregister(host.id), on: host, seconds: 60)
     }
