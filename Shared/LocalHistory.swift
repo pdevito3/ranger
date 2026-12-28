@@ -66,9 +66,9 @@ struct LocalHistory: Codable {
         guard let snapshot else { return }
         let clockDifference = now - stored.now
         let known = recentReadings(at: now)
-        var minutes = Set(known.map(Self.minute(of:)))
-        let added = stored.readings.reversed().map { $0.recorded(at: $0.timestamp + clockDifference) }
-            .filter { Self.isRecent($0, at: now) && minutes.insert(Self.minute(of: $0)).inserted }
+        let minutes = Set(known.map(Self.minute(of:)))
+        let added = stored.readings.map { $0.recorded(at: $0.timestamp + clockDifference) }
+            .filter { Self.isRecent($0, at: now) && !minutes.contains(Self.minute(of: $0)) }
         self.snapshot = snapshot.replacingHistory((known + added).sorted { $0.timestamp < $1.timestamp })
         // If the server clock went back, the next request must not ask for samples after a time in the future.
         newestStoredServerTime = stored.readings.map(\.timestamp).max() ?? newestStoredServerTime.map { min($0, stored.now) }

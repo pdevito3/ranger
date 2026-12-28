@@ -39,6 +39,29 @@ struct StoredReadingsTests {
         #expect(segments?.count == 1)
     }
 
+    @Test func aDelayedAnswerLeavesNoGap() {
+        let minute = 1_798_000_020.0
+        var history = history(at: [minute + 20, minute + 200])
+        let answer = StoredReadings(now: minute + 198, readings: [119, 148, 178].map { reading(minute + $0, cpu: 2) })
+        history.merge(answer, at: minute + 200)
+        let segments = history.snapshot?.history.segments(maximumGap: LocalHistory.maximumGap) { $0.cpuPercent }
+        #expect(segments?.map(\.count) == [4])
+        history.merge(answer, at: minute + 200)
+        #expect(history.snapshot?.history.count == 4)
+    }
+
+    @Test func aLongChartKeepsItsPeaksWithFewerPoints() {
+        let peaks = [700: 99.0, 900: 1.0]
+        let day = (0..<1_440).map { minute -> HistoryPoint in
+            let usual: Double = minute.isMultiple(of: 2) ? 50 : 51
+            return HistoryPoint(timestamp: Double(minute) * 60, value: peaks[minute] ?? usual)
+        }
+        let points = day.extremes(every: 360)
+        #expect(points.count == 480 && points.contains(day[700]) && points.contains(day[900]))
+        #expect(points.map(\.timestamp) == points.map(\.timestamp).sorted())
+        #expect(Array(day.prefix(60)).extremes(every: 15) == Array(day.prefix(60)))
+    }
+
     @Test func theSameAnswerChangesNothingTheSecondTime() {
         var history = history()
         let answer = stored([180, 120, 60])
