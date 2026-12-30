@@ -272,13 +272,9 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(live.isSelected, app.debugDescription)
         XCTAssertTrue(app.descendants(matching: .any)["history-chart"].exists)
         capture("Live readings")
-        // A reading that arrives during the tap can undo it.
-        for _ in 0..<3 where live.isSelected {
-            app.segmentedControls.buttons["1h"].tap()
-            let isLeft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == false"), object: live)
-            _ = XCTWaiter.wait(for: [isLeft], timeout: 5)
-        }
-        XCTAssertFalse(live.isSelected, app.debugDescription)
+        app.segmentedControls.buttons["1h"].tap()
+        let isLeft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == false"), object: live)
+        XCTAssertEqual(XCTWaiter.wait(for: [isLeft], timeout: 5), .completed, "A new reading must not undo a tap on a range")
         app.buttons["Server options"].tap()
         let longerThanTheTimeBetweenReadings: TimeInterval = 3
         app.buttons["Edit server"].press(forDuration: longerThanTheTimeBetweenReadings)
@@ -778,12 +774,9 @@ final class RangerUITests: XCTestCase {
         open("server-card-" + server, in: app)
         let chart = app.descendants(matching: .any)["history-chart"], day = app.segmentedControls.buttons["24h"]
         XCTAssertTrue(day.waitForExistence(timeout: 30), app.debugDescription)
-        // A reading that arrives during the tap can undo it.
-        for _ in 0..<3 where !day.isSelected {
-            day.tap()
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: day)], timeout: 5)
-        }
+        day.tap()
         XCTAssertTrue(chart.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(day.isSelected, "A new reading must not undo a tap on a range")
         let parts = chart.children(matching: .any)
         if isFull {
             let isFilled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count >= 8"), object: parts)
