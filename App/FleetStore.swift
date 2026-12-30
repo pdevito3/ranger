@@ -11,6 +11,7 @@ final class FleetStore: ObservableObject {
     @Published private(set) var refreshing: Set<UUID> = []
     @Published private(set) var running = RunningCommands()
     @Published private(set) var cleanupResults: [UUID: CleanupResult] = [:]
+    @Published private(set) var composeUpdates: [ComposeTarget: ComposeUpdate] = [:]
     @Published private(set) var commandFailures: [CommandFailure] = []
     @Published private(set) var visit: ServerVisit?
     let alertRegistrar = AlertRegistrar()
@@ -28,6 +29,9 @@ final class FleetStore: ObservableObject {
     private var events: [String]
     private var lastAlerts: [String: [String]]
     private var deliveries: [UUID: Task<Void, Never>] = [:]
+    private var awaitedUpdates: [ComposeTarget: Int]
+    private var startingUpdates: Set<ComposeTarget> = []
+    private var updateFollowers: [ComposeTarget: Task<Void, Never>] = [:]
 
     init() {
         let saved = UserDefaults.standard
@@ -35,6 +39,8 @@ final class FleetStore: ObservableObject {
         snapshots = (try? JSONDecoder().decode([UUID: Snapshot].self, from: saved.data(forKey: "samples") ?? Data())) ?? [:]
         events = saved.stringArray(forKey: "diagnostics") ?? []
         lastAlerts = saved.dictionary(forKey: "alertState") as? [String: [String]] ?? [:]
+        awaitedUpdates = (try? JSONDecoder().decode([ComposeTarget: Int].self, from: saved.data(forKey: "composeUpdates") ?? Data())) ?? [:]
+        for target in awaitedUpdates.keys { running.track(updateOf: target) }
         for host in hosts where host.isSSH {
             do {
                 let history = try LocalHistory.read(from: Self.historyFile(host), at: Date().timeIntervalSince1970)
@@ -94,6 +100,7 @@ final class FleetStore: ObservableObject {
         if let old, !sameEndpoint { forgetStatus(old) }
         persist()
         if let old, !sameEndpoint { alertRegistrar.removeLogin(of: old) }
+        followUpdates(on: host)
         record("Saved server configuration")
         Task { await refresh(host) }
     }
@@ -118,6 +125,12 @@ final class FleetStore: ObservableObject {
         liveReadings[id] = nil
         errors[id] = nil
         cleanupResults[id] = nil
+        for target in Set(running.projects.keys).union(composeUpdates.keys) where target.hostID == id {
+            updateFollowers.removeValue(forKey: target)?.cancel()
+            composeUpdates[target] = nil
+            running.finish(target)
+            stopAwaiting(target)
+        }
         lastAlerts[id.uuidString] = nil
         defaults.set(lastAlerts, forKey: "alertState")
     }
@@ -129,12 +142,15 @@ final class FleetStore: ObservableObject {
         for host in hosts {
             stopFeed(host.id)
             Task { await refresh(host) }
+            followUpdates(on: host)
         }
     }
 
     func stopLive() {
         guard isLive else { return }
         isLive = false
+        updateFollowers.values.forEach { $0.cancel() }
+        updateFollowers = [:]
         for host in hosts {
             stopFeed(host.id)
             if host.isSSH { saveHistory(of: host) }
@@ -159,6 +175,7 @@ final class FleetStore: ObservableObject {
             }
             answer.finish()
         }
+        for (target, command) in running.projects where target.hostID == host.id && command == .update { follow(target, on: host) }
         for await _ in answers {}
         if Task.isCancelled, !isLive { stopFeed(host.id) }
     }
@@ -324,6 +341,142 @@ final class FleetStore: ObservableObject {
     func dismissCleanupResult(of hostID: UUID) {
         cleanupResults[hostID] = nil
     }
+
+    func check(_ project: ComposeProject, on host: Host) async throws -> ComposeCheck {
+        let check = try await SSHMonitor.check(project, on: host), target = ComposeTarget(hostID: host.id, name: project.name)
+        guard !Task.isCancelled, hosts.contains(host), running.projects[target] == nil else { return check }
+        composeUpdates[target] = check.update
+        if check.update?.isRunning == true {
+            running.track(updateOf: target)
+            follow(target, on: host)
+        }
+        return check
+    }
+
+    func update(_ request: ComposeUpdateRequest) {
+        let host = request.host, target = request.target
+        guard running.start(request) else { return }
+        composeUpdates[target] = nil
+        startingUpdates.insert(target)
+        Task {
+            defer { startingUpdates.remove(target) }
+            do {
+                try requireControls(of: host)
+                let project = snapshots[host.id]?.inventory.flatMap { ContainerInventory($0).projects.first { $0.name == target.name } }
+                let check = if let project { try await SSHMonitor.check(project, on: host) } else { ComposeCheck?.none }
+                if let update = check?.update, update.isRunning, running.projects[target] == .update {
+                    composeUpdates[target] = update
+                    awaitedUpdates[target] = update.number - 1
+                    saveAwaitedUpdates()
+                    startingUpdates.remove(target)
+                    follow(target, on: host)
+                    return
+                }
+                if case .unavailable = check?.availability { throw RangerError("Ranger did not send the command. The page of the project shows the reason.") }
+                guard let check, check.availability == .available(request.plan) else {
+                    throw RangerError("The project or its compose file changed after you opened this action. Ranger did not send the command. Try again.")
+                }
+                guard running.projects[target] == .update else { return }
+                try requireControls(of: host)
+                let previousNumber = check.update?.number ?? 0
+                awaitedUpdates[target] = previousNumber
+                saveAwaitedUpdates()
+                let update = try await SSHMonitor.update(request, after: previousNumber)
+                guard running.projects[target] == .update else { return }
+                composeUpdates[target] = update
+                record("Compose update started")
+                startingUpdates.remove(target)
+                follow(target, on: host)
+            } catch {
+                guard running.projects[target] == .update else { return }
+                running.finish(target)
+                stopAwaiting(target)
+                record("Compose update failed")
+                commandFailures.append(CommandFailure(title: "Could not update \(target.name) on \(host.name)", reason: error.localizedDescription))
+            }
+        }
+    }
+
+    func takeDown(_ request: ComposeDownRequest) {
+        let host = request.host, target = request.target
+        guard running.start(request) else { return }
+        Task {
+            do {
+                try requireControls(of: host)
+                try await SSHMonitor.takeDown(request)
+                composeUpdates[target] = nil
+                record("Compose down finished")
+            } catch {
+                record("Compose down failed")
+                commandFailures.append(CommandFailure(title: "Could not take down \(target.name) on \(host.name)", reason: error.localizedDescription))
+            }
+            running.finish(target)
+            await refreshAfterCommand(on: host.id)
+        }
+    }
+
+    private func requireControls(of host: Host) throws {
+        guard hosts.contains(host), host.sshControlsEnabled == true, errors[host.id] == nil, snapshots[host.id]?.sample.isStale == false else {
+            throw RangerError("This container action is unavailable.")
+        }
+    }
+
+    private func followUpdates(on host: Host) {
+        for (target, command) in running.projects where target.hostID == host.id && command == .update {
+            updateFollowers.removeValue(forKey: target)?.cancel()
+            follow(target, on: host)
+        }
+    }
+
+    private func follow(_ target: ComposeTarget, on host: Host) {
+        guard isLive, updateFollowers[target] == nil, !startingUpdates.contains(target) else { return }
+        updateFollowers[target] = Task {
+            var failures = 0
+            while !Task.isCancelled {
+                do {
+                    for try await update in try SSHMonitor.updates(of: target, on: host) {
+                        guard !Task.isCancelled else { return }
+                        failures = 0
+                        if let update, update.isRunning {
+                            composeUpdates[target] = update
+                        } else {
+                            finishUpdate(of: target, on: host, with: update)
+                            return
+                        }
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    guard !SSHConnection.needsNewSettings(error) else {
+                        updateFollowers[target] = nil
+                        return
+                    }
+                    failures += 1
+                }
+                try? await Task.sleep(for: ReadingInterval.retry(afterFailures: failures))
+            }
+        }
+    }
+
+    private func finishUpdate(of target: ComposeTarget, on host: Host, with last: ComposeUpdate?) {
+        let previous = awaitedUpdates[target]
+        updateFollowers[target] = nil
+        running.finish(target)
+        stopAwaiting(target)
+        composeUpdates[target] = last
+        let hasStarted = last.map { $0.number > previous ?? 0 } == true
+        let failure = hasStarted ? last?.failure : "The connection ended before the update started. Try again."
+        record("Compose update " + (failure == nil ? "finished" : "failed"))
+        if previous != nil, let failure {
+            commandFailures.append(CommandFailure(title: "Could not update \(target.name) on \(host.name)", reason: failure + (last?.dockerReport == nil ? "" : " The page of the project shows the reason.")))
+        }
+        Task { await refreshAfterCommand(on: host.id) }
+    }
+
+    private func stopAwaiting(_ target: ComposeTarget) {
+        if awaitedUpdates.removeValue(forKey: target) != nil { saveAwaitedUpdates() }
+    }
+
+    private func saveAwaitedUpdates() { defaults.set(try? JSONEncoder().encode(awaitedUpdates), forKey: "composeUpdates") }
 
     private func command(_ action: ContainerAction, containers: [ManagedContainer], host: Host) async throws {
         guard !containers.isEmpty, hosts.contains(host), errors[host.id] == nil, let status = snapshots[host.id],

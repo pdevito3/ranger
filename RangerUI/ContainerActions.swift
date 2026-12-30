@@ -1,41 +1,104 @@
 import SwiftUI
 
-struct ContainerActions: View {
+struct ContainerActions<ProjectActions: View>: View {
     @EnvironmentObject private var fleet: FleetStore
     let name: String
     let containers: [ManagedContainer]
-    var isWholeProject = false
+    let isWholeProject: Bool
     let host: Host
     let snapshot: Snapshot
     @Binding var confirming: ContainerRequest?
+    @ViewBuilder let projectActions: ProjectActions
 
     var body: some View {
         if snapshot.controlsEnabled == true {
             let running = fleet.running.action(on: containers, of: host.id)
             let isCleaning = fleet.running.cleanup(on: host.id) != nil
+            let composeCommand = fleet.running.composeCommand(on: containers, of: host.id)
             let isUnavailable = running != nil || isCleaning || fleet.errors[host.id] != nil || snapshot.sample.isStale
-            HStack(spacing: 36) {
+            ActionRow(spacing: 36) {
                 ForEach([ContainerAction.start, .restart, .stop], id: \.self) { action in
                     let targets = containers.accepting(action)
                     if !targets.isEmpty || running == action {
-                        Button {
+                        ActionButton(title: action.title, icon: action.icon, color: action.color, isExecuting: running == action) {
                             confirming = ContainerRequest(action: action, name: name, containers: targets,
                                                           isWholeProject: isWholeProject, host: host)
-                        } label: { ActionLabel(action: action, isExecuting: running == action) }
-                            .buttonStyle(CardButtonStyle())
-                            .opacity(isUnavailable && running != action ? 0.3 : 1)
-                            .accessibilityIdentifier("action-" + action.rawValue)
+                        }
+                        .disabled(composeCommand != nil && (isWholeProject || composeCommand == .down || action != .stop))
+                        .accessibilityIdentifier("action-" + action.rawValue)
                     }
                 }
+                projectActions.disabled(composeCommand != nil)
             }
             .disabled(isUnavailable)
             if isCleaning {
-                Text("Container actions are unavailable while a cleanup runs on this server.")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                ActionNote("Container actions are unavailable while a cleanup runs on this server.")
+            } else if composeCommand != nil, !isWholeProject {
+                ActionNote(composeCommand == .update ? "Docker updates the project of this container. Until it ends, you can only stop the container. The update can start it again."
+                           : "Container actions are unavailable while Docker takes down the project of this container.")
             }
         } else if host.isSSH {
-            Text("To start, stop, or restart containers, turn on Allow container actions in Edit server.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            ActionNote(isWholeProject ? "To change this project, turn on Allow container actions in Edit server."
+                       : "To start, stop, or restart containers, turn on Allow container actions in Edit server.")
+        }
+    }
+}
+
+extension ContainerActions where ProjectActions == EmptyView {
+    init(container: ManagedContainer, host: Host, snapshot: Snapshot, confirming: Binding<ContainerRequest?>) {
+        self.init(name: container.name, containers: [container], isWholeProject: false, host: host, snapshot: snapshot,
+                  confirming: confirming) { EmptyView() }
+    }
+}
+
+struct ActionNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+    }
+}
+
+private struct ActionRow: Layout {
+    let spacing: CGFloat
+    private let smallestSpacing: CGFloat = 4
+
+    private func rows(_ subviews: Subviews, in width: CGFloat) -> [[LayoutSubview]] {
+        var rows: [[LayoutSubview]] = [], used = CGFloat.zero
+        for subview in subviews {
+            let needed = subview.sizeThatFits(.unspecified).width
+            if rows.isEmpty || used + smallestSpacing + needed > width {
+                rows.append([subview])
+                used = needed
+            } else {
+                rows[rows.count - 1].append(subview)
+                used += smallestSpacing + needed
+            }
+        }
+        return rows
+    }
+
+    private func height(_ row: [LayoutSubview]) -> CGFloat { row.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0 }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: CGFloat.infinity, height: 0)).width
+        let rows = rows(subviews, in: width)
+        let widest = rows.map { $0.map { $0.sizeThatFits(.unspecified).width }.reduce(spacing * CGFloat($0.count - 1), +) }.max() ?? 0
+        return CGSize(width: min(width, widest), height: rows.map(height).reduce(12 * CGFloat(max(0, rows.count - 1)), +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var top = bounds.minY
+        for row in rows(subviews, in: bounds.width) {
+            let widths = row.map { $0.sizeThatFits(.unspecified).width }, total = widths.reduce(0, +), gaps = CGFloat(row.count - 1)
+            let gap = gaps > 0 ? min(spacing, (bounds.width - total) / gaps) : 0
+            var left = bounds.midX - (total + gap * gaps) / 2
+            for (subview, width) in zip(row, widths) {
+                subview.place(at: CGPoint(x: left, y: top), proposal: .unspecified)
+                left += width + gap
+            }
+            top += height(row) + 12
         }
     }
 }
@@ -96,21 +159,38 @@ private extension ContainerRequest {
     }
 }
 
+struct ActionButton: View {
+    let title: String
+    let icon: String
+    let color: Color
+    let isExecuting: Bool
+    let perform: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: perform) { ActionLabel(title: title, icon: icon, color: color, isExecuting: isExecuting) }
+            .buttonStyle(CardButtonStyle())
+            .opacity(isEnabled || isExecuting ? 1 : 0.3)
+    }
+}
+
 private struct ActionLabel: View {
-    let action: ContainerAction
+    let title: String
+    let icon: String
+    let color: Color
     let isExecuting: Bool
     @ScaledMetric private var size: CGFloat = 44
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: action.icon)
-                .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(action.color)
+            Image(systemName: icon)
+                .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(color)
                 .opacity(isExecuting ? 0 : 1)
                 .overlay { if isExecuting { ProgressView() } }
                 .frame(width: size, height: size)
-                .background(action.color.opacity(0.16), in: Circle())
+                .background(color.opacity(0.16), in: Circle())
                 .accessibilityHidden(true)
-            Text(action.title).font(.caption.weight(.medium))
+            Text(title).font(.caption.weight(.medium)).lineLimit(1).fixedSize()
         }
         .frame(minWidth: 60)
         .contentShape(Rectangle())

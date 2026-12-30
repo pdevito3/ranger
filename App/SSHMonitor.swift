@@ -34,6 +34,40 @@ extension SSHMonitor {
         try await CleanupResult(change(request.script, on: request.host, seconds: seconds), of: request)
     }
 
+    static func check(_ project: ComposeProject, on host: Host) async throws -> ComposeCheck {
+        try await ComposeCheck(run(ComposeCheck.script(for: project), on: host, seconds: 90), of: project)
+    }
+
+    static func files(of project: ComposeProject, on host: Host) async throws -> [ComposeFile] {
+        try await ComposeFile.files(in: run(ComposeFile.script(for: project), on: host))
+    }
+
+    static func update(_ request: ComposeUpdateRequest, after previousNumber: Int) async throws -> ComposeUpdate? {
+        let output: String
+        do {
+            output = try await run(ComposeUpdate.startScript(request.plan, of: request.project), on: request.host)
+        } catch let error as RangerError where endedEarly(error) || error == SSHConnection.timedOut {
+            return nil
+        }
+        try requireLock(output)
+        guard let update = ComposeUpdate(output, at: .now), update.number > previousNumber else {
+            throw RangerError("The server could not save the state of the update, so Ranger did not start it.")
+        }
+        return update
+    }
+
+    static func updates(of project: ComposeTarget, on host: Host) throws -> AsyncMapSequence<AsyncThrowingStream<String, Error>, ComposeUpdate?> {
+        let command = try ComposeUpdate.followScript(of: project.name), login = try login(to: host)
+        return SSHConnection.frames(of: command, url: host.url, password: login.password, fingerprint: login.pin)
+            .map { ComposeUpdate($0, at: .now) }
+    }
+
+    static func takeDown(_ request: ComposeDownRequest) async throws {
+        // Compose stops a container after the containers that need it, and by default waits up to 10 seconds for each.
+        let output = try await change(request.script(), on: request.host, seconds: 60 + 15 * Int64(request.containers.count))
+        if let failure = request.failure(in: output) { throw RangerError(failure) }
+    }
+
     static func register(_ request: AlertSender.Request, on host: Host) async throws -> AlertSender.Answer {
         try AlertSender.answer(in: await run(AlertSender.register(request), on: host, seconds: 60))
     }
@@ -52,13 +86,19 @@ extension SSHMonitor {
             output = try await run(script, on: host, seconds: seconds)
         } catch let error as RangerError where error == SSHConnection.timedOut {
             throw RangerError("Docker did not finish in time. It can still be working. Refresh to see the current state.")
-        } catch let error as RangerError where [SSHConnection.connectionLost, SSHConnection.notConfirmed].contains(error) {
+        } catch let error as RangerError where endedEarly(error) {
             throw RangerError("The connection ended before Docker finished. Docker can still be working. Refresh to see the current state.")
         }
+        try requireLock(output)
+        return output
+    }
+
+    private static func endedEarly(_ error: RangerError) -> Bool { [SSHConnection.connectionLost, SSHConnection.notConfirmed].contains(error) }
+
+    private static func requireLock(_ output: String) throws {
         guard !output.split(whereSeparator: \.isNewline).contains(Substring(DockerLock.refusal)) else {
             throw RangerError("Another Docker command from Ranger still runs on this server. Try again when it ends.")
         }
-        return output
     }
 
     private static func run(_ command: String, on host: Host, seconds: Int64 = 30) async throws -> String {

@@ -41,6 +41,19 @@ extension View {
     }
 }
 
+/// iOS saves an image of the screen for the app switcher, and logs and compose files can hold secrets.
+private struct CoverOutsideApp: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.overlay { if scenePhase != .active { Color.page.ignoresSafeArea() } }
+    }
+}
+
+extension View {
+    func coveredOutsideApp() -> some View { modifier(CoverOutsideApp()) }
+}
+
 struct CardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.7 : 1)

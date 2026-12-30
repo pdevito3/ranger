@@ -146,6 +146,8 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
     private(set) var project: String? = nil
     private(set) var service: String? = nil
     private(set) var composeFile: String? = nil
+    private(set) var composeDirectory: String? = nil
+    private(set) var composeEnvironmentFile: String? = nil
     private(set) var isOneOff: Bool? = nil
     private(set) var cpuPercent: Double? = nil
     private(set) var memoryBytes: Double? = nil
@@ -193,6 +195,10 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
         case .removing, .dead, .unknown: []
         }
     }
+}
+
+extension String {
+    var shellQuoted: String { "'" + replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
 }
 
 extension [ManagedContainer] {

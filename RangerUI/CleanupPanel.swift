@@ -84,7 +84,7 @@ struct CleanupPanel: View {
 
     private var obstacle: String? {
         if fleet.errors[host.id] != nil { return "The server is offline." }
-        return fleet.running.hasAction(on: host.id) ? "Wait until the container action on this server ends." : nil
+        return fleet.running.hasAction(on: host.id) ? "Wait until the container action or project update on this server ends." : nil
     }
 
     private func progress(_ request: CleanupRequest) -> some View {

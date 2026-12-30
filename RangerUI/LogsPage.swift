@@ -104,10 +104,7 @@ private struct HostLogs: View {
         Group { content(shown) }
         .background(Color.page)
         .safeAreaInset(edge: .bottom, spacing: 0) { LogStatus(feed: feed, logs: logs, shown: shown.count, copied: copied) }
-        .overlay {
-            // iOS saves an image of the screen for the app switcher, and logs can hold secrets.
-            if scenePhase != .active { Color.page.ignoresSafeArea() }
-        }
+        .coveredOutsideApp()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter logs")
         .onChange(of: query) { followsEnd = true }
         .autocorrectionDisabled().textInputAutocapitalization(.never)
