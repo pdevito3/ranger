@@ -36,16 +36,33 @@ SYSTEMS = {
     "alerts": ("debian", "Debian GNU/Linux 12 (bookworm)", 7_200),
     "refused": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
     "stored": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
+    "compose": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
 }
 WORK = Path(sys.argv[1]).parent
 
 
+COMPOSE_TEXT = """services:
+  web:
+    image: localhost:5001/app:1
+    environment:
+      TITLE: "Pictures of the family, sorted by year, with every album that somebody shared"
+      PASSWORD: fixture-secret
+  db:
+    image: localhost:5001/base:1
+    command: sleep 9999
+"""
+
+
+def compose_file(project):
+    return "/data/compose/7/docker-compose.yml" if project == "portainer" else f"/srv/{project}/compose.yml"
+
+
 class Container:
-    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory="", run_of=""):
-        self.number, self.id = number, f"{number:x}" * 64
+    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory="", run_of="", more_files=""):
+        self.number, self.id, self.generation = number, f"{number:x}" * 64, 0
         self.name, self.image, self.ports, self.project = name, image, ports, project
         self.up, self.health, self.cpu, self.memory = up, health, cpu, memory
-        self.run_of, self.started = run_of, None
+        self.run_of, self.started, self.more_files = run_of, None, more_files
         self.running, self.exited = bool(up), "Exited (0) 2 days ago"
 
     def row(self):
@@ -55,9 +72,10 @@ class Container:
         if self.name == "ranger":
             labels["ranger.sender"] = "1"
         if self.project:
-            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.run_of or self.name,
+            labels |= {"com.docker.compose.project": self.project, "com.docker.compose.service": self.run_of or self.name.removeprefix(self.project + "-").removesuffix("-1"),
                        "com.docker.compose.oneoff": str(bool(self.run_of)),
-                       "com.docker.compose.project.config_files": f"/srv/{self.project}/docker-compose.yml"}
+                       "com.docker.compose.project.working_dir": str(Path(compose_file(self.project)).parent),
+                       "com.docker.compose.project.config_files": compose_file(self.project) + self.more_files}
         status = self.up + (f" ({self.health})" if self.health else "") if self.running else self.exited
         ports = ", ".join(f"0.0.0.0:{port}/tcp, [::]:{port}/tcp" for port in self.ports.split())
         return json.dumps({
@@ -65,6 +83,11 @@ class Container:
             "Status": status, "Ports": ports if self.running else "",
             "Labels": ",".join(f"{key}={value}" for key, value in labels.items()),
         })
+
+    def replace(self):
+        self.generation += 1
+        self.id = f"{self.number:x}{15 - self.generation:x}" * 32
+        self.command("start")
 
     def command(self, action):
         self.running = action != "stop"
@@ -176,6 +199,83 @@ def stored_history(request):
                           env=dict(os.environ, RANGER_DB=str(WORK / "stored.sqlite3"), RANGER_DISK_PATH="/")).stdout
 
 
+class FakeCompose:
+    def __init__(self, docker):
+        self.docker, self.updates, self.tasks = docker, {}, set()
+
+    def report(self, project):
+        if project not in self.updates:
+            return "update=none"
+        number, state, step, since, reason = self.updates[project]
+        return f"update={state} step={step} number={number} age={int(time.time() - since)}" + (f"\nreason={reason}" if reason else "")
+
+    def services(self, project):
+        return [container for container in self.docker.containers if container.project == project and not container.run_of]
+
+    def check(self, project):
+        access = "missing" if project == "portainer" else "ok"
+        return ["compose=ok", "home=ok", self.report(project), f"file={access} {compose_file(project)}", "directory=ok"]
+
+    def files(self, command):
+        for project in dict.fromkeys(container.project for container in self.docker.containers if container.project):
+            if f"'{compose_file(project)}'" in command and project == "portainer":
+                yield f"file=missing {compose_file(project)}"
+            elif f"'{compose_file(project)}'" in command:
+                yield f"file=ok {compose_file(project)}\ntext={base64.b64encode(COMPOSE_TEXT.encode()).decode()}"
+
+    def start(self, project):
+        number, state = self.updates.get(project, (0, None))[:2]
+        if state != "running":
+            self.updates[project] = (number + 1, "running", "pull", time.time(), None)
+            task = asyncio.create_task(self.update(project, number + 1))
+            self.tasks.add(task)
+            task.add_done_callback(self.tasks.discard)
+        return self.report(project)
+
+    async def update(self, project, number):
+        await asyncio.sleep(3 if project == "broken" else 45)
+        if project == "broken":
+            reason = 'Error response from daemon: failed to resolve reference "localhost:5001/gone:1": localhost:5001/gone:1: not found'
+            self.updates[project] = (number, "failed", "pull", time.time(), reason)
+            return
+        self.updates[project] = (number, "running", "up", time.time(), None)
+        await asyncio.sleep(4)
+        for container in self.services(project):
+            if container.name.endswith("web-1"):
+                container.replace()
+        self.updates[project] = (number, "succeeded", "up", time.time(), None)
+
+    def take_down(self, project):
+        removed = self.services(project)
+        self.docker.containers = [container for container in self.docker.containers if container not in removed]
+        return "down=0 left=0"
+
+    async def answer(self, process):
+        command = process.command
+        match = re.search(r"^project=[\\']+([^\\']+)|--project-name '([^']+)'", command, re.MULTILINE)
+        project = match and (match[1] or match[2])
+        if not project and "# ranger-compose-file-v1" not in command:
+            raise ValueError("The command names no project.")
+        if "# ranger-compose-check-v1" in command:
+            lines = self.check(project)
+        elif "# ranger-compose-file-v1" in command:
+            lines = list(self.files(command))
+        elif "# ranger-compose-update-v1" in command:
+            lines = [self.start(project)]
+        elif "# ranger-compose-down-v1" in command:
+            await asyncio.sleep(3)
+            lines = [self.take_down(project)]
+        else:
+            while not process.channel.is_closing():
+                process.stdout.write(self.report(project) + "\nframe=end\n")
+                if self.updates.get(project, (0, None))[1] != "running":
+                    break
+                await asyncio.sleep(2)
+            lines = []
+        process.stdout.write("".join(line + "\n" for line in lines))
+        process.exit(0)
+
+
 class AccountDocker:
     def __init__(self, account):
         self.sender = FakeAlertSender(account)
@@ -191,6 +291,17 @@ class AccountDocker:
         ]
         if account in ("alerts", "refused", "stored"):
             self.containers.append(Container(8, "ranger", "ghcr.io/example/ranger-monitor:1", up="Up 2 days", cpu=0.02, memory="16.2MiB"))
+        if account == "compose":
+            self.containers = [
+                Container(1, "media-web-1", "localhost:5001/app:1", project="media", cpu=0.81, memory="214.1MiB"),
+                Container(2, "media-db-1", "localhost:5001/base:1", project="media", cpu=0.33, memory="96.7MiB"),
+                Container(3, "media-web-run-1", "localhost:5001/app:1", project="media", up="", run_of="web"),
+                Container(4, "broken-web-1", "localhost:5001/gone:1", project="broken", cpu=0.02, memory="16.2MiB"),
+                Container(5, "portainer-web-1", "localhost:5001/base:1", project="portainer", cpu=0.02, memory="16.2MiB"),
+                Container(6, "mixed-web-1", "localhost:5001/base:1", project="mixed", cpu=0.02, memory="16.2MiB"),
+                Container(7, "mixed-db-1", "localhost:5001/base:1", project="mixed", cpu=0.02, memory="16.2MiB", more_files=",/srv/mixed/override.yml"),
+            ]
+        self.compose = FakeCompose(self)
         self.images = dict(enumerate([
             Image("codeberg.org/forgejo/forgejo", "16", 194, "2 weeks ago", [3]),
             Image("codeberg.org/forgejo/forgejo", "<none>", 193, "3 months ago", []),
@@ -389,6 +500,8 @@ async def handle(process):
             await asyncio.sleep(40)
         process.stdout.write("\n".join(docker.control(action[1], action[2].split())) + "\n")
         process.exit(0)
+    elif "# ranger-compose-" in process.command:
+        await docker.compose.answer(process)
     elif "# ranger-docker-list-v1" in process.command:
         process.stdout.write(docker.listing(process.command))
         process.exit(0)
