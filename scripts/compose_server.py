@@ -63,7 +63,11 @@ class Server:
 
     def start(self):
         run("docker", "run", "-d", "--privileged", "--name", self.name, "-e", "DOCKER_TLS_CERTDIR=", "-p", "127.0.0.1::22", f"docker:{self.version}-dind")
-        wait_for("Docker daemon", lambda: self.sh("docker info >/dev/null 2>&1 && echo ok", check=False))
+        try:
+            wait_for("Docker daemon", lambda: self.sh("docker info >/dev/null 2>&1 && echo ok", check=False))
+        except SystemExit:
+            subprocess.run(["docker", "logs", "--tail", "30", self.name])
+            raise
         for image in (SOURCE, REGISTRY):
             if not run("docker", "image", "ls", "-q", image):
                 run("docker", "pull", "-q", image)
