@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import Ranger
 
@@ -7,8 +7,8 @@ struct LiveReadingsTests {
         Reading(timestamp: time, temperature: nil, memoryPercent: nil, diskPercent: nil, load: 1, freshFor: nil)
     }
 
-    private func snapshot(alerts: [String] = [], status: String = "Up 1 hour (healthy)") -> Snapshot {
-        Snapshot(sample: reading(at: 0), history: [], alerts: alerts,
+    private func snapshot(alerts: [String] = [], status: String = "Up 1 hour (healthy)", at time: Double = 0) -> Snapshot {
+        Snapshot(sample: reading(at: time), history: [], alerts: alerts,
                  containers: [ManagedContainer(id: "a", name: "web", image: "web", state: "running", status: status)],
                  controlsEnabled: false, containersError: nil)
     }
@@ -31,6 +31,32 @@ struct LiveReadingsTests {
         var live = LiveReadings()
         for time in [100.0, 102, 50] { live.append(reading(at: time)) }
         #expect(live.readings.map(\.timestamp) == [50])
+    }
+
+    @MainActor
+    @Test func aReadingThatArrivesDuringATapKeepsTheNewRange() throws {
+        func panel(at time: Double) -> HistoryPanel {
+            HistoryPanel(snapshot: snapshot(at: time), maximumGap: LiveReadings.maximumGap, live: [], isOffline: false)
+        }
+        func control(in view: UIView) -> UISegmentedControl? {
+            view as? UISegmentedControl ?? view.subviews.lazy.compactMap(control).first
+        }
+        let page = UIHostingController(rootView: panel(at: 0))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        window.rootViewController = page
+        window.isHidden = false
+        window.layoutIfNeeded()
+        let ranges = try #require(control(in: page.view))
+        let oneHour = 1
+
+        // iOS changes the segment when the finger goes up, and reports it later.
+        ranges.selectedSegmentIndex = oneHour
+        page.rootView = panel(at: 2)
+        window.layoutIfNeeded()
+        ranges.sendActions(for: .valueChanged)
+        window.layoutIfNeeded()
+
+        #expect(ranges.selectedSegmentIndex == oneHour)
     }
 
     @Test func savesOnceAMinuteWhileTheStatusStaysTheSame() {
