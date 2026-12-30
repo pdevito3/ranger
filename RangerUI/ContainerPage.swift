@@ -15,7 +15,7 @@ struct ContainerPage: View {
                 if let host { ConnectionNotice(host: host) }
                 if let host, let snapshot, let container {
                     header(container)
-                    ContainerActions(name: container.name, containers: [container], host: host, snapshot: snapshot, confirming: $confirming)
+                    ContainerActions(container: container, host: host, snapshot: snapshot, confirming: $confirming)
                     StatTiles(columns: 2) {
                         StatTile(title: "CPU", icon: "cpu", color: .action, value: container.cpuPercent.map(ReadingText.usage))
                         StatTile(title: "Memory", icon: "memorychip", color: .purple, value: container.memoryBytes.map(ReadingText.size))

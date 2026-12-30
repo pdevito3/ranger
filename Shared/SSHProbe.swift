@@ -122,7 +122,9 @@ enum SSHProbe {
         let labels = labels(row.Labels ?? ""), compose = { labels["com.docker.compose." + $0] }
         return ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status,
                                 ports: publishedPorts(row.Ports ?? ""), project: compose("project"), service: compose("service"),
-                                composeFile: compose("project.config_files"), isOneOff: compose("oneoff").map { $0 == "True" },
+                                composeFile: compose("project.config_files"),
+                                composeDirectory: compose("project.working_dir"), composeEnvironmentFile: compose("project.environment_file"),
+                                isOneOff: compose("oneoff").map { $0 == "True" },
                                 cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes,
                                 isAlertSender: labels["ranger.sender"].map { $0 == "1" })
     }
@@ -133,7 +135,7 @@ enum SSHProbe {
         var labels: [String: String] = [:]
         var current: String?
         for part in text.split(separator: ",", omittingEmptySubsequences: false) {
-            if let separator = part.firstIndex(of: "=") {
+            if !part.hasPrefix("/"), let separator = part.firstIndex(of: "=") {
                 let name = String(part[..<separator])
                 current = name
                 labels[name] = String(part[part.index(after: separator)...])
