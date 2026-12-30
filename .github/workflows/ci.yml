@@ -28,6 +28,15 @@ jobs:
       - name: Check that the image sends alerts
         run: uv run --no-project --with-requirements Monitor/requirements-test.txt scripts/test-monitor-image.py
 
+  compose:
+    name: Compose scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the scripts over SSH against a separate Docker daemon
+        run: python3 scripts/test-compose-docker.py 20.10 24 29
+
   simulator:
     name: iPhone simulator, ${{ matrix.tests }}
     runs-on: macos-26

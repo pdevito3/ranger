@@ -40,10 +40,10 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
-    private func fillSSHAccount(in app: XCUIApplication, name: String, username: String = "ranger") {
+    private func fillSSHAccount(in app: XCUIApplication, name: String, username: String = "ranger", port: String = "18766") {
         fill(app.textFields["Name"], name)
         fill(app.textFields["Hostname"], "127.0.0.1")
-        fill(app.textFields["sshPort"], "18766")
+        fill(app.textFields["sshPort"], port)
         fill(app.textFields["Username"], username)
         fill(app.secureTextFields["Password"], "simulator-only")
     }
@@ -74,11 +74,11 @@ final class RangerUITests: XCTestCase {
     }
 
     @MainActor
-    private func addDockerServer(in app: XCUIApplication, username: String = "ranger", label: String = "Docker") -> String {
+    private func addDockerServer(in app: XCUIApplication, username: String = "ranger", label: String = "Docker", port: String = "18766") -> String {
         app.launch()
         openServerEditor(in: app)
         let name = label + " " + UUID().uuidString.prefix(6)
-        fillSSHAccount(in: app, name: name, username: username)
+        fillSSHAccount(in: app, name: name, username: username, port: port)
         app.swipeUp()
         let controls = app.switches["Allow container actions"]
         // iOS ignores a tap while the form still moves after the swipe.
@@ -928,6 +928,105 @@ final class RangerUITests: XCTestCase {
         open("project-media", in: app)
         open("open-logs", in: app)
         waitForFailure("Some logs are unavailable.\njellyfin: No such container: 222222222222", state: "Live")
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        removeServer(in: app)
+    }
+
+    @MainActor
+    func testComposeProjects() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "compose", label: "NAS", port: ProcessInfo.processInfo.environment["RANGER_COMPOSE_PORT"] ?? "18766")
+        func openProject(_ project: String) {
+            app.tabBars.buttons["Containers"].tap()
+            open("container-server-" + name, in: app)
+            open("project-" + project, in: app)
+        }
+        func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
+        func press(_ button: String, in title: String, containing text: String, as picture: String) {
+            let alert = app.alerts[title]
+            XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists, alert.debugDescription)
+            capture(picture)
+            alert.buttons[button].tap()
+        }
+        func waitUntilEnabled(_ button: XCUIElement) {
+            let isEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [isEnabled], timeout: 40), .completed, app.debugDescription)
+        }
+        let update = app.buttons["action-update"], down = app.buttons["action-down"], result = element("update-result")
+
+        openProject("media")
+        XCTAssertTrue(app.staticTexts["2/2 running"].waitForExistence(timeout: 20), app.debugDescription)
+        waitUntilEnabled(update)
+        capture("Compose project with Update and Down")
+        open("open-compose-file", in: app)
+        let text = element("compose-file-text")
+        XCTAssertTrue(text.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(text.label.contains("PASSWORD: fixture-secret"), text.label)
+        capture("Compose file")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        update.tap()
+        press("Update", in: "Update media?", containing: "Docker replaces each container that has a new image", as: "Update confirmation")
+        XCTAssertTrue(element("update-progress").waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(down.isEnabled, "Down must wait for the update")
+        let gets = NSPredicate(format: "label CONTAINS 'Docker gets the new images.'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gets, object: element("update-progress"))], timeout: 20), .completed)
+        capture("Update in progress")
+        app.terminate()
+        app.launch()
+        openProject("media")
+        XCTAssertTrue(element("update-progress").waitForExistence(timeout: 5), "The update must continue without the app")
+        XCTAssertTrue(result.waitForExistence(timeout: 90), app.debugDescription)
+        XCTAssertTrue(result.label.hasPrefix("Updated"), result.label)
+        let status = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Up ([0-9]+ seconds|Less than a second)'"))
+        XCTAssertTrue(status.firstMatch.waitForExistence(timeout: 20), "Docker must have a new container")
+        capture("Updated project")
+
+        waitUntilEnabled(down)
+        down.tap()
+        press("Down", in: "Take down media?", containing: "This removes 2 containers and the networks", as: "Down confirmation")
+        XCTAssertTrue(app.staticTexts["No service containers"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertFalse(element("container-media-web-1").exists || update.exists || result.exists, "Only the container of docker compose run stays")
+        capture("Project after Down")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        open("project-broken", in: app)
+        waitUntilEnabled(update)
+        update.tap()
+        press("Update", in: "Update broken?", containing: "Docker can keep the present image of cache", as: "Update confirmation of a missing image")
+        let failure = app.alerts["Could not update broken on \(name)"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 90), app.debugDescription)
+        let message = "Docker could not get the new images. No container changed. The page of the project shows the reason."
+        XCTAssertTrue(failure.staticTexts[message].exists, failure.debugDescription)
+        capture("Failed pull alert")
+        failure.buttons["OK"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(result.label.contains("Docker reported:") && result.label.contains("not found"), result.label)
+        XCTAssertTrue(app.staticTexts["2/2 running"].exists, "A failed pull must not change the project")
+        capture("Failed pull")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let reason = element("compose-unavailable")
+        open("project-mixed", in: app)
+        XCTAssertTrue(reason.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(reason.label.hasPrefix("Update is unavailable. The containers of this project name different compose files"), reason.label)
+        XCTAssertFalse(update.exists)
+        capture("Containers with different compose files")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        open("project-portainer", in: app)
+        XCTAssertTrue(reason.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(reason.label.hasPrefix("Update and the compose file are unavailable. Portainer probably manages this project."), reason.label)
+        XCTAssertFalse(update.exists || app.buttons["open-compose-file"].exists)
+        capture("Unreadable compose file")
+        down.tap()
+        press("Down", in: "Take down portainer?", containing: "For that, redeploy the stack in Portainer.", as: "Down confirmation of a Portainer stack")
+        XCTAssertTrue(app.staticTexts["Project unavailable"].waitForExistence(timeout: 60), app.debugDescription)
+
         app.terminate()
         app.launch()
         open("server-card-" + name, in: app)

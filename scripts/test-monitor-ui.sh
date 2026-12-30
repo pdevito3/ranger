@@ -12,7 +12,21 @@ DOCKER_HOST="$no_docker" RANGER_SENSOR="$work/temperature" RANGER_DB="$work/hist
 collector=$!
 uv run --script scripts/ssh-fixture.py "$work/fingerprint" >"$logs/ssh.log" 2>&1 &
 ssh_server=$!
-trap 'kill "$collector" "$ssh_server" 2>/dev/null || true; wait "$collector" "$ssh_server" 2>/dev/null || true; rm -rf "$work"' EXIT
+compose_server=
+warning=
+trap 'kill "$collector" "$ssh_server" $compose_server 2>/dev/null || true; wait "$collector" "$ssh_server" $compose_server 2>/dev/null || true; rm -rf "$work"; echo "$warning"' EXIT
+# The Macs of GitHub have no Docker.
+if docker info >/dev/null 2>&1; then
+    python3 scripts/compose_server.py "$work/compose-port" >"$logs/compose.log" 2>&1 &
+    compose_server=$!
+    until [[ -s "$work/compose-port" ]] || ! kill -0 "$compose_server" 2>/dev/null; do sleep 1; done
+    if [[ -s "$work/compose-port" ]]; then
+        export TEST_RUNNER_RANGER_COMPOSE_PORT="$(cat "$work/compose-port")"
+    else
+        cat "$logs/compose.log"
+        warning="warning: The separate Docker daemon did not start, so the SSH test server imitated one."
+    fi
+fi
 for _ in {1..120}; do
     if [[ -s "$work/fingerprint" ]]; then break; fi
     if ! kill -0 "$ssh_server" 2>/dev/null; then cat "$logs/ssh.log"; exit 1; fi
