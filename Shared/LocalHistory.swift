@@ -1,5 +1,11 @@
 import Foundation
 
+/// The answer of the alert sender. All times are from the clock of the server.
+struct StoredReadings: Decodable, Equatable {
+    let now: TimeInterval
+    let readings: [Reading]
+}
+
 struct LocalHistory: Codable {
     static let maximumGap: TimeInterval = 120
     static let heatAlert = "Temperature at or above 80°C for 5 minutes"
@@ -11,6 +17,7 @@ struct LocalHistory: Codable {
     private var hotSince: TimeInterval?
 
     private var highMemorySince: TimeInterval?
+    private(set) var newestStoredServerTime: TimeInterval?
 
     private static func sustained(_ active: Bool, since: inout TimeInterval?, previous: TimeInterval?, now: TimeInterval) -> Bool {
         guard active else { since = nil; return false }
@@ -24,7 +31,7 @@ struct LocalHistory: Codable {
         let reading = measurement.recorded(at: now)
         let previous = snapshot?.sample.timestamp
         var history = recentReadings(at: now)
-        if let last = history.last, floor(last.timestamp / 60) == floor(now / 60) { history.removeLast() }
+        if let last = history.last, Self.minute(of: last) == Self.minute(of: reading) { history.removeLast() }
         history.append(reading)
 
         var alerts: [String] = []
@@ -55,8 +62,26 @@ struct LocalHistory: Codable {
         prune(at: now)
     }
 
+    mutating func merge(_ stored: StoredReadings, at now: TimeInterval) {
+        guard let snapshot else { return }
+        let clockDifference = now - stored.now
+        let known = recentReadings(at: now)
+        let minutes = Set(known.map(Self.minute(of:)))
+        let added = stored.readings.map { $0.recorded(at: $0.timestamp + clockDifference) }
+            .filter { Self.isRecent($0, at: now) && !minutes.contains(Self.minute(of: $0)) }
+        self.snapshot = snapshot.replacingHistory((known + added).sorted { $0.timestamp < $1.timestamp })
+        // If the server clock went back, the next request must not ask for samples after a time in the future.
+        newestStoredServerTime = stored.readings.map(\.timestamp).max() ?? newestStoredServerTime.map { min($0, stored.now) }
+    }
+
+    private static func minute(of reading: Reading) -> Double { floor(reading.timestamp / 60) }
+
+    private static func isRecent(_ reading: Reading, at now: TimeInterval) -> Bool {
+        reading.timestamp > now - 86_400 && reading.timestamp <= now
+    }
+
     private func recentReadings(at now: TimeInterval) -> [Reading] {
-        snapshot?.history.filter { $0.timestamp > now - 86_400 && $0.timestamp <= now } ?? []
+        snapshot?.history.filter { Self.isRecent($0, at: now) } ?? []
     }
 
     private mutating func prune(at now: TimeInterval) {

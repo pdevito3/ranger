@@ -1,6 +1,6 @@
 # Ranger host monitor
 
-Install one monitor on each Linux host. Each monitor collects its own readings while your phone is asleep. It keeps the last 24 hours in SQLite. It also watches the Docker containers of the host. Email or a push to your iPhone can report problems with containers, temperature, disk capacity and a peer host independently of the app.
+Install one monitor on each Linux host. Each monitor collects its own readings while your phone is asleep. It keeps the last 24 hours in SQLite, and Ranger adds them to its history. It also watches the Docker containers of the host. Email or a push to your iPhone can report problems with containers, temperature, disk capacity and a peer host independently of the app.
 
 For alerts on your iPhone, run the monitor as a container. See [Send alerts to your iPhone](#send-alerts-to-your-iphone). For the HTTP API or email, use the systemd service that follows.
 
@@ -74,6 +74,7 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 | RANGER_DISK_PATH | / | Path on the filesystem to measure, such as the data volume of a NAS |
 | RANGER_DISK_PERCENT | 90 | Disk fullness threshold, excluding reserved capacity |
 | RANGER_SENSOR | automatic | Absolute path to a sysfs temperature reading in millidegrees Celsius |
+| RANGER_HOST_SYS | /sys | Folder with the `/sys` of the host. A container needs it for network and disk throughput. |
 | DOCKER_HOST | unix:///var/run/docker.sock | Docker Engine API, as `unix:///path` or `tcp://host:port` without TLS |
 | RANGER_APNS_KEY | none | Text of the `.p8` key for APNs. Only the container image can use it. |
 | RANGER_APNS_KEY_ID | none | ID of that key, 10 characters |
@@ -84,7 +85,7 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 | RANGER_PEER_FAILURES | 3 | Failed checks in a row before the alert. The monitor makes one check for each sample. |
 | RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd and `/data/ranger.sqlite3` in the image |
 
-Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. The API reports a missing temperature or disk reading as an alert. No mail reports it. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM in use, without free memory, buffers, the file cache and reclaimable kernel memory. Load is the one-minute system load average. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
+Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. The API reports a missing temperature or disk reading as an alert. No mail reports it. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM in use, without free memory, buffers, the file cache and reclaimable kernel memory. Load is the one-minute system load average. CPU usage and network and disk throughput are averages since the sample before. The first sample after a start has none of them. Only interfaces and disks with a `device` entry in `/sys` count, because virtual ones have none. A container has its own network, so without `RANGER_HOST_SYS` it reports no throughput. Without a network interface that counts, there is no disk throughput either, because a guest of LXC shows the disks of another machine. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
 
 For email delivery, add your provider's submission settings. The sender requires STARTTLS and validates the certificate. Configure your iPhone mail notifications for the recipient inbox.
 
@@ -133,11 +134,15 @@ services:
       - DOCKER_HOST=tcp://ranger-docker:2375
       - RANGER_INTERVAL=30
       - RANGER_DISK_PATH=/disk
+      - RANGER_HOST_SYS=/host/sys
       - RANGER_APNS_KEY=${RANGER_APNS_KEY:-}
       - RANGER_APNS_KEY_ID=${RANGER_APNS_KEY_ID:-}
     volumes:
       - ranger-data:/data
       - /srv/ranger-disk:/disk:ro
+      - /sys/class/net:/host/sys/class/net:ro
+      - /sys/block:/host/sys/block:ro
+      - /sys/devices:/host/sys/devices:ro
     networks:
       - default
       - ranger-docker
@@ -194,9 +199,21 @@ The monitor sends each iPhone only the latest news:
 
 The app runs `python /app/ranger_monitor.py register <base64 of JSON>` and `python /app/ranger_monitor.py unregister <base64 of JSON>`. The answer of `register` tells if the monitor can read the containers, the temperature and the disk. It also has the answer of Apple to the test push. The field `apple` is null if an earlier push already reached the iPhone, because then no test push goes out. Add each server only once in Ranger, because a new entry for the same iPhone replaces the old one.
 
+### Send stored samples to Ranger
+
+Ranger reads the stored samples with `python /app/ranger_monitor.py history <base64 of JSON>`. This also works on an iPhone that is not registered. The request `{"after": 1798000000}` has a time of the server in Unix seconds. The answer is one line:
+
+```json
+{"now":1798000100.5,"readings":[{"timestamp":1798000070.1,"temperature":45.5,"memoryPercent":64.2,"diskPercent":17.2,"load":0.52,"cpuPercent":3.5,"network":{"down":2000,"up":100},"diskIO":{"down":1024,"up":51200}}]}
+```
+
+`now` is the time of the server. `readings` has the last sample of each minute after the given time, for at most 24 hours, with the oldest sample first. If the given time is in the future, for example after a correction of the server clock, the answer has all samples. Throughput is in bytes per second. The answer leaves out a value that the monitor could not read. Without `RANGER_DISK_PATH` it also leaves out the disk usage, because that value is about the container. The answer for 24 hours is about 300 KB, and Ranger accepts at most 512 KB.
+
+If `RANGER_INTERVAL` is more than 60, the history in Ranger can have gaps.
+
 ### Update the image
 
-The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`.
+The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`. An older compose file has no `RANGER_HOST_SYS` and no lines for `/sys`. Add them, or the history has gaps in network and disk throughput.
 
 Each image also has a tag with the full SHA of its commit. This command shows the commit of the image that runs:
 
@@ -242,7 +259,7 @@ Granting the Docker group gives the service root-equivalent access to the host. 
 
 ## API and tests
 
-All endpoints on `RANGER_PORT` require `Authorization: Bearer <host-token>`. `GET /v1/status` returns the latest sample, history in ascending time order, active alert strings, Docker inventory, an optional inventory error, and whether controls are enabled. The status response also supplies a widget credential scoped to `GET /v1/summary`. The summary contains the time, temperature, memory usage, disk usage and load of the latest sample, and the number of active alerts. Rotating the host token rotates the widget credential. Open Ranger after rotation to update the widget. Sample timestamps are Unix seconds. Missing metrics are JSON null. `GET /v1/health` reports whether local sampling is fresh. `POST /v1/containers/{full-id}/{start|stop|restart}` accepts the 64-character ID from inventory and returns `{"ok":true}` after Docker confirms the command.
+All endpoints on `RANGER_PORT` require `Authorization: Bearer <host-token>`. `GET /v1/status` returns the latest sample, history in ascending time order, active alert strings, Docker inventory, an optional inventory error, and whether controls are enabled. The status response also supplies a widget credential scoped to `GET /v1/summary`. The summary contains the time, temperature, memory usage, disk usage and load of the latest sample, and the number of active alerts. Rotating the host token rotates the widget credential. Open Ranger after rotation to update the widget. Sample timestamps are Unix seconds. Missing metrics are JSON null. Each sample in the status response also has the CPU usage in percent and the network and disk throughput in bytes per second. `GET /v1/health` reports whether local sampling is fresh. `POST /v1/containers/{full-id}/{start|stop|restart}` accepts the 64-character ID from inventory and returns `{"ok":true}` after Docker confirms the command.
 
 Run `python3 -m unittest discover -s Monitor -v` from the repository root. The tests use temporary databases, a fake Docker API, and a real HTTP server on an ephemeral loopback port.
 

@@ -28,6 +28,8 @@ struct HistoryPanel: View {
         }
     }
 
+    private static let periods = 240.0
+
     private struct Segment: Identifiable {
         let id: String
         let line: String
@@ -43,7 +45,7 @@ struct HistoryPanel: View {
         let readings = (isLive ? live ?? [] : snapshot.history).filter { (start...end).contains($0.timestamp) }
         let segments = metric.lines.flatMap { line in
             readings.segments(maximumGap: isLive ? LiveReadings.maximumGap : maximumGap, value: line.value).enumerated().map { index, points in
-                Segment(id: "\(line.name) \(index)", line: line.name, points: points)
+                Segment(id: "\(line.name) \(index)", line: line.name, points: points.extremes(every: range.seconds / Self.periods))
             }
         }
         VStack(alignment: .leading, spacing: 14) {

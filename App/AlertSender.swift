@@ -32,11 +32,15 @@ enum AlertSender {
 
     private static let missing = "ranger-sender-missing"
 
-    static func register(_ request: Request) throws -> String {
-        let register = "tell register \(try JSONEncoder().encode(request).base64EncodedString())"
-        return """
+    static func register(_ request: Request) throws -> String { try ask("register", request) }
+
+    static func history(after time: TimeInterval) throws -> String { try ask("history", ["after": time]) }
+
+    private static func ask(_ command: String, _ request: some Encodable) throws -> String {
+        """
         \(script)
-        { reason=$(\(register) 2>&1 >&3) || printf '\\nfailed=%s\\n' "$(printf '%s\\n' "$reason" | tail -n 1)"; } 3>&1
+        { reason=$(tell \(command) \(try JSONEncoder().encode(request).base64EncodedString()) 2>&1 >&3) ||
+            printf '\\nfailed=%s\\n' "$(printf '%s\\n' "$reason" | tail -n 1)"; } 3>&1
         """
     }
 
@@ -52,10 +56,10 @@ enum AlertSender {
     tell() { docker_within 40 exec "$sender" python /app/ranger_monitor.py "$@"; }
     """
 
-    static func answer(in output: String) throws -> Answer {
+    static func answer<Value: Decodable>(in output: String) throws -> Value {
         let lines = output.split(whereSeparator: \.isNewline).map(String.init)
         for line in lines.reversed() {
-            if let answer = try? JSONDecoder().decode(Answer.self, from: Data(line.utf8)) { return answer }
+            if let answer = try? JSONDecoder().decode(Value.self, from: Data(line.utf8)) { return answer }
         }
         if lines.contains(missing) { throw RangerError(LocalHistory.senderAlert + ".") }
         let failure = "failed=", reason = lines.last { $0.hasPrefix(failure) }?.dropFirst(failure.count) ?? ""

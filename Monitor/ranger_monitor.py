@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Ranger's per-host Linux monitor. Requires Python 3.9 or later."""
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import hmac
@@ -89,6 +90,61 @@ def collect(sysfs=Path("/sys"), meminfo=Path("/proc/meminfo")):
         pass
     return dict(timestamp=time.time(), temperature=temperature(sysfs, os.getenv("RANGER_SENSOR")),
                 memoryPercent=memory, diskPercent=disk, load=load)
+
+
+@dataclass(frozen=True)
+class Counters:
+    at: float
+    cpu: list
+    network: dict
+    disks: dict
+
+
+def read_counters(proc=Path("/proc"), sysfs=None):
+    sysfs = sysfs or Path(os.getenv("RANGER_HOST_SYS") or "/sys")
+
+    def devices(folder, read):
+        """Only hardware has a `device` entry. The interfaces of a container and other virtual ones have none."""
+        found = {}
+        for path in (sysfs / folder).glob("*"):
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                if (path / "device").exists():
+                    found[path.name] = read(path)
+        return found
+
+    def traffic(path):
+        return tuple(int(read_text(path / "statistics" / name)) for name in ("rx_bytes", "tx_bytes"))
+
+    def sectors(path):
+        fields = read_text(path / "stat").split()
+        return int(fields[2]), int(fields[6])
+
+    cpu = re.match(r"cpu +([\d ]+)", read_text(proc / "stat"))
+    return Counters(time.monotonic(), [int(value) for value in cpu[1].split()[:8]] if cpu else [],
+                    devices("class/net", traffic), devices("block", sectors))
+
+
+def rates(before, after):
+    """The same definitions as `CounterRates` in the app, which also counts interfaces without hardware by their names."""
+    if before is None:
+        return dict(cpuPercent=None, network=None, diskIO=None)
+    cpu = None
+    if len(before.cpu) == len(after.cpu) >= 5:
+        total, idle = sum(after.cpu) - sum(before.cpu), sum(after.cpu[3:5]) - sum(before.cpu[3:5])
+        if total > 0 and 0 <= idle <= total:
+            cpu = round(100 * (total - idle) / total, 2)
+    seconds = after.at - before.at
+    # A container host without network hardware, such as an LXC guest, shows the disks of another machine.
+    disks = throughput(before.disks, after.disks, 512, seconds) if after.network else None
+    return dict(cpuPercent=cpu, network=throughput(before.network, after.network, 1, seconds), diskIO=disks)
+
+
+def throughput(before, after, unit, seconds):
+    changes = [(after[name][0] - down, after[name][1] - up) for name, (down, up) in before.items() if name in after]
+    if seconds <= 0 or not changes or min(map(min, changes)) < 0:
+        return None
+    down, up = (round(sum(change) * unit / seconds) for change in zip(*changes))
+    return dict(down=down, up=up)
 
 
 def evaluate(sample, rules, previous, hot_since):
@@ -247,6 +303,24 @@ class History:
             rows = db.execute("SELECT body, alerts FROM samples ORDER BY at").fetchall()
         history = [json.loads(row[0]) for row in rows]
         return dict(sample=history[-1], history=history, alerts=json.loads(rows[-1][1]))
+
+    def last_of_each_minute(self, after, now):
+        # After a correction of the server clock, `after` can be in the future. Then all samples are new to the app.
+        start = max(after if after <= now else 0, now - 86400)
+        with self.connection() as db:
+            rows = db.execute("""SELECT body FROM samples WHERE at IN (SELECT max(at) FROM samples
+                WHERE at > ? AND at <= ? GROUP BY CAST(at / 60 AS INTEGER)) ORDER BY at""", (start, now)).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+
+STORED_VALUES = ("temperature", "memoryPercent", "diskPercent", "load", "cpuPercent", "network", "diskIO")
+
+
+def stored_reading(sample):
+    """In the form of `Reading` in the app. A sample of an older version has no rates."""
+    values = {name: sample[name] for name in STORED_VALUES if sample.get(name) is not None}
+    return dict(timestamp=sample["timestamp"],
+                **{name: round(value, 2) if isinstance(value, float) else value for name, value in values.items()})
 
 
 def news_text(news):
@@ -427,9 +501,24 @@ def open_apple(push):
     return push.Apple(key, key_id)
 
 
+def decode(text):
+    try:
+        request = json.loads(base64.b64decode(text, validate=True))
+    except ValueError:
+        request = None
+    if not isinstance(request, dict):
+        raise ValueError("The request of the app is not base64 of a JSON object")
+    return request
+
+
+def measures_host_disk():
+    # Without a path, the reading is about the file system of the container.
+    return "RANGER_DISK_PATH" in os.environ
+
+
 def register(text):
     push = load_push()
-    phone = push.Registration.parse(push.decode(text))
+    phone = push.Registration.parse(decode(text))
     answer = push.register(open_history(), open_apple(push), phone, time.time())
     try:
         open_docker().containers()
@@ -437,24 +526,35 @@ def register(text):
     except ERRORS:
         containers = False
     reading = collect()
-    # Without a path, the reading is about the file system of the container.
-    disk = reading["diskPercent"] is not None and "RANGER_DISK_PATH" in os.environ
+    disk = reading["diskPercent"] is not None and measures_host_disk()
     return dict(containers=containers, temperature=reading["temperature"] is not None, disk=disk,
                 apple=answer and dict(status=answer[0], reason=answer[1]))
 
 
 def unregister(text):
     push = load_push()
-    push.unregister(open_history(), push.server_id(push.decode(text)))
+    push.unregister(open_history(), push.server_id(decode(text)))
     return {}
 
 
+def stored_history(text):
+    after = decode(text).get("after")
+    if type(after) not in (int, float) or not abs(after) < 1e12:
+        raise ValueError("The app sent no valid time")
+    now = time.time()
+    readings = [stored_reading(sample) for sample in open_history().last_of_each_minute(after, now)]
+    if not measures_host_disk():
+        for reading in readings:
+            reading.pop("diskPercent", None)
+    return dict(now=now, readings=readings)
+
+
 def command(args):
-    commands = dict(register=register, unregister=unregister)
+    commands = dict(register=register, unregister=unregister, history=stored_history)
     if len(args) != 2 or args[0] not in commands:
-        raise SystemExit("Usage: ranger_monitor.py [register|unregister <base64 of JSON>]")
+        raise SystemExit("Usage: ranger_monitor.py [register|unregister|history <base64 of JSON>]")
     try:
-        print(json.dumps(commands[args[0]](args[1])))
+        print(json.dumps(commands[args[0]](args[1]), separators=(",", ":")))
     except ValueError as error:
         raise SystemExit(str(error))
     except (OSError, sqlite3.Error) as error:
@@ -484,7 +584,7 @@ def main():
             logging.warning("No alerts on phones: %s", error)
 
     executor = ThreadPoolExecutor(max_workers=2)
-    probe = pushing = None
+    probe = pushing = counters = None
 
     def push_news():
         try:
@@ -493,15 +593,15 @@ def main():
             logging.exception("Push failed, the next sample tries again")
 
     def sample(look=None):
-        nonlocal probe, pushing
+        nonlocal probe, pushing, counters
         reachable = None
         if probe is not None and probe.done():
             reachable = probe.result()
             probe = None
         if peer and probe is None:
             probe = executor.submit(check_peer, peer, push.online if apple else lambda: True)
-        reading = collect()
-        reading["freshFor"] = max(300, 2 * rules.interval + 5)
+        before, counters = counters, read_counters()
+        reading = dict(collect(), freshFor=max(300, 2 * rules.interval + 5), **rates(before, counters))
         news = history.record(reading, rules, peer, reachable, look)
         if news is not None:
             logging.warning("News: %s", news_text(news).replace("\n", "; "))

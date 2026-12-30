@@ -93,15 +93,7 @@ final class AlertRegistrar: ObservableObject {
 
     func allowNewAttempts() { attempted = [] }
 
-    /// iOS cancels a background refresh that runs too long.
-    func finishRegistrations() async {
-        let registrations = Array(registering.values)
-        await withTaskCancellationHandler {
-            for registration in registrations { await registration.value }
-        } onCancel: {
-            registrations.forEach { $0.cancel() }
-        }
-    }
+    func finishRegistrations() async { await finish(Array(registering.values)) }
 
     func tryAgain(_ host: Host, with inventory: [ManagedContainer]?) {
         attempted.remove(host.id)

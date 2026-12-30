@@ -5,6 +5,17 @@ struct HistoryPoint: Equatable, Sendable {
     let value: Double
 }
 
+extension [HistoryPoint] {
+    /// Keeps the lowest and the highest value of each period, so that a short peak stays in the chart.
+    func extremes(every period: TimeInterval) -> [HistoryPoint] {
+        Dictionary(grouping: self) { floor($0.timestamp / period) }.values.flatMap { points in
+            let low = points.min { $0.value < $1.value }, high = points.max { $0.value < $1.value }
+            return [low, high == low ? nil : high].compactMap(\.self)
+        }
+        .sorted { $0.timestamp < $1.timestamp }
+    }
+}
+
 extension [Reading] {
     func segments(maximumGap: TimeInterval, value: (Reading) -> Double?) -> [[HistoryPoint]] {
         var segments: [[HistoryPoint]] = []
