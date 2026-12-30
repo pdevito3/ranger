@@ -64,9 +64,10 @@ class Server:
     def start(self):
         run("docker", "run", "-d", "--privileged", "--name", self.name, "-e", "DOCKER_TLS_CERTDIR=", "-p", "127.0.0.1::22", f"docker:{self.version}-dind")
         try:
-            wait_for("Docker daemon", lambda: self.sh("docker info >/dev/null 2>&1 && echo ok", check=False))
+            # A `docker exec` this early can end the start script of Docker 20.10 and 24, so the wait reads the log.
+            wait_for("Docker daemon", lambda: "API listen on /var/run/docker.sock" in self.log())
         except SystemExit:
-            subprocess.run(["docker", "logs", "--tail", "30", self.name])
+            print(self.log())
             raise
         for image in (SOURCE, REGISTRY):
             if not run("docker", "image", "ls", "-q", image):
@@ -97,6 +98,9 @@ class Server:
         self.ssh = ["ssh", "-i", str(key), "-p", port, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                     "-o", "LogLevel=ERROR", f"{ACCOUNT}@127.0.0.1"]
         wait_for("SSH server", lambda: run(*self.ssh, "echo ok", check=False))
+
+    def log(self):
+        return subprocess.run(["docker", "logs", self.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
 
     def sh(self, script, check=True):
         return run("docker", "exec", "-i", self.name, "sh", check=check, text=script)
