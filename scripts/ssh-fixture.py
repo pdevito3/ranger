@@ -416,8 +416,8 @@ async def handle(process):
         await asyncio.sleep(1)
         for command, request in re.findall(r"tell (register|unregister|history) ([A-Za-z0-9+/=]+)", process.command):
             answer = docker.sender.answer(command, request)
-            server = json.loads(base64.b64decode(request))["server"]
-            process.logger.info("Alert sender: %s %s, answer %s", command, server, answer)
+            server = json.loads(base64.b64decode(request)).get("server")
+            process.logger.info("Alert sender: %s %s, answer %s", command, server, answer[:200])
             while command == "register" and (WORK / f"hold-{server}").exists():
                 await asyncio.sleep(0.2)
         process.stdout.write(answer + "\n")
