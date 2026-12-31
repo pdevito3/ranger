@@ -15,31 +15,130 @@ extension ContainerColors.Choice {
 
 struct LoadPanel: View {
     let hostID: UUID
-    let loads: [ServerLoad]
+    let snapshot: Snapshot
+    let timeline: TimelineReader
+    let currentOpacity: Double
     @State private var selected = LoadResource.cpu
     @State private var showsAll = false
     @State private var colors = ContainerColors()
+    @State private var range = TimelineRange.day
+    @State private var chosenTime: TimeInterval?
+    @State private var charts: [LoadResource: LoadTimeline] = [:]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let shortList = 5
 
+    private struct ChartSource: Equatable {
+        let range: TimelineRange
+        let readAt: TimeInterval?
+        let cores: Int?
+        let memoryBytes: Double?
+        let minute: Int
+    }
+
+    private var chartSource: ChartSource {
+        ChartSource(range: range, readAt: timeline.saved[range]?.answer.now, cores: snapshot.system?.cores, memoryBytes: snapshot.system?.memoryBytes,
+                    minute: Int(snapshot.sample.timestamp / 60))
+    }
+
     var body: some View {
-        if let shown {
-            VStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Where the load is").font(.headline).padding(.horizontal, 10).accessibilityAddTraits(.isHeader)
-                    ForEach(loads, id: \.resource) { load in
-                        LoadBar(load: load, colors: colors, isSelected: load.resource == shown.resource) { selected = load.resource }
-                    }
+        let current = snapshot.loads, time = chosenTime.flatMap { time in charts.values.contains { $0.start...$0.end ~= time } ? time : nil }
+        let loads = time.map(loads) ?? current, opacity = time == nil ? currentOpacity : 1
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Where the load is").font(.headline).padding(.horizontal, 10).accessibilityAddTraits(.isHeader)
+                ForEach(loads, id: \.resource) { load in
+                    LoadBar(load: load, colors: colors, isSelected: load.resource == shown(in: loads)?.resource) { selected = load.resource }
                 }
-                .padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 6)
-                .panel()
-                list(shown)
+                .opacity(opacity)
+                past(at: time).padding(10)
             }
-            .onChange(of: loads, initial: true) { colors.update(for: loads) }
+            .padding(.horizontal, 6).padding(.top, 16)
+            .panel()
+            if let load = shown(in: loads) { list(load).opacity(opacity) }
+        }
+        .onChange(of: current, initial: true) { updateColors(current) }
+        .onChange(of: charts) { updateColors(current) }
+        .task(id: chartSource) {
+            charts = await Self.charts(of: timeline.saved[range], on: snapshot.system, until: snapshot.sample.timestamp)
         }
     }
 
-    private var shown: ServerLoad? { loads.first { $0.resource == selected } ?? loads.first }
+    private nonisolated static func charts(of saved: SavedTimeline?, on system: SystemInfo?, until end: TimeInterval) async -> [LoadResource: LoadTimeline] {
+        guard let saved, let system else { return [:] }
+        return Dictionary(uniqueKeysWithValues: LoadResource.allCases.compactMap { resource in
+            LoadTimeline(of: resource, in: saved, on: system, until: end).map { (resource, $0) }
+        })
+    }
+
+    private func updateColors(_ current: [ServerLoad]) {
+        colors.update(for: current + LoadResource.allCases.compactMap { charts[$0]?.greatestUseOfEachContainer })
+    }
+
+    private func shown(in loads: [ServerLoad]) -> ServerLoad? { loads.first { $0.resource == selected } ?? loads.first }
+
+    private func loads(at time: TimeInterval) -> [ServerLoad] {
+        LoadResource.allCases.compactMap { charts[$0]?.load(at: time, containers: snapshot.inventory ?? []) }
+    }
+
+    @ViewBuilder
+    private func past(at time: TimeInterval?) -> some View {
+        let title = time.map { ReadingText.moment(Date(timeIntervalSince1970: $0), at: .now) } ?? (snapshot.sample.isStale ? "Last reading" : "Now")
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        let chart = charts[selected] ?? charts.values.first, hasChart = chart?.hasContainers == true
+        VStack(alignment: .leading, spacing: 10) {
+            if hasChart || range != .day {
+                layout {
+                    Text(title).font(.subheadline.weight(.semibold).monospacedDigit()).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("load-time")
+                    RangePicker(ranges: TimelineRange.allCases, initial: range, identifier: "load-range", title: \.rawValue) { range = $0 }.fixedSize()
+                }
+            }
+            if let chart, hasChart {
+                self.chart(chart, at: time, title: title)
+                if time == nil {
+                    Text("Drag on the chart to see the load at another time.").font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Button("Back to now") { chosenTime = nil }.font(.footnote.weight(.medium)).accessibilityIdentifier("load-now")
+                }
+            }
+            if let message = timeline.saved[range].reasonForMissingContainers(state: timeline.state, inventory: snapshot.inventory) {
+                Text(message).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("load-message")
+            } else if let chart, !hasChart {
+                // Linux on some small computers does not count the memory of containers.
+                Text("The alert sender has no \(chart.resource == .cpu ? "CPU" : "memory") values of the containers.").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func chart(_ timeline: LoadTimeline, at time: TimeInterval?, title: String) -> some View {
+        LoadChart(timeline: timeline, colors: colors).equatable()
+            .chartOverlay { proxy in
+                GeometryReader { space in
+                    if let plot = proxy.plotFrame.map({ space[$0] }) {
+                        TimeTouch { position in chosenTime = position < 1 ? timeline.start + position * (timeline.end - timeline.start) : nil }
+                            .overlay(alignment: .leading) {
+                                if let time {
+                                    Rectangle().fill(.primary).frame(width: 1.5)
+                                        .offset(x: (time - timeline.start) / (timeline.end - timeline.start) * plot.width - 0.75)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .frame(width: plot.width, height: plot.height).offset(x: plot.minX, y: plot.minY)
+                    }
+                }
+            }
+            .frame(height: 150)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(timeline.resource.rawValue + " by container over time")
+            .accessibilityValue(title + ", " + spoken(time.map { timeline.load(at: $0, containers: []) } ?? shown(in: snapshot.loads)))
+            .accessibilityHint("Swipe up or down to choose a time")
+            .accessibilityAdjustableAction { direction in chosenTime = timeline.timeForVoiceOver(movedBy: direction == .increment ? 1 : -1, from: time) }
+            .accessibilityIdentifier("load-chart")
+    }
+
+    private func spoken(_ load: ServerLoad?) -> String { load?.spoken ?? "No reading" }
 
     private func list(_ load: ServerLoad) -> some View {
         let isShort = !showsAll && load.items.count > Self.shortList + 1
@@ -49,13 +148,11 @@ struct LoadPanel: View {
                 VStack(alignment: .leading, spacing: 4) { title(load); subtitle }
             }
             .padding(.bottom, 4)
+            if load.items.isEmpty {
+                Text("No container readings at this time.").font(.footnote).foregroundStyle(.secondary).padding(.vertical, 13)
+            }
             ForEach(isShort ? Array(load.items.prefix(Self.shortList)) : load.items) { item in
-                NavigationLink { ContainerPage(hostID: hostID, containerID: item.id) } label: {
-                    LoadRow(name: item.container.name, color: colors.choice(for: item.id), use: item.use,
-                            limitPercent: load.resource == .memory && item.container.isNearMemoryLimit ? item.container.memoryLimitPercent : nil)
-                }
-                .buttonStyle(CardButtonStyle())
-                .accessibilityIdentifier("load-" + item.container.name)
+                row(item)
                 Divider()
             }
             if isShort {
@@ -72,6 +169,20 @@ struct LoadPanel: View {
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 4)
         .panel()
+    }
+
+    @ViewBuilder
+    private func row(_ item: ServerLoad.Item) -> some View {
+        let container = item.currentContainer
+        let limit = item.peak == nil && item.use.resource == .memory && container?.isNearMemoryLimit == true ? container?.memoryLimitPercent : nil
+        let row = LoadRow(name: item.name, color: colors.choice(for: item.id), use: item.use, peak: item.notablePeak, limitPercent: limit)
+        if let container {
+            NavigationLink { ContainerPage(hostID: hostID, containerID: container.id) } label: { row }
+                .buttonStyle(CardButtonStyle())
+                .accessibilityIdentifier("load-" + item.name)
+        } else {
+            row.accessibilityElement(children: .combine).accessibilityIdentifier("load-" + item.name)
+        }
     }
 
     private func title(_ load: ServerLoad) -> some View {
@@ -96,7 +207,8 @@ private struct LoadBar: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     layout {
                         Text(load.resource.rawValue).font(.subheadline.weight(.medium))
-                        Text(load.containers.capacityText).font(.footnote).foregroundStyle(.secondary)
+                        Text(load.containers.capacityText + (load.notablePeakPercent.map { ", peak " + ReadingText.percent($0) } ?? ""))
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                     Text(load.percent.map(ReadingText.percent) ?? ReadingText.missing)
@@ -136,6 +248,7 @@ private struct LoadRow: View {
     let name: String
     let color: ContainerColors.Choice
     let use: ResourceUse
+    var peak: ResourceUse?
     var limitPercent: Double?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var dot = 9.0
@@ -150,6 +263,7 @@ private struct LoadRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).foregroundStyle(color == .outside ? .secondary : .primary)
                         .lineLimit(typeSize.isAccessibilitySize ? 3 : typeSize > .xLarge ? 2 : 1)
+                    if let peak { Text("Peak \(peak.shareText), \(peak.amountText)").font(.caption).foregroundStyle(.secondary) }
                     if let limitPercent { MemoryLimitLabel(percent: limitPercent) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,7 +327,7 @@ struct TopContainers: View {
     @ViewBuilder
     private func line(_ item: ServerLoad.Item) -> some View {
         let title = Text(item.use.resource.rawValue).foregroundStyle(.secondary)
-        let name = Text(item.container.name).lineLimit(typeSize > .xLarge ? 2 : 1).frame(maxWidth: .infinity, alignment: .leading)
+        let name = Text(item.name).lineLimit(typeSize > .xLarge ? 2 : 1).frame(maxWidth: .infinity, alignment: .leading)
         let amount = Text(item.use.amountText).foregroundStyle(.secondary)
         let share = Text(item.use.shareText).fontWeight(.semibold)
         if typeSize.isAccessibilitySize {

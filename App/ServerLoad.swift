@@ -39,20 +39,32 @@ struct ResourceUse: Equatable, Sendable {
 extension SystemInfo {
     func use(of resource: LoadResource, by container: ManagedContainer) -> ResourceUse? {
         // Docker counts 100% for each core.
-        let (amount, capacity) = switch resource {
-        case .cpu: (container.cpuPercent.map { $0 / 100 }, cores.map(Double.init))
-        case .memory: (container.memoryBytes, memoryBytes)
+        let amount = switch resource {
+        case .cpu: container.cpuPercent.map { $0 / 100 }
+        case .memory: container.memoryBytes
         }
-        guard let amount, let capacity, capacity > 0 else { return nil }
+        guard let amount, let capacity = capacity(of: resource) else { return nil }
         return ResourceUse(resource: resource, amount: amount, capacity: capacity)
+    }
+
+    func capacity(of resource: LoadResource) -> Double? {
+        let capacity = switch resource {
+        case .cpu: cores.map(Double.init)
+        case .memory: memoryBytes
+        }
+        return capacity.flatMap { $0 > 0 ? $0 : nil }
     }
 }
 
 struct ServerLoad: Equatable, Sendable {
     struct Item: Identifiable, Equatable, Sendable {
-        let container: ManagedContainer
+        let name: String
         let use: ResourceUse
-        var id: String { container.id }
+        private(set) var peak: ResourceUse? = nil
+        let currentContainer: ManagedContainer?
+        /// Docker gives a container a new ID when it is created again, but its name stays.
+        var id: String { name }
+        var notablePeak: ResourceUse? { peak.flatMap { ServerLoad.isNotable(peak: $0.percent, average: use.percent) ? $0 : nil } }
     }
 
     struct BarPart: Equatable, Sendable {
@@ -61,6 +73,7 @@ struct ServerLoad: Equatable, Sendable {
     }
 
     let percent: Double?
+    let notablePeakPercent: Double?
     let items: [Item]
     let containers: ResourceUse
     let outside: ResourceUse?
@@ -70,29 +83,44 @@ struct ServerLoad: Equatable, Sendable {
 
     init?(of resource: LoadResource, in snapshot: Snapshot) {
         let items = (snapshot.inventory ?? []).compactMap { container in
-            snapshot.system?.use(of: resource, by: container).map { Item(container: container, use: $0) }
+            snapshot.system?.use(of: resource, by: container).map { Item(name: container.name, use: $0, currentContainer: container) }
         }
         guard let capacity = items.first?.use.capacity else { return nil }
-        let percent = resource == .cpu ? snapshot.sample.cpuPercent : snapshot.sample.memoryPercent
+        self.init(of: resource, percent: resource == .cpu ? snapshot.sample.cpuPercent : snapshot.sample.memoryPercent, capacity: capacity, items: items)
+    }
+
+    init(of resource: LoadResource, percent: Double?, peakPercent: Double? = nil, capacity: Double, items: [Item]) {
         let used = items.map(\.use.amount).reduce(0, +)
         self.percent = percent
+        notablePeakPercent = peakPercent.flatMap { Self.isNotable(peak: $0, average: percent ?? 0) ? $0 : nil }
         self.items = items.sorted {
             if $0.use.shownPercent != $1.use.shownPercent { return $0.use.shownPercent > $1.use.shownPercent }
             if $0.use.amountForOrder != $1.use.amountForOrder { return $0.use.amountForOrder > $1.use.amountForOrder }
-            return $0.container.name.localizedStandardCompare($1.container.name) == .orderedAscending
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         containers = ResourceUse(resource: resource, amount: used, capacity: capacity)
-        outside = percent.map { ResourceUse(resource: resource, amount: max($0 / 100 * capacity - used, 0), capacity: capacity) }
+        outside = items.isEmpty ? nil : percent.map { ResourceUse(resource: resource, amount: max($0 / 100 * capacity - used, 0), capacity: capacity) }
+    }
+
+    private static func isNotable(peak: Double, average: Double) -> Bool { peak - average >= 5 }
+
+    var spoken: String {
+        let first = items.prefix(3).map { "\($0.name) \($0.use.shareText)" }
+        return ([percent.map(ReadingText.percent) ?? (items.isEmpty ? "No reading" : "Unavailable")] + first).joined(separator: ", ")
     }
 
     func bar(_ colors: ContainerColors) -> [BarPart] {
-        let shares = items.map { (color: colors.choice(for: $0.id), percent: $0.use.percent) }
-        let sum = shares.map(\.percent).reduce(0, +), serverPercent = min(percent ?? 100, 100)
-        let shrinkToServer = sum > serverPercent ? serverPercent / sum : 1
+        Self.bar(of: items.map { (color: colors.choice(for: $0.id), percent: $0.use.percent) }, serverPercent: percent)
+    }
+
+    static func bar(of shares: [(color: ContainerColors.Choice, percent: Double)], serverPercent: Double?) -> [BarPart] {
+        let sum = shares.map(\.percent).reduce(0, +), end = min(serverPercent ?? 100, 100)
+        let shrinkToServer = sum > end ? end / sum : 1
         let scale = shrinkToServer / 100
         let others = shares.filter { $0.color == .others }.map(\.percent).reduce(0, +)
+        let outside = shares.isEmpty || serverPercent == nil ? 0 : max(end - sum, 0)
         return shares.filter { $0.color != .others }.map { BarPart(color: $0.color, fractionOfServer: $0.percent * scale) }
-            + [BarPart(color: .others, fractionOfServer: others * scale), BarPart(color: .outside, fractionOfServer: (outside?.percent ?? 0) / 100)]
+            + [BarPart(color: .others, fractionOfServer: others * scale), BarPart(color: .outside, fractionOfServer: outside / 100)]
     }
 }
 
@@ -107,6 +135,8 @@ extension Snapshot {
 struct ContainerColors: Equatable, Sendable {
     enum Choice: Hashable, Sendable {
         case own(Int), others, outside
+
+        static let fromBottom = [.outside, .others] + (0..<count).reversed().map(own)
     }
 
     private static let count = 5
@@ -125,7 +155,7 @@ struct ContainerColors: Equatable, Sendable {
         let mustHaveColor = Set(loads.flatMap { $0.items.prefix(Self.placesWithOwnColor).map(\.id) })
         owners = owners.map { $0.flatMap { ranking.contains($0) ? $0 : nil } }
         for id in ranking where !owners.contains(id) {
-            let lowestOwner = mustHaveColor.contains(id) ? ranking.last { owners.contains($0) } : nil
+            let lowestOwner = mustHaveColor.contains(id) ? ranking.last { owners.contains($0) && !mustHaveColor.contains($0) } : nil
             if let place = owners.firstIndex(of: nil) ?? lowestOwner.flatMap(owners.firstIndex) { owners[place] = id }
         }
     }

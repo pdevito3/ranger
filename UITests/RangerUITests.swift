@@ -834,11 +834,84 @@ final class RangerUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testPastLoadOfAServer() throws {
+        continueAfterFailure = false
+        let fixture = URL(filePath: try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_FIXTURE"]))
+        func requestedSeconds() throws -> [Int] {
+            let requests = try String(contentsOf: fixture.appending(path: "timeline-requests-past.jsonl"), encoding: .utf8)
+            return try requests.split(separator: "\n").map { try JSONDecoder().decode([String: Int].self, from: Data($0.utf8))["seconds"] ?? -1 }
+        }
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "past", label: "Past")
+        open("server-card-" + name, in: app)
+        let chart = app.descendants(matching: .any)["load-chart"], time = app.staticTexts["load-time"]
+        let day = app.segmentedControls["load-range"].buttons["24h"], week = app.segmentedControls["load-range"].buttons["7d"]
+        XCTAssertTrue(chart.waitForExistence(timeout: 30), app.debugDescription)
+        func point(_ hoursAgo: Double) -> XCUICoordinate {
+            let partWithoutTheLabels = 0.898
+            return chart.coordinate(withNormalizedOffset: CGVector(dx: (24 - hoursAgo) / 24 * partWithoutTheLabels, dy: 0.5))
+        }
+        func expectGreatest(_ container: String, file: StaticString = #filePath, line: UInt = #line) {
+            let value = chart.value as? String ?? ""
+            XCTAssertTrue(value.contains(try! Regex("[0-9]+%, \(container) ")), value, file: file, line: line)
+        }
+
+        let top = chart.frame.minY
+        point(12).press(forDuration: 0.05, thenDragTo: point(12).withOffset(CGVector(dx: 6, dy: -300)))
+        XCTAssertLessThan(chart.frame.minY, top - 150, "A vertical swipe that starts on the chart must scroll the page")
+        XCTAssertEqual(time.label, "Now")
+        capture("Load now")
+
+        point(20).press(forDuration: 0.05, thenDragTo: point(3.7))
+        XCTAssertTrue(app.navigationBars[name].exists, "A drag to the right must not go back")
+        XCTAssertNotEqual(time.label, "Now")
+        expectGreatest("photos-machine-learning")
+        XCTAssertTrue(app.buttons["load-photos-machine-learning"].exists)
+        capture("Load in the past")
+        point(15.1).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["load-media-server"].firstMatch.label.contains("Peak 82%"), app.debugDescription)
+        capture("Short peak")
+        point(9.7).tap()
+        XCTAssertTrue(app.staticTexts["No container readings at this time."].exists, app.debugDescription)
+        capture("Gap")
+        app.buttons["load-now"].tap()
+        XCTAssertEqual(time.label, "Now")
+
+        week.tap()
+        XCTAssertTrue(week.isSelected)
+        capture("Load of a week")
+        point(18).tap()
+        XCTAssertTrue(time.label.contains(try! Regex("^[A-Z][a-z]{2}, [A-Z][a-z]{2} [0-9]+, ")), time.label)
+        XCTAssertTrue(app.descendants(matching: .any)["load-old-importer"].firstMatch.exists, "A removed container stays in the past")
+        app.buttons["load-bar-Memory"].tap()
+        expectGreatest("photos-web")
+        capture("Memory of a week")
+        scroll(to: "history-chart", in: app)
+        app.segmentedControls["history-range"].buttons["7d"].tap()
+        XCTAssertTrue(app.segmentedControls["history-range"].buttons["7d"].isSelected)
+        XCTAssertGreaterThanOrEqual(app.descendants(matching: .any)["history-chart"].children(matching: .any).count, 2, app.debugDescription)
+        capture("History of a week")
+        XCTAssertEqual(try requestedSeconds(), [86_400, 604_800])
+
+        app.terminate()
+        app.launch()
+        open("server-card-" + name, in: app)
+        XCTAssertTrue(chart.waitForExistence(timeout: 30), app.debugDescription)
+        let deadline = Date(timeIntervalSinceNow: 30)
+        while try requestedSeconds().count < 4, .now < deadline { usleep(200_000) }
+        let seconds = try requestedSeconds()
+        XCTAssertEqual(seconds.count, 4)
+        XCTAssertTrue(seconds.suffix(2).allSatisfy { $0 < 7_200 }, "The app asks only for new steps, not for \(seconds) seconds")
+        XCTAssertTrue(day.isSelected)
+        removeServer(in: app)
+    }
+
     /// The chart has one element for each part of its time axis that has readings.
     @MainActor
     private func expectLastDay(of server: String, in app: XCUIApplication, isFull: Bool) {
         open("server-card-" + server, in: app)
-        let chart = app.descendants(matching: .any)["history-chart"], day = app.segmentedControls.buttons["24h"]
+        let chart = app.descendants(matching: .any)["history-chart"], day = app.segmentedControls["history-range"].buttons["24h"]
         XCTAssertTrue(day.waitForExistence(timeout: 30), app.debugDescription)
         day.tap()
         XCTAssertTrue(chart.waitForExistence(timeout: 20), app.debugDescription)
