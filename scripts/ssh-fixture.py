@@ -229,7 +229,9 @@ def timeline(request, account):
     request, now = json.loads(base64.b64decode(request)), time.time()
     names = [] if account == "refused" else ["download-sync", "home-hub", "media-server", "nightly-backup", "old-importer", "paperless",
                                              "photos-machine-learning", "photos-web", "postgres", "proxy", "ranger"]
-    step, hours = request["step"], lambda moment: (PAST.setdefault("read", now) - moment) / 3600
+    if request["seconds"] == 86_400:
+        PAST["read"] = now
+    step, hours = request["step"], lambda moment: (PAST["read"] - moment) / 3600
     parts = {}
     for at in range(int((now - request["seconds"]) // step * step), int(now) - 300, 300):
         if not 9 < hours(at) < 10.5:

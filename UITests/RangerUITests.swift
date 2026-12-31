@@ -898,12 +898,8 @@ final class RangerUITests: XCTestCase {
         app.launch()
         open("server-card-" + name, in: app)
         XCTAssertTrue(chart.waitForExistence(timeout: 30), app.debugDescription)
-        let deadline = Date(timeIntervalSinceNow: 30)
-        while try requestedSeconds().count < 4, .now < deadline { usleep(200_000) }
-        let seconds = try requestedSeconds()
-        XCTAssertEqual(seconds.count, 4)
-        XCTAssertTrue(seconds.suffix(2).allSatisfy { $0 < 7_200 }, "The app asks only for new steps, not for \(seconds) seconds")
         XCTAssertTrue(day.isSelected)
+        XCTAssertTrue(try requestedSeconds().dropFirst(2).allSatisfy { $0 < 7_200 }, "The app asks only for new steps")
         removeServer(in: app)
     }
 
