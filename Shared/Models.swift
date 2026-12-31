@@ -151,6 +151,7 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
     private(set) var isOneOff: Bool? = nil
     private(set) var cpuPercent: Double? = nil
     private(set) var memoryBytes: Double? = nil
+    private(set) var memoryLimitBytes: Double? = nil
     private(set) var isAlertSender: Bool? = nil
 
     static let alertPrefix = "Docker: "
@@ -186,6 +187,13 @@ struct ManagedContainer: Codable, Identifiable, Equatable, Sendable {
         if alert != nil { return .critical }
         return isRunning ? .normal : .elevated
     }
+
+    var memoryLimitPercent: Double? {
+        guard let memoryBytes, let memoryLimitBytes else { return nil }
+        return 100 * memoryBytes / memoryLimitBytes
+    }
+
+    var isNearMemoryLimit: Bool { memoryLimitPercent.map { $0 >= 90 } ?? false }
 
     var actions: [ContainerAction] {
         switch runState {

@@ -15,16 +15,8 @@ enum ContainerFilter: String, CaseIterable, Sendable {
 extension [ManagedContainer] {
     func count(_ filter: ContainerFilter) -> Int { count(where: filter.includes) }
 
-    var totalCPUPercent: Double? { total(\.cpuPercent) }
-    var totalMemoryBytes: Double? { total(\.memoryBytes) }
-
     fileprivate var byName: Self {
         sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    private func total(_ value: (ManagedContainer) -> Double?) -> Double? {
-        let known = compactMap(value)
-        return known.isEmpty ? nil : known.reduce(0, +)
     }
 }
 

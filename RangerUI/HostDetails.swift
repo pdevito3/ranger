@@ -18,6 +18,10 @@ struct HostDetails: View {
                         ServerCard(host: host)
                         notices(host)
                         if let snapshot = fleet.snapshots[host.id] {
+                            let loads = snapshot.loads
+                            if !loads.isEmpty {
+                                LoadPanel(hostID: host.id, loads: loads).opacity(fleet.health(of: host).readingOpacity)
+                            }
                             HistoryPanel(snapshot: snapshot, maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow,
                                          live: host.isSSH ? fleet.liveReadings[host.id]?.readings ?? [] : nil,
                                          isOffline: fleet.errors[host.id] != nil)
@@ -70,6 +74,9 @@ struct HostDetails: View {
         }
         if let alerts = fleet.snapshots[host.id]?.alerts, !alerts.isEmpty {
             NoticePanel(title: "Alerts", icon: "bell.badge.fill", severity: .elevated, details: alerts)
+        }
+        if let containers = fleet.snapshots[host.id]?.containersNearMemoryLimit, !containers.isEmpty {
+            MemoryLimitNotice(containers: containers)
         }
     }
 

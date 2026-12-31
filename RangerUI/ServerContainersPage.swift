@@ -128,7 +128,7 @@ private struct ContainersSection: View {
     var body: some View {
         ConnectionNotice(host: host)
         if let containers = fleet.snapshots[host.id]?.inventory {
-            summary(containers)
+            summary(containers, loads: fleet.snapshots[host.id]?.loads ?? [])
             filters(containers)
             inventory(ContainerInventory(containers).matching(filter, query: query), of: containers)
         } else {
@@ -138,12 +138,13 @@ private struct ContainersSection: View {
         }
     }
 
-    private func summary(_ containers: [ManagedContainer]) -> some View {
-        StatTiles(columns: typeSize > .xLarge ? 2 : 4) {
+    private func summary(_ containers: [ManagedContainer], loads: [ServerLoad]) -> some View {
+        func total(_ resource: LoadResource) -> ResourceUse? { loads.first { $0.resource == resource }?.containers }
+        return StatTiles(columns: typeSize > .xLarge ? 2 : 4) {
             StatTile(title: "Running", icon: "play.fill", color: Severity.normal.color, value: containers.count(.running).formatted())
             StatTile(title: "Stopped", icon: "stop.fill", color: Severity.elevated.color, value: containers.count(.stopped).formatted())
-            StatTile(title: "CPU", icon: "cpu", color: .action, value: containers.totalCPUPercent.map(ReadingText.usage))
-            StatTile(title: "Memory", icon: "memorychip", color: .purple, value: containers.totalMemoryBytes.map(ReadingText.size))
+            StatTile(title: "CPU", icon: "cpu", color: .action, use: total(.cpu))
+            StatTile(title: "Memory", icon: "memorychip", color: .purple, use: total(.memory))
         }
     }
 
@@ -193,6 +194,7 @@ struct StatTile: View {
     let icon: String
     let color: Color
     let value: String?
+    var detail: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -205,6 +207,9 @@ struct StatTile: View {
                 .scaledFont(20, .semibold, relativeTo: .title3)
                 .foregroundStyle(value == nil ? .secondary : .primary)
                 .minimumScaleFactor(0.6)
+            if let detail {
+                Text(detail).scaledFont(12, relativeTo: .caption).foregroundStyle(.secondary).minimumScaleFactor(0.8)
+            }
         }
         .lineLimit(1)
         .padding(.horizontal, 10).padding(.vertical, 11)
@@ -212,8 +217,14 @@ struct StatTile: View {
         .panel(radius: 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(value ?? "Unavailable")
+        .accessibilityValue([value ?? "Unavailable", detail].compactMap(\.self).joined(separator: ", "))
         .accessibilityIdentifier("stat-" + title)
+    }
+}
+
+extension StatTile {
+    init(title: String, icon: String, color: Color, use: ResourceUse?) {
+        self.init(title: title, icon: icon, color: color, value: use?.shareText, detail: use?.amountText)
     }
 }
 

@@ -51,7 +51,7 @@ struct LiveSamples {
                               load: number("load"), freshFor: nil, cpuPercent: rates.cpuPercent,
                               network: rates.network, diskIO: rates.diskIO, rootDiskPercent: number("rootdisk", within: 0...100))
         let system = SystemInfo(osID: details.osID, osName: details.osName, cores: details.cores,
-                                memoryBytes: number("memorykb").map { $0 * 1024 }, diskBytes: number("diskkb").map { $0 * 1024 },
+                                memoryBytes: SSHProbe.serverMemory(fields), diskBytes: number("diskkb").map { $0 * 1024 },
                                 uptimeSeconds: number("uptime", within: 0...1e11), dockerVersion: details.dockerVersion,
                                 imageCount: details.imageCount)
         return ServerSample(reading: reading, system: system, containers: details.containers ?? [],
@@ -70,7 +70,8 @@ private struct ServerDetails {
         dockerVersion = fields["dockerversion"].flatMap { $0.isEmpty ? nil : $0 }
         cores = SSHProbe.number(fields["cores"], within: 1...100_000).map { Int($0) }
         imageCount = SSHProbe.number(fields["images"], within: 0...1_000_000).map { Int($0) }
-        containers = rows?.map { SSHProbe.container($0, usage: usage[$0.ID]) }
+        let serverMemory = SSHProbe.serverMemory(fields)
+        containers = rows?.map { SSHProbe.container($0, usage: usage[$0.ID], serverMemory: serverMemory) }
     }
 }
 
@@ -83,6 +84,7 @@ private struct ContainerUsage {
     let id: String
     let cpuPercent: Double?
     let memoryBytes: Double?
+    private let memoryLimitBytes: Double?
 
     /// Reads `<id> 1.25% 312.4MiB / 7.6GiB`. Docker prints `--` for a value it does not have,
     /// and `0B / 0B` when the kernel does not account for container memory.
@@ -90,8 +92,15 @@ private struct ContainerUsage {
         let words = text.split(separator: " ")
         guard words.count >= 3 else { return nil }
         id = String(words[0])
-        cpuPercent = words[1].hasSuffix("%") ? Double(words[1].dropLast()) : nil
+        cpuPercent = words[1].hasSuffix("%") ? SSHProbe.number(String(words[1].dropLast()), within: 0...Double.greatestFiniteMagnitude) : nil
         memoryBytes = words.last == "0B" ? nil : SSHProbe.bytes(words[2])
+        memoryLimitBytes = words.last == "0B" ? nil : words.last.flatMap(SSHProbe.bytes)
+    }
+
+    /// Without a limit, Docker prints the memory of the server, rounded to four digits.
+    func memoryLimit(serverMemory: Double?) -> Double? {
+        guard let memoryLimitBytes, let serverMemory, memoryLimitBytes < serverMemory * 0.999 else { return nil }
+        return memoryLimitBytes
     }
 }
 
@@ -99,6 +108,10 @@ enum SSHProbe {
     fileprivate static func number(_ text: String?, within range: ClosedRange<Double>) -> Double? {
         guard let text, let value = Double(text), range.contains(value) else { return nil }
         return value
+    }
+
+    fileprivate static func serverMemory(_ fields: [String: String]) -> Double? {
+        number(fields["memorykb"], within: 0...Double.greatestFiniteMagnitude).map { $0 * 1024 }
     }
 
     static func isContainerID(_ id: String) -> Bool {
@@ -118,7 +131,7 @@ enum SSHProbe {
         return value * scale
     }
 
-    fileprivate static func container(_ row: DockerRow, usage: ContainerUsage?) -> ManagedContainer {
+    fileprivate static func container(_ row: DockerRow, usage: ContainerUsage?, serverMemory: Double?) -> ManagedContainer {
         let labels = labels(row.Labels ?? ""), compose = { labels["com.docker.compose." + $0] }
         return ManagedContainer(id: row.ID, name: row.Names, image: row.Image, state: row.State, status: row.Status,
                                 ports: publishedPorts(row.Ports ?? ""), project: compose("project"), service: compose("service"),
@@ -126,6 +139,7 @@ enum SSHProbe {
                                 composeDirectory: compose("project.working_dir"), composeEnvironmentFile: compose("project.environment_file"),
                                 isOneOff: compose("oneoff").map { $0 == "True" },
                                 cpuPercent: usage?.cpuPercent, memoryBytes: usage?.memoryBytes,
+                                memoryLimitBytes: usage?.memoryLimit(serverMemory: serverMemory),
                                 isAlertSender: labels["ranger.sender"].map { $0 == "1" })
     }
 
