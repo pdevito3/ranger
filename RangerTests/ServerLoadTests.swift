@@ -61,6 +61,20 @@ struct ServerLoadTests {
         #expect(try cpuLoad([container("b", cpu: 1.4), container("a", cpu: 1.1), container("c", cpu: 40)]).items.map(\.id) == ["c", "a", "b"])
     }
 
+    @Test func theGreatestUseIsExactAlsoWhenTheShownUseIsTheSame() throws {
+        #expect(try cpuLoad([container("a", cpu: 1.1), container("b", cpu: 1.4)]).greatest?.id == "b")
+    }
+
+    @Test func aGreaterShownUseIsAlwaysFirst() throws {
+        let smallServer = SystemInfo(cores: 4), largeServer = SystemInfo(cores: 64)
+        func names(_ containers: [ManagedContainer], on system: SystemInfo) -> [String] {
+            snapshot(containers, system: system).loads.flatMap(\.items).map(\.id)
+        }
+        #expect(names([container("adguard", cpu: 2.4), container("jellyfin", cpu: 5.6)], on: smallServer) == ["jellyfin", "adguard"])
+        #expect(names([container("a", cpu: 0), container("b", cpu: 1)], on: smallServer) == ["b", "a"])
+        #expect(names([container("a", cpu: 11), container("b", cpu: 58)], on: largeServer) == ["b", "a"])
+    }
+
     @Test func smallUseDiffersFromNoUse() throws {
         let uses = try cpuLoad([container("a", cpu: 1), container("b", cpu: 0)]).items.map(\.use)
         #expect(uses.map(\.shareText) == ["<1%", "0%"] && uses.map(\.amountText) == ["<0.1 cores", "0.0 cores"])

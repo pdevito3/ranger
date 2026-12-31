@@ -23,18 +23,20 @@ struct LoadPanel: View {
     private static let shortList = 5
 
     var body: some View {
-        VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Where the load is").font(.headline).padding(.horizontal, 10).accessibilityAddTraits(.isHeader)
-                ForEach(loads, id: \.resource) { load in
-                    LoadBar(load: load, colors: colors, isSelected: load.resource == shown?.resource) { selected = load.resource }
+        if let shown {
+            VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Where the load is").font(.headline).padding(.horizontal, 10).accessibilityAddTraits(.isHeader)
+                    ForEach(loads, id: \.resource) { load in
+                        LoadBar(load: load, colors: colors, isSelected: load.resource == shown.resource) { selected = load.resource }
+                    }
                 }
+                .padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 6)
+                .panel()
+                list(shown)
             }
-            .padding(.horizontal, 6).padding(.top, 16).padding(.bottom, 6)
-            .panel()
-            if let shown { list(shown) }
+            .onChange(of: loads, initial: true) { colors.update(for: loads) }
         }
-        .onChange(of: loads, initial: true) { colors.update(for: loads) }
     }
 
     private var shown: ServerLoad? { loads.first { $0.resource == selected } ?? loads.first }
@@ -191,7 +193,7 @@ struct TopContainers: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let top = snapshot.loads.compactMap(\.items.first), nearLimit = snapshot.containersNearMemoryLimit
+        let top = snapshot.loads.compactMap(\.greatest), nearLimit = snapshot.containersNearMemoryLimit
         if !top.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 5) {

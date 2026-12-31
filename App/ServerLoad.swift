@@ -26,9 +26,11 @@ struct ResourceUse: Equatable, Sendable {
         }
     }
 
-    fileprivate var roundedForOrder: Double {
+    fileprivate var shownPercent: Double { percent > 0 && percent < 1 ? 0.5 : percent.rounded(.toNearestOrEven) }
+
+    fileprivate var shownAmount: Double {
         switch resource {
-        case .cpu: (amount / min(capacity / 100, 0.1)).rounded()
+        case .cpu: amount > 0 && amount < 0.05 ? 0.5 : (amount * 10).rounded(.toNearestOrEven)
         case .memory: (amount / 1e6).rounded()
         }
     }
@@ -64,6 +66,7 @@ struct ServerLoad: Equatable, Sendable {
     let outside: ResourceUse?
 
     var resource: LoadResource { containers.resource }
+    var greatest: Item? { items.max { $0.use.amount < $1.use.amount } }
 
     init?(of resource: LoadResource, in snapshot: Snapshot) {
         let items = (snapshot.inventory ?? []).compactMap { container in
@@ -74,8 +77,9 @@ struct ServerLoad: Equatable, Sendable {
         let used = items.map(\.use.amount).reduce(0, +)
         self.percent = percent
         self.items = items.sorted {
-            $0.use.roundedForOrder == $1.use.roundedForOrder ? $0.container.name.localizedStandardCompare($1.container.name) == .orderedAscending
-                : $0.use.roundedForOrder > $1.use.roundedForOrder
+            if $0.use.shownPercent != $1.use.shownPercent { return $0.use.shownPercent > $1.use.shownPercent }
+            if $0.use.shownAmount != $1.use.shownAmount { return $0.use.shownAmount > $1.use.shownAmount }
+            return $0.container.name.localizedStandardCompare($1.container.name) == .orderedAscending
         }
         containers = ResourceUse(resource: resource, amount: used, capacity: capacity)
         outside = percent.map { ResourceUse(resource: resource, amount: max($0 / 100 * capacity - used, 0), capacity: capacity) }
