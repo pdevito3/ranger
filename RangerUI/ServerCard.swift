@@ -13,6 +13,7 @@ struct ServerCard: View {
         VStack(spacing: 8) {
             ServerCardHeader(host: host, snapshot: snapshot, health: health, isLink: isLink)
             metrics(snapshot).opacity(health.readingOpacity)
+            if isLink, let snapshot { TopContainers(snapshot: snapshot).opacity(health.readingOpacity) }
         }
         .padding(10)
         .cardSurface(tint: (snapshot?.system).tint)

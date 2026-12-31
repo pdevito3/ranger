@@ -185,6 +185,18 @@ struct SSHProbeTests {
         #expect(unaccounted.cpuPercent == 1.5 && unaccounted.memoryBytes == nil)
     }
 
+    @Test(arguments: [("7.629GiB", nil), ("7.63GiB", nil), ("0B", nil), ("--", nil), ("512MiB", 536_870_912), ("7.5GiB", 8_053_063_680)])
+    func theMemoryOfTheServerIsNotTheLimitOfAContainer(limit: String, expected: Double?) throws {
+        let container = try #require(try sample(first: ["stats": "\(Self.api) 1.50% 500MiB / \(limit)"]).containers.first)
+        #expect(container.memoryLimitBytes == expected)
+    }
+
+    @Test func aLimitIsUnknownWithoutTheMemoryOfTheServer() throws {
+        let stats = "\(Self.api) 1.50% 500MiB / 512MiB"
+        let container = try #require(try sample(first: ["stats": stats, "memorykb": ""]).containers.first)
+        #expect(container.memoryBytes == 524_288_000 && container.memoryLimitBytes == nil)
+    }
+
     @Test func anImpossibleUptimeIsUnknown() throws {
         #expect(try sample(second: ["uptime": "1e300"]).system.uptimeSeconds == nil)
     }

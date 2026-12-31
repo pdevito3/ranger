@@ -4,9 +4,9 @@ import Testing
 
 struct ModelTests {
     private func container(_ name: String, state: String = "running", status: String? = nil,
-                           project: String? = nil, service: String? = nil, cpu: Double? = nil) -> ManagedContainer {
+                           project: String? = nil, service: String? = nil) -> ManagedContainer {
         ManagedContainer(id: name, name: name, image: name + ":1", state: state, status: status,
-                         project: project, service: service, cpuPercent: cpu)
+                         project: project, service: service)
     }
 
     @Test func snapshotSavedBeforeTheNewFieldsStillDecodes() throws {
@@ -14,12 +14,13 @@ struct ModelTests {
         {"sample":{"timestamp":100,"temperature":41,"memoryPercent":24,"diskPercent":31,"load":0.5},
          "history":[{"timestamp":40,"memoryPercent":20},{"timestamp":100,"temperature":41,"freshFor":300}],
          "alerts":["Temperature sensor unavailable"],"controlsEnabled":false,
-         "containers":[{"id":"abc","name":"api","image":"api:1","state":"running","status":"Up 1 hour"}]}
+         "containers":[{"id":"abc","name":"api","image":"api:1","state":"running","status":"Up 1 hour","memoryBytes":5}]}
         """
         let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
         #expect(snapshot.sample.memoryPercent == 24 && snapshot.sample.cpuPercent == nil && snapshot.sample.network == nil)
         #expect(snapshot.history.count == 2 && snapshot.system == nil)
         #expect(snapshot.containers.first?.isRunning == true && snapshot.containers.first?.ports == nil)
+        #expect(snapshot.containers.first?.memoryLimitPercent == nil && snapshot.loads.isEmpty)
     }
 
     @Test func localHistoryKeepsEveryNewFieldAcrossSaveAndLoad() throws {
@@ -80,11 +81,6 @@ struct ModelTests {
         let web = ManagedContainer(id: "1", name: "web", image: "web", state: "running", project: "media",
                                    composeFile: "/srv/media/compose.yml,/srv/media/override.yml")
         #expect(ComposeProject(name: "media", containers: [web]).fileNames == "compose.yml, override.yml")
-    }
-
-    @Test func totalUsageIsUnknownOnlyWhenNoContainerReportsIt() {
-        #expect([container("a")].totalCPUPercent == nil)
-        #expect([container("a", cpu: 1.5), container("b"), container("c", cpu: 2)].totalCPUPercent == 3.5)
     }
 
     @Test func containerStateDecidesSeverityAndActions() {

@@ -37,7 +37,10 @@ SYSTEMS = {
     "refused": ("ubuntu", "Ubuntu 24.04.3 LTS", 35_100),
     "stored": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
     "compose": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
+    "loaded": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
 }
+SERVER_MEMORY = "7.544GiB"
+LEVELS = {"loaded": {"cpu": (90, 96), "memory": (91, 94)}}
 WORK = Path(sys.argv[1]).parent
 
 
@@ -58,11 +61,11 @@ def compose_file(project):
 
 
 class Container:
-    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory="", run_of="", more_files=""):
+    def __init__(self, number, name, image, ports="", project="", up="Up 3 days", health="", cpu=0.0, memory="", run_of="", more_files="", limit=SERVER_MEMORY):
         self.number, self.id, self.generation = number, f"{number:x}" * 64, 0
         self.name, self.image, self.ports, self.project = name, image, ports, project
         self.up, self.health, self.cpu, self.memory = up, health, cpu, memory
-        self.run_of, self.started, self.more_files = run_of, None, more_files
+        self.run_of, self.started, self.more_files, self.limit = run_of, None, more_files, limit
         self.running, self.exited = bool(up), "Exited (0) 2 days ago"
 
     def row(self):
@@ -301,6 +304,18 @@ class AccountDocker:
                 Container(6, "mixed-web-1", "localhost:5001/base:1", project="mixed", cpu=0.02, memory="16.2MiB"),
                 Container(7, "mixed-db-1", "localhost:5001/base:1", project="mixed", cpu=0.02, memory="16.2MiB", more_files=",/srv/mixed/override.yml"),
             ]
+        if account == "loaded":
+            self.containers = [
+                Container(1, "photos-machine-learning", "localhost:5001/app:1", project="photos", cpu=265.3, memory="814.2MiB"),
+                Container(2, "photos-web", "localhost:5001/app:1", project="photos", cpu=12.4, memory="3.62GiB"),
+                Container(3, "postgres", "localhost:5001/base:1", project="photos", cpu=52.8, memory="486.3MiB"),
+                Container(4, "download-sync", "localhost:5001/base:1", cpu=5.2, memory="482.4MiB", limit="512MiB"),
+                Container(5, "home-hub", "localhost:5001/base:1", cpu=8.6, memory="312.8MiB"),
+                Container(6, "media-server", "localhost:5001/base:1", cpu=11.0, memory="612.8MiB"),
+                Container(7, "proxy", "localhost:5001/base:1", cpu=0.6, memory="24.1MiB", limit="128MiB"),
+                Container(8, "nightly-backup", "restic/restic:0.18.1", up=""),
+                Container(9, "paperless", "localhost:5001/base:1", cpu=2.2, memory="214.1MiB"),
+            ]
         self.compose = FakeCompose(self)
         self.images = dict(enumerate([
             Image("codeberg.org/forgejo/forgejo", "16", 194, "2 weeks ago", [3]),
@@ -420,6 +435,7 @@ def level(name, low, high, period, moment=None):
 
 def frames(system, docker):
     os_id, os_name, uptime = SYSTEMS[system]
+    cpu, memory = (LEVELS.get(system, {}).get(name, usual) for name, usual in [("cpu", (2, 15)), ("memory", (64, 68))])
     if system in ("alerts", "stored"):
         docker.containers[-1].running = not (WORK / "stop-sender").exists()
     received = sent = read = written = busy = 0
@@ -430,21 +446,24 @@ def frames(system, docker):
             f"cpu={9_000 + busy} 0 4000 {900_000 + ticks - busy} 700 0 0 0 0 0",
             f"net.eth0={8_000_000 + received} {5_000_000 + sent}", f"net.docker0={6_000_000 + sent} {6_000_000 + received}",
             f"disk.sda={70_000 + read} {90_000 + written}",
-            "memorykb=7910156", f"memory={level(system + ' memory', 64, 68, 150):.2f}",
+            "memorykb=7910156", f"memory={level(system + ' memory', *memory, 150):.2f}",
             "rootdisk=11.20", "diskkb=11718750000", "disk=17.20", f"load={level(system + ' load', 0.1, 0.9, 200):.2f}",
             f"temperature={level(system + ' temperature', 42, 47, 120):.1f}",
         ]
         if frame % 5 == 0:
+            if system == "loaded" and frame:
+                hub, media = docker.numbered([5, 6])
+                hub.cpu, media.cpu = media.cpu, hub.cpu
             lines += [
                 f'os.PRETTY_NAME="{os_name}"', f"os.ID={os_id}", "cores=4",
                 *(container.row() for container in docker.containers), "docker=ok", "dockerversion=29.1.0", f"images={len(docker.images)}",
-                *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / 7.544GiB" for container in docker.containers if container.running),
+                *(f"stats={container.id} {container.cpu:.2f}% {container.memory} / {container.limit}" for container in docker.containers if container.running),
             ]
         yield "\n".join(lines + ["frame=end"]) + "\n"
         now = time.monotonic()
         elapsed, last = now - last, now
         ticks += round(400 * elapsed)
-        busy += round(4 * elapsed * level(system + " cpu", 2, 15, 90))
+        busy += round(4 * elapsed * level(system + " cpu", *cpu, 90))
         received += round(elapsed * level(system + " received", 2_000, 24_000, 70))
         sent += round(elapsed * level(system + " sent", 1_000, 18_000, 110))
         read += round(elapsed * level(system + " read", 0, 480, 80))

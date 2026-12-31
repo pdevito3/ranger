@@ -201,6 +201,7 @@ final class RangerUITests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["Docker: paperless is unhealthy"].waitForExistence(timeout: 5), app.debugDescription)
         capture("Local SSH reading")
+        scroll(to: "history-Disk", in: app)
         let network = app.buttons["history-Network"]
         for _ in 0..<4 where !network.isHittable { app.buttons["history-Disk"].swipeLeft() }
         network.tap()
@@ -364,6 +365,71 @@ final class RangerUITests: XCTestCase {
         open("server-card-" + name, in: app)
         removeServer(in: app)
         XCTAssertTrue(app.buttons["server-card-" + name].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLoadOfAServer() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, username: "loaded", label: "Load")
+        let card = app.buttons["server-card-" + name]
+        let namesTheCauses = NSPredicate(format: "label CONTAINS 'photos-machine-learning' AND label CONTAINS 'photos-web' AND label CONTAINS 'download-sync is near the memory limit'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: namesTheCauses, object: card)], timeout: 30), .completed, app.debugDescription)
+        capture("Card of a busy server")
+        open("server-card-" + name, in: app)
+        XCTAssertTrue(app.staticTexts["download-sync uses 94% of its 536.9 MB."].waitForExistence(timeout: 20), app.debugDescription)
+        capture("Load of a busy server")
+
+        func top(_ container: String) -> CGFloat { app.buttons["load-" + container].frame.minY }
+        scroll(to: "load-outside", in: app)
+        capture("CPU by container")
+        XCTAssertLessThan(top("photos-machine-learning"), top("postgres"))
+        XCTAssertLessThan(top("postgres"), top("photos-web"))
+        func waitForNewOrder() -> Bool {
+            let wasFirst = top("home-hub") < top("media-server")
+            return (0..<60).contains { _ in
+                Thread.sleep(forTimeInterval: 0.25)
+                return (top("home-hub") < top("media-server")) != wasFirst
+            }
+        }
+        XCTAssertTrue(waitForNewOrder(), "The containers must change places")
+        let row = app.buttons[top("home-hub") < top("media-server") ? "load-home-hub" : "load-media-server"]
+        let container = row.identifier.dropFirst("load-".count)
+        let longerThanTheTimeBetweenContainerReadings: TimeInterval = 12
+        row.press(forDuration: longerThanTheTimeBetweenContainerReadings)
+        XCTAssertTrue(app.navigationBars[String(container)].waitForExistence(timeout: 5), "A new order of the rows must not cancel a touch")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        scroll(to: "load-bar-Memory", in: app)
+        app.buttons["load-bar-Memory"].tap()
+        XCTAssertTrue(app.staticTexts["Memory by container"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(top("photos-web"), top("photos-machine-learning"))
+        XCTAssertFalse(app.buttons["load-proxy"].exists)
+        open("load-show-all", in: app)
+        scroll(to: "load-outside", in: app)
+        XCTAssertTrue(app.buttons["load-proxy"].exists)
+        XCTAssertFalse(app.buttons["load-nightly-backup"].exists)
+        capture("Memory by container")
+        open("load-download-sync", in: app)
+        XCTAssertTrue(app.staticTexts["Near the memory limit"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("Container near its memory limit")
+        app.buttons["action-stop"].tap()
+        app.alerts["Stop download-sync?"].buttons["Stop"].tap()
+        XCTAssertTrue(app.buttons["action-start"].waitForExistence(timeout: 20), "The page must stay open when its row is gone")
+        XCTAssertFalse(app.staticTexts["Near the memory limit"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["load-download-sync"].waitForNonExistence(timeout: 5))
+        scroll(to: "load-photos-machine-learning", in: app)
+        open("load-photos-machine-learning", in: app)
+        XCTAssertEqual(value("stat-CPU", in: app), "66%, 2.7 cores")
+        XCTAssertFalse(app.staticTexts["Near the memory limit"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        scroll(to: "open-containers", in: app)
+        open("open-containers", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["stat-CPU"].waitForExistence(timeout: 5))
+        capture("Containers of a busy server")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        removeServer(in: app)
     }
 
     @MainActor
@@ -1058,6 +1124,7 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Temperature at or above 80°C for 2 seconds"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertEqual(app.descendants(matching: .any)["ring-CPU"].value as? String, "Unavailable")
         XCTAssertFalse(app.segmentedControls.buttons["Live"].exists)
+        XCTAssertFalse(app.staticTexts["Where the load is"].exists)
         XCTAssertTrue(app.segmentedControls.buttons["1h"].isSelected)
         capture("Temperature alert on the test monitor")
         open("open-containers", in: app)

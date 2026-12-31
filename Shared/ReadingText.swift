@@ -7,6 +7,8 @@ enum ReadingText {
         value.formatted(.number.precision(.fractionLength(0))) + "%"
     }
 
+    static func share(_ value: Double) -> String { value > 0 && value < 1 ? "<1%" : percent(value) }
+
     static func usage(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(1))) + "%"
     }
@@ -41,6 +43,10 @@ enum ReadingText {
     }
 
     static func cores(_ count: Int) -> String { count == 1 ? "1 Core" : "\(count) Cores" }
+
+    static func usedCores(_ amount: Double) -> String {
+        amount > 0 && amount <= 0.05 ? "<0.1 cores" : amount.formatted(.number.precision(.fractionLength(1))) + " cores"
+    }
 
     static func spokenUsage(_ percentage: Double?, total: String?) -> String {
         [percentage.map(percent) ?? "Unavailable", total].compactMap(\.self).joined(separator: ", ")

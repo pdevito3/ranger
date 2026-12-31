@@ -15,10 +15,11 @@ struct ContainerPage: View {
                 if let host { ConnectionNotice(host: host) }
                 if let host, let snapshot, let container {
                     header(container)
+                    if container.isNearMemoryLimit { MemoryLimitNotice(containers: [container]) }
                     ContainerActions(container: container, host: host, snapshot: snapshot, confirming: $confirming)
                     StatTiles(columns: 2) {
-                        StatTile(title: "CPU", icon: "cpu", color: .action, value: container.cpuPercent.map(ReadingText.usage))
-                        StatTile(title: "Memory", icon: "memorychip", color: .purple, value: container.memoryBytes.map(ReadingText.size))
+                        StatTile(title: "CPU", icon: "cpu", color: .action, use: snapshot.system?.use(of: .cpu, by: container))
+                        StatTile(title: "Memory", icon: "memorychip", color: .purple, use: snapshot.system?.use(of: .memory, by: container))
                     }
                     details(container, host: host)
                     LogsLink(title: container.name, containers: [container], host: host)
