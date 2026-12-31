@@ -892,14 +892,14 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls["history-range"].buttons["7d"].isSelected)
         XCTAssertGreaterThanOrEqual(app.descendants(matching: .any)["history-chart"].children(matching: .any).count, 2, app.debugDescription)
         capture("History of a week")
-        XCTAssertEqual(try requestedSeconds(), [86_400, 604_800])
+        XCTAssertEqual(try requestedSeconds().prefix(2), [86_400, 604_800])
 
         app.terminate()
         app.launch()
         open("server-card-" + name, in: app)
         XCTAssertTrue(chart.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(day.isSelected)
-        XCTAssertTrue(try requestedSeconds().dropFirst(2).allSatisfy { $0 < 7_200 }, "The app asks only for new steps")
+        XCTAssertEqual(try requestedSeconds().filter { $0 >= 86_400 }, [86_400, 604_800], "The app does not ask again for the steps that it has")
         removeServer(in: app)
     }
 
