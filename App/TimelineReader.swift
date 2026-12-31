@@ -23,6 +23,7 @@ final class TimelineReader {
             return
         }
         if state == .unavailable { state = .reading }
+        var wait = 60.0
         while !Task.isCancelled {
             do {
                 for range in TimelineRange.allCases where saved[range]?.isDue(at: Date().timeIntervalSince1970) ?? true {
@@ -33,11 +34,15 @@ final class TimelineReader {
                     try? SavedTimeline.write(data, to: SavedTimeline.file(of: host, range))
                 }
                 state = .read
+                wait = 60
+                try await Task.sleep(for: .seconds(wait))
             } catch {
                 guard !Task.isCancelled else { return }
                 state = .failed(error as? RangerError ?? RangerError("The answer of the alert sender is not valid."))
+                if SSHConnection.needsNewSettings(error) { return }
+                try? await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 5, 1_800)
             }
-            try? await Task.sleep(for: .seconds(60))
         }
     }
 

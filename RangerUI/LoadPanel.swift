@@ -43,8 +43,12 @@ struct LoadPanel: View {
     }
 
     var body: some View {
+        if !snapshot.loads.isEmpty || timeline.saved.values.contains(where: \.answer.hasContainers) { panels }
+    }
+
+    private var panels: some View {
         let current = snapshot.loads, loads = chosenTime.map(loads) ?? current, opacity = chosenTime == nil ? currentOpacity : 1
-        VStack(spacing: 12) {
+        return VStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where the load is").font(.headline).padding(.horizontal, 10).accessibilityAddTraits(.isHeader)
                 ForEach(loads, id: \.resource) { load in
@@ -57,7 +61,8 @@ struct LoadPanel: View {
             .panel()
             if let load = shown(in: loads) { list(load).opacity(opacity) }
         }
-        .onChange(of: current + greatestInCharts, initial: true) { colors.update(for: current + greatestInCharts) }
+        .onChange(of: current, initial: true) { if chosenTime == nil { colors.update(for: current + greatestInCharts) } }
+        .onChange(of: greatestInCharts) { colors.update(for: current + greatestInCharts) }
         .task(id: chartSource) {
             let (charts, greatest) = await Self.charts(of: timeline.saved[range], on: snapshot.system, until: snapshot.sample.timestamp)
             guard !Task.isCancelled else { return }

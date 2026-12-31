@@ -31,9 +31,7 @@ struct HostDetails: View {
                         ServerCard(host: host)
                         notices(host)
                         if let snapshot = fleet.snapshots[host.id] {
-                            if !snapshot.loads.isEmpty || timeline.saved.values.contains(where: \.answer.hasContainers) {
-                                LoadPanel(hostID: host.id, snapshot: snapshot, timeline: timeline, currentOpacity: fleet.health(of: host).readingOpacity)
-                            }
+                            LoadPanel(hostID: host.id, snapshot: snapshot, timeline: timeline, currentOpacity: fleet.health(of: host).readingOpacity)
                             HistoryPanel(snapshot: snapshot, week: timeline.saved[.week], maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow,
                                          live: host.isSSH ? fleet.liveReadings[host.id]?.readings ?? [] : nil,
                                          isOffline: fleet.errors[host.id] != nil)
