@@ -311,7 +311,7 @@ class AccountDocker:
                 Container(3, "postgres", "localhost:5001/base:1", project="photos", cpu=52.8, memory="486.3MiB"),
                 Container(4, "download-sync", "localhost:5001/base:1", cpu=5.2, memory="482.4MiB", limit="512MiB"),
                 Container(5, "home-hub", "localhost:5001/base:1", cpu=8.6, memory="312.8MiB"),
-                Container(6, "media-server", "localhost:5001/base:1", cpu=6.1, memory="612.8MiB"),
+                Container(6, "media-server", "localhost:5001/base:1", cpu=11.0, memory="612.8MiB"),
                 Container(7, "proxy", "localhost:5001/base:1", cpu=0.6, memory="24.1MiB", limit="128MiB"),
                 Container(8, "nightly-backup", "restic/restic:0.18.1", up=""),
                 Container(9, "paperless", "localhost:5001/base:1", cpu=2.2, memory="214.1MiB"),

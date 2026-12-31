@@ -385,10 +385,19 @@ final class RangerUITests: XCTestCase {
         capture("CPU by container")
         XCTAssertLessThan(top("photos-machine-learning"), top("postgres"))
         XCTAssertLessThan(top("postgres"), top("photos-web"))
-        let row = app.buttons["load-home-hub"]
-        let longerThanTheTimeBetweenContainerReadings: TimeInterval = 13
+        func waitForNewOrder() -> Bool {
+            let wasFirst = top("home-hub") < top("media-server")
+            return (0..<60).contains { _ in
+                Thread.sleep(forTimeInterval: 0.25)
+                return (top("home-hub") < top("media-server")) != wasFirst
+            }
+        }
+        XCTAssertTrue(waitForNewOrder(), "The containers must change places")
+        let row = app.buttons[top("home-hub") < top("media-server") ? "load-home-hub" : "load-media-server"]
+        let container = row.identifier.dropFirst("load-".count)
+        let longerThanTheTimeBetweenContainerReadings: TimeInterval = 12
         row.press(forDuration: longerThanTheTimeBetweenContainerReadings)
-        XCTAssertTrue(app.navigationBars["home-hub"].waitForExistence(timeout: 5), "A new order of the rows must not cancel a touch")
+        XCTAssertTrue(app.navigationBars[String(container)].waitForExistence(timeout: 5), "A new order of the rows must not cancel a touch")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         scroll(to: "load-bar-Memory", in: app)
