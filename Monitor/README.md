@@ -1,6 +1,6 @@
 # Ranger host monitor
 
-Install one monitor on each Linux host. Each monitor collects its own readings while your phone is asleep. It keeps the last 24 hours in SQLite, and Ranger adds them to its history. It also watches the Docker containers of the host. Email or a push to your iPhone can report problems with containers, temperature, disk capacity and a peer host independently of the app.
+Install one monitor on each Linux host. Each monitor collects its own readings while your phone is asleep. It keeps the samples of the last 24 hours in SQLite, and Ranger adds them to its history. For the last 7 days, it keeps what the server and each container used, in steps of 5 minutes. It also watches the Docker containers of the host. Email or a push to your iPhone can report problems with containers, temperature, disk capacity and a peer host independently of the app.
 
 For alerts on your iPhone, run the monitor as a container. See [Send alerts to your iPhone](#send-alerts-to-your-iphone). For the HTTP API or email, use the systemd service that follows.
 
@@ -10,7 +10,7 @@ Use a systemd Linux host with Python 3.9 or later, HTTPS enabled on your tailnet
 
 ```sh
 sudo install -d /opt/ranger
-sudo install -m 0644 ranger_monitor.py alerts.py docker_api.py /opt/ranger/
+sudo install -m 0644 ranger_monitor.py alerts.py docker_api.py timeline.py /opt/ranger/
 sudo install -m 0644 ranger-monitor.service /etc/systemd/system/
 sudo sh -c 'umask 077; test -e /etc/ranger-monitor.env || python3 -c "import secrets; print(\"RANGER_TOKEN=\" + secrets.token_urlsafe(32))" > /etc/ranger-monitor.env'
 sudo systemctl daemon-reload
@@ -83,7 +83,7 @@ Edit `/etc/ranger-monitor.env` and run `sudo systemctl restart ranger-monitor` a
 | RANGER_PEER_URL | none | Address of the other monitor: `https://` with a token, or `http://` without one |
 | RANGER_PEER_TOKEN | none | Token of the other monitor. Only for `https://`, because `http://` would show it to the network. |
 | RANGER_PEER_FAILURES | 3 | Failed checks in a row before the alert. The monitor makes one check for each sample. |
-| RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd and `/data/ranger.sqlite3` in the image |
+| RANGER_DB | ranger.sqlite3 | SQLite path, relative to /var/lib/ranger-monitor under systemd and `/data/ranger.sqlite3` in the image. The timeline is in a second file next to it, `ranger-timeline.sqlite3`, so that a problem with it stops no alert. |
 
 Automatic detection uses the hottest recognized CPU hardware monitor or CPU/SoC thermal zone. To monitor an enclosure or motherboard sensor, set an explicit sensor path. The API reports a missing temperature or disk reading as an alert. No mail reports it. A missing or cool reading, or a gap longer than twice the sample interval, restarts the high-temperature timer. A brief service restart preserves an ongoing streak. Memory is the percentage of total RAM in use, without free memory, buffers, the file cache and reclaimable kernel memory. Load is the one-minute system load average. CPU usage and network and disk throughput are averages since the sample before. The first sample after a start has none of them. Only interfaces and disks with a `device` entry in `/sys` count, because virtual ones have none. A container has its own network, so without `RANGER_HOST_SYS` it reports no throughput. Without a network interface that counts, there is no disk throughput either, because a guest of LXC shows the disks of another machine. Disk monitoring measures capacity. SMART diagnostics require separate tooling.
 
@@ -150,14 +150,14 @@ services:
     pids_limit: 32
     restart: always
 
-  # Gives ranger the container list and the events, and nothing else. A read-only socket does not limit that.
+  # Gives ranger the container list, the events, and the CPU and memory of a container, and nothing else. A read-only socket does not limit that.
   ranger-docker:
     image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: ranger-docker
     command:
       - -listenip=0.0.0.0
       - -allowfrom=ranger
-      - -allowGET=(/containers/json|/events)
+      - -allowGET=(/containers/(json|[0-9a-f]{64}/stats)|/events)
     user: "0:0"
     read_only: true
     cap_drop:
@@ -211,9 +211,38 @@ Ranger reads the stored samples with `python /app/ranger_monitor.py history <bas
 
 If `RANGER_INTERVAL` is more than 60, the history in Ranger can have gaps.
 
+### Send the timeline of the server and its containers
+
+The timeline shows what used the server in the last 7 days. The app reads it with `python /app/ranger_monitor.py timeline <base64 of JSON>`. The request `{"seconds": 86400, "step": 300}` asks for the last 24 hours in steps of 5 minutes. The request `{"seconds": 604800, "step": 1800}` asks for 7 days in steps of 30 minutes. `step` is a multiple of 300, and an answer has at most 400 steps. The answer is one line:
+
+```json
+{"now":1798000100.5,"step":300,"times":[1797999300,1797999600],"server":{"cpuPercent":{"average":[12.5,31],"peak":[20.1,88]}},"containers":[{"name":"web","cpu":{"average":[null,150],"peak":[null,380]},"memory":{"average":[null,512],"peak":[null,530]}}],"problem":null}
+```
+
+- `times` has the start of each step, on the clock of the server. A step without a sample is not in the list. Each other list has one value for each step.
+- `average` is the average of the samples in the step. `peak` is the highest sample. All values have three digits.
+- `server` has `cpuPercent`, `memoryPercent`, `diskPercent`, `load`, `temperature`, `networkDown`, `networkUp`, `diskIODown` and `diskIOUp`, with the same units as the stored samples. The answer leaves out a value that no step has.
+- `cpu` is in percent of one core, and `memory` is in megabytes of 1,000,000 bytes without the inactive file cache, the same as in `docker stats`. A container that did not run used 0. `null` means that the monitor has no value.
+- `problem` tells why values of containers are missing now. It is `refused` if a proxy does not permit the request, `unavailable` if Docker does not answer, or `null`.
+
+The monitor saves a step when it ends, so the newest step can be up to 5 minutes old. After an update from a version without the timeline, it starts with the values of the server from the last 24 hours. A container keeps its history if Docker makes it again with the same name. A container with a new name is a new container in the timeline.
+
+If `RANGER_INTERVAL` is more than 300, the timeline has gaps.
+
+With 40 containers, the file has 4 to 8 MB and each of these answers has about 300 KB. Each container name of the time range is in the answer, so a server that starts hundreds of containers with new names each week has larger answers.
+
+For the values of containers, the proxy must permit `GET /containers/<ID>/stats`. This request gives the CPU, memory, network and disk counters of one container. It does not give its settings, environment, logs or files. Without it, alerts and the values of the server continue. To add it to an older compose file, replace the line `-allowGET` of the service `ranger-docker`:
+
+```diff
+-      - -allowGET=(/containers/json|/events)
++      - -allowGET=(/containers/(json|[0-9a-f]{64}/stats)|/events)
+```
+
+Then run `docker compose up -d ranger-docker`. The monitor finds the change without a restart. The first values come after about 10 minutes.
+
 ### Update the image
 
-The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`. An older compose file has no `RANGER_HOST_SYS` and no lines for `/sys`. Add them, or the history has gaps in network and disk throughput.
+The **Monitor image** workflow publishes `latest` for each change of the monitor on `main`, after its tests pass. To update, run `docker compose pull ranger` and `docker compose up -d ranger`. An older compose file has no `RANGER_HOST_SYS` and no lines for `/sys`. Add them, or the history has gaps in network and disk throughput. If its proxy does not permit the stats of a container, the timeline has no containers. See [Send the timeline](#send-the-timeline-of-the-server-and-its-containers).
 
 Each image also has a tag with the full SHA of its commit. This command shows the commit of the image that runs:
 
@@ -271,7 +300,7 @@ The tests of push need the packages of `requirements-test.txt`. To run all tests
 uv run --no-project --with-requirements Monitor/requirements-test.txt python -m unittest discover -s Monitor -v
 ```
 
-To check the container image, run the command that follows. It builds the image and starts the services of this README in a separate Docker daemon. It takes about 7 minutes.
+To check the container image, run the command that follows. It builds the image and starts the services of this README in a separate Docker daemon. It takes about 12 minutes.
 
 ```sh
 uv run --no-project --with-requirements Monitor/requirements-test.txt scripts/test-monitor-image.py
