@@ -365,6 +365,7 @@ class FakeDocker(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     def __init__(self, path):
         self.state, self.events, self.commands, self.looks = "running", [], [], 0
         self.stalled = self.cut = False
+        self.stats_requests, self.stats_stalled = 0, False
         super().__init__(str(path), FakeDockerHandler)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -399,14 +400,21 @@ class FakeDockerHandler(BaseHTTPRequestHandler):
                 self.server.cut = False
                 return self.wfile.write(b'ff\r\n{"Action"')
             self.wfile.write(b"0\r\n\r\n")
+        elif "/stats?" in self.path:
+            self.server.stats_requests += 1
+            if self.server.stats_stalled:
+                time.sleep(15)
+            self.answer(dict(cpu_stats=dict(cpu_usage=dict(total_usage=1), system_cpu_usage=1, online_cpus=1), memory_stats=dict(usage=1)))
         else:
             self.server.looks += 1
-            body = json.dumps([dict(Id="a" * 64, Names=["/linking/alias", "/web"], Image="nginx", State=self.server.state, Status="",
-                                    Labels={})]).encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.answer([dict(Id="a" * 64, Names=["/linking/alias", "/web"], Image="nginx", State=self.server.state, Status="", Labels={})])
+
+    def answer(self, value):
+        body = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         self.server.commands.append(self.path)
@@ -591,6 +599,27 @@ class Endpoint(unittest.TestCase):
         self.assertIn("does not answer", lines[0])
         self.assertIn("answers again", lines[1])
         self.assertIn("News: web stopped with exit code 7", lines[2])
+
+    def test_slow_stats_delay_no_alert(self):
+        self.docker.stats_stalled = True
+        self.docker.add_event("start")
+        process = self.launch(RANGER_INTERVAL="1")
+        self.wait_for(lambda: self.docker.stats_requests)
+        self.docker.add_event("die", exitCode="7")
+        self.docker.state = "exited"
+        begin = time.monotonic()
+        self.assertIn("News: web stopped with exit code 7", process.stderr.readline())
+        self.assertLess(time.monotonic() - begin, 4)
+
+    def test_no_timeline_delays_no_alert(self):
+        (self.root / "history-timeline.db").write_text("This is not a database. " * 100)
+        self.docker.add_event("start")
+        process = self.launch(RANGER_INTERVAL="1")
+        self.wait_for(lambda: self.docker.stats_requests)
+        self.docker.add_event("die", exitCode="7")
+        self.docker.state = "exited"
+        lines = iter(process.stderr.readline, "")
+        self.assertIn("News: web stopped with exit code 7", next(line for line in lines if "News" in line))
 
     def test_restart_of_docker_between_two_requests(self):
         self.docker.add_event("start")

@@ -2,12 +2,27 @@ import http.client
 import json
 import socket
 import time
+from dataclasses import dataclass
+from typing import Optional
 from urllib.parse import quote, urlsplit
 
 from alerts import Container, Event
 
 ERRORS = (OSError, http.client.HTTPException, ValueError, LookupError, TypeError)
 FILTERS = quote(json.dumps({"type": ["container"], "event": ["start", "kill", "die", "stop"]}))
+
+
+class Forbidden(OSError):
+    pass
+
+
+@dataclass(frozen=True)
+class Stats:
+    """`cpu` and `system` are nanoseconds of the container and of all cores. `memory` is None if the kernel does not count it."""
+    cpu: int
+    system: int
+    cores: int
+    memory: Optional[int]
 
 
 class UnixConnection(http.client.HTTPConnection):
@@ -44,7 +59,7 @@ class Docker:
         finally:
             conn.close()
         if response.status not in expected:
-            raise OSError(f"Docker answered {response.status}: {body[:200].decode(errors='replace')}")
+            raise (Forbidden if response.status == 403 else OSError)(f"Docker answered {response.status}: {body[:200].decode(errors='replace').strip()}")
         return body
 
     def answers(self):
@@ -57,6 +72,16 @@ class Docker:
         return [Container(row["Id"], name_of(row), row["Image"], row["State"],
                           row["Status"], (row["Labels"] or {}).get("com.docker.compose.oneoff") == "True")
                 for row in json.loads(self.request("GET", "/containers/json?all=1", timeout))]
+
+    def stats(self, container_id, timeout=4):
+        # Without `one-shot`, Docker waits a second for a second reading.
+        row = json.loads(self.request("GET", f"/containers/{container_id}/stats?stream=false&one-shot=true", timeout))
+        cpu, memory = row["cpu_stats"], row["memory_stats"]
+        used, details = memory.get("usage"), memory.get("stats") or {}
+        # The inactive file cache, in version 1 and 2 of cgroups.
+        cache = details.get("total_inactive_file", details.get("inactive_file", 0))
+        return Stats(cpu["cpu_usage"]["total_usage"], cpu["system_cpu_usage"], cpu["online_cpus"],
+                     (used - cache if cache < used else used) if used else None)
 
     def events(self, since, seconds, timeout):
         """Return the events from `since` until `seconds` from now. Docker keeps the request open until then.

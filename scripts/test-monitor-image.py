@@ -19,6 +19,15 @@ SERVER = "0F3E6C1A-5D0B-4C52-9A59-3B1A2C4D5E6F"
 PHONE_KEY = X25519PrivateKey.generate()
 KEY_TEXT = ec.generate_private_key(ec.SECP256R1()).private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
 CRASHES_ONCE = "test -e /go && exec sleep 99999; until test -e /go; do sleep 0.2; done; exit 1"
+STATS_RULE, OLD_RULE = "(/containers/(json|[0-9a-f]{64}/stats)|/events)", "(/containers/json|/events)"
+STEADY_LOAD = f"""
+services:
+  steady:
+    image: {daemon.IMAGE}
+    init: true
+    cpus: 0.5
+    command: [python, -c, "memory = bytearray(100 * 2 ** 20)\\nwhile True: pass"]
+"""
 FAKE_IMAGE = """
 FROM ranger-monitor
 USER root
@@ -64,9 +73,9 @@ def shell(script, **options):
     return run("docker", "exec", "-i", DAEMON, "sh", "-c", script, **options)
 
 
-def compose_up(key):
+def compose_up(key, services="readme"):
     run("docker", "exec", "-i", "-e", "RANGER_APNS_KEY=" + key, "-e", "RANGER_APNS_KEY_ID=ABC123DEFG", DAEMON,
-        "docker", "compose", "-p", "test", "-f", "/work/readme.yml", "-f", "/work/test.yml", "up", "-d")
+        "docker", "compose", "-p", "test", "-f", f"/work/{services}.yml", "-f", "/work/test.yml", "up", "-d")
 
 
 def register(token, server=SERVER):
@@ -76,9 +85,37 @@ def register(token, server=SERVER):
     return json.loads(docker("exec", "ranger", "python", "/app/ranger_monitor.py", "register", text))
 
 
+def ask(sender, command, **request):
+    text = base64.b64encode(json.dumps(request).encode()).decode()
+    return json.loads(docker("exec", sender, "python", "/app/ranger_monitor.py", command, text))
+
+
 def stored(sender, after=0):
-    text = base64.b64encode(json.dumps(dict(after=after)).encode()).decode()
-    return json.loads(docker("exec", sender, "python", "/app/ranger_monitor.py", "history", text))
+    return ask(sender, "history", after=after)
+
+
+def timeline(sender):
+    return ask(sender, "timeline", seconds=86_400, step=300)
+
+
+def start_steady_load():
+    docker("compose", "-p", "app", "-f", "-", "up", "-d", "--force-recreate", input=STEADY_LOAD)
+    return docker("inspect", "app-steady-1", "--format", "{{.Id}}").strip()
+
+
+def steps_of_steady_load(after):
+    answer = timeline("ranger")
+    rows = [row for row in answer["containers"] if "steady" in row["name"]]
+    if len(rows) > 1:
+        raise SystemExit(f"FAIL one history of a container that Docker made again: {[row['name'] for row in rows]}")
+    return [(row["cpu"]["average"][number], row["memory"]["average"][number]) for row in rows
+            for number, at in enumerate(answer["times"]) if at >= after and row["cpu"]["average"][number] is not None]
+
+
+def measured_by_docker():
+    lines = [docker("stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemUsage}}", "app-steady-1").split() for _ in range(8)]
+    return tuple(sum(values) / len(lines) for values in zip(*((float(cpu[:-1]), float(memory.removesuffix("MiB")) * 2 ** 20 / 1e6)
+                                                             for cpu, memory, *_ in lines)))
 
 
 def pushes():
@@ -109,6 +146,9 @@ def scenarios():
     docker("build", "-q", "-t", "fake-apns", "-f", "-", "/monitor", input=FAKE_IMAGE)
     services = re.search(r"```yaml\n(services:.*?)```", Path("Monitor/README.md").read_text(), re.S)[1]
     shell("mkdir -p /work /fake/sys && cat > /work/readme.yml", input=services)
+    if STATS_RULE not in services:
+        raise SystemExit("The README has a different rule for the stats of a container")
+    shell("cat > /work/old-rule.yml", input=services.replace(STATS_RULE, OLD_RULE))
     run("docker", "exec", "-d", DAEMON, "sh", "-c", FAKE_HARDWARE)
     shell("cat > /work/test.yml", input=TEST_SERVICES)
     shell("cat > /fake/answer.json", input='{"status": 200}')
@@ -118,12 +158,21 @@ def scenarios():
 
     for number, (form, key) in enumerate({"spaces": KEY_TEXT.replace("\n", " "), "one line": KEY_TEXT.replace("\n", ""),
                                           "line ends": KEY_TEXT}.items()):
-        compose_up(key)
+        compose_up(key, "old-rule" if number == 0 else "readme")
         wait_for("the fake APNs server", lambda: shell("docker exec apple nc -z 127.0.0.1 443 && echo up", check=False))
         answer = register(f"{number:064x}")
         answer.pop("temperature")
         expect(f"registration, key text with {form}", answer,
                {"containers": True, "disk": True, "apple": {"status": 200, "reason": None}})
+        if number == 0:
+            first_load = start_steady_load()
+            expect("an old rule of the proxy", timeline("ranger")["problem"], "refused")
+            wait_for("a refused request", lambda: "No history of the containers" in shell("docker logs ranger 2>&1"))
+            samples = len(stored("ranger")["readings"])
+            wait_for("samples with an old rule of the proxy", lambda: len(stored("ranger")["readings"]) > samples)
+        else:
+            expect("the rule of the README", timeline("ranger")["problem"], None)
+    expect("a sender without Docker", timeline("other-server")["problem"], "unavailable")
     expect("the same registration again", register(f"{number:064x}")["apple"], None)
     expect("one test push for each token", pushes()[1], [{"server": SERVER, "problems": [], "test": True}] * 3)
     expect_push.count = 3
@@ -139,9 +188,12 @@ def scenarios():
     ports = docker("exec", "ranger", "cat", "/proc/net/tcp", "/proc/net/tcp6")
     # Docker has its own DNS server at 127.0.0.11 in each container.
     expect("no open port", [line for line in ports.splitlines() if " 0A " in line and "0B00007F" not in line], [])
-    reach = "import http.client, sys\nfor method, path in (('GET', '/containers/ranger/json'), ('GET', '/containers/json/json'), ('GET', '/info/events'), ('POST', '/containers/ranger/stop')):\n" \
+    second_load = start_steady_load()
+    expect("Docker made the container again", second_load != first_load, True)
+    recreated = time.time()
+    reach = f"import http.client, sys\nfor method, path in (('GET', '/containers/{second_load}/stats?stream=false'), ('GET', '/containers/{second_load}/json'), ('GET', '/containers/{second_load}/logs'), ('GET', '/containers/json/json'), ('GET', '/info/events'), ('POST', '/containers/ranger/stop')):\n" \
             "    c = http.client.HTTPConnection('ranger-docker', 2375); c.request(method, path); print(c.getresponse().status)"
-    expect("the filter stops other requests", docker("exec", "ranger", "python", "-c", reach).split(), ["403", "403", "403", "405"])
+    expect("the filter stops other requests", docker("exec", "ranger", "python", "-c", reach).split(), ["200", "403", "403", "403", "403", "405"])
 
     for name in ("web", "db"):
         daemon.start(name, CRASHES_ONCE)
@@ -171,6 +223,13 @@ def scenarios():
     expect_push("all is OK again")
     docker("stop", "other-server")
     expect_push("push for another server that is off", "other-server does not answer")
+
+    wait_for("steps of a container", lambda: steps_of_steady_load(recreated), 640)
+    expect("one history of a container that Docker made again", len(steps_of_steady_load(0)) > 1, True)
+    (cpu, memory), (docker_cpu, docker_memory) = steps_of_steady_load(recreated)[-1], measured_by_docker()
+    print(f"     sender: {cpu}% CPU, {memory} MB. docker stats: {docker_cpu:.1f}% CPU, {docker_memory:.1f} MB")
+    expect("the same CPU as docker stats", abs(cpu - docker_cpu) < 10, True)
+    expect("the same memory as docker stats", abs(memory - docker_memory) < 3, True)
     print(shell("docker logs ranger 2>&1"))
 
 

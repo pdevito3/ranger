@@ -20,6 +20,10 @@ class Container:
     status: str
     oneoff: bool = False  # made by "docker compose run"
 
+    @property
+    def has_use(self):
+        return self.state in ("running", "paused")
+
 
 @dataclass(frozen=True)
 class Event:

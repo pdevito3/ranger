@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 from alerts import Look, Problem, Seen, Tracked, check_containers, current_problems, events_since, forget_shutdown, lost_events, step
 from docker_api import ERRORS, Docker
+from timeline import KEPT, LONGEST_ANSWER, STEP, Recorder, container_problem, read_timeline, timeline_path
 
 
 @dataclass(frozen=True)
@@ -312,13 +313,25 @@ class History:
                 WHERE at > ? AND at <= ? GROUP BY CAST(at / 60 AS INTEGER)) ORDER BY at""", (start, now)).fetchall()
         return [json.loads(row[0]) for row in rows]
 
+    def samples(self, start, end):
+        with self.connection() as db:
+            rows = db.execute("SELECT body FROM samples WHERE at >= ? AND at < ? ORDER BY at", (start, end)).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
 
 STORED_VALUES = ("temperature", "memoryPercent", "diskPercent", "load", "cpuPercent", "network", "diskIO")
+
+
+def measures_host_disk():
+    # Without a path, the reading is about the file system of the container.
+    return "RANGER_DISK_PATH" in os.environ
 
 
 def stored_reading(sample):
     """In the form of `Reading` in the app. A sample of an older version has no rates."""
     values = {name: sample[name] for name in STORED_VALUES if sample.get(name) is not None}
+    if not measures_host_disk():
+        values.pop("diskPercent", None)
     return dict(timestamp=sample["timestamp"],
                 **{name: round(value, 2) if isinstance(value, float) else value for name, value in values.items()})
 
@@ -478,8 +491,12 @@ def serve_health(history, port, max_age):
     logging.warning("Ranger answers health checks on port %d", server.server_port)
 
 
+def database():
+    return os.environ.get("RANGER_DB", "ranger.sqlite3")
+
+
 def open_history():
-    return History(os.environ.get("RANGER_DB", "ranger.sqlite3"))
+    return History(database())
 
 
 def open_docker():
@@ -511,11 +528,6 @@ def decode(text):
     return request
 
 
-def measures_host_disk():
-    # Without a path, the reading is about the file system of the container.
-    return "RANGER_DISK_PATH" in os.environ
-
-
 def register(text):
     push = load_push()
     phone = push.Registration.parse(decode(text))
@@ -542,17 +554,21 @@ def stored_history(text):
     if type(after) not in (int, float) or not abs(after) < 1e12:
         raise ValueError("The app sent no valid time")
     now = time.time()
-    readings = [stored_reading(sample) for sample in open_history().last_of_each_minute(after, now)]
-    if not measures_host_disk():
-        for reading in readings:
-            reading.pop("diskPercent", None)
-    return dict(now=now, readings=readings)
+    return dict(now=now, readings=[stored_reading(sample) for sample in open_history().last_of_each_minute(after, now)])
+
+
+def stored_timeline(text):
+    request = decode(text)
+    seconds, step = request.get("seconds"), request.get("step")
+    if type(seconds) is not int or type(step) is not int or not 0 < step <= seconds <= min(KEPT, LONGEST_ANSWER * step) or step % STEP:
+        raise ValueError("The app sent no valid range")
+    return dict(read_timeline(timeline_path(database()), time.time(), seconds, step), problem=container_problem(open_docker()))
 
 
 def command(args):
-    commands = dict(register=register, unregister=unregister, history=stored_history)
+    commands = dict(register=register, unregister=unregister, history=stored_history, timeline=stored_timeline)
     if len(args) != 2 or args[0] not in commands:
-        raise SystemExit("Usage: ranger_monitor.py [register|unregister|history <base64 of JSON>]")
+        raise SystemExit("Usage: ranger_monitor.py [register|unregister|history|timeline <base64 of JSON>]")
     try:
         print(json.dumps(commands[args[0]](args[1]), separators=(",", ":")))
     except ValueError as error:
@@ -584,7 +600,9 @@ def main():
             logging.warning("No alerts on phones: %s", error)
 
     executor = ThreadPoolExecutor(max_workers=2)
-    probe = pushing = counters = None
+    probe = pushing = recording = counters = None
+    recorder = Recorder(timeline_path(database()), docker,
+                        lambda start, end: [stored_reading(sample) for sample in history.samples(start, end)])
 
     def push_news():
         try:
@@ -592,8 +610,14 @@ def main():
         except Exception:
             logging.exception("Push failed, the next sample tries again")
 
+    def record_timeline(now, containers):
+        try:
+            recorder.record(now, containers)
+        except Exception as error:
+            logging.warning("The timeline has a problem, the next sample tries again: %r", error)
+
     def sample(look=None):
-        nonlocal probe, pushing, counters
+        nonlocal probe, pushing, recording, counters
         reachable = None
         if probe is not None and probe.done():
             reachable = probe.result()
@@ -607,6 +631,11 @@ def main():
             logging.warning("News: %s", news_text(news).replace("\n", "; "))
         if apple and (pushing is None or pushing.done()):
             pushing = executor.submit(push_news)
+        if recording is None or not recording.is_alive():
+            # Python waits for the threads of an executor before it ends, and slow stats can take minutes.
+            recording = threading.Thread(target=record_timeline, args=(reading["timestamp"], look and look.containers), daemon=True)
+            with contextlib.suppress(RuntimeError):
+                recording.start()
 
     sample()
     max_age = 2 * rules.interval + 5
