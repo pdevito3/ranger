@@ -38,9 +38,10 @@ SYSTEMS = {
     "stored": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
     "compose": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
     "loaded": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
+    "past": ("debian", "Debian GNU/Linux 12 (bookworm)", 812_400),
 }
 SERVER_MEMORY = "7.544GiB"
-LEVELS = {"loaded": {"cpu": (90, 96), "memory": (91, 94)}}
+LEVELS = {"loaded": {"cpu": (90, 96), "memory": (91, 94)}, "past": {"cpu": (24, 30), "memory": (88, 90)}}
 WORK = Path(sys.argv[1]).parent
 
 
@@ -150,13 +151,18 @@ def size(megabytes):
     return f"{megabytes / 1000:.4g}GB" if megabytes >= 1000 else f"{megabytes:.4g}MB" if megabytes else "0B"
 
 
+OLD_SENDER = "failed=Usage: ranger_monitor.py [register|unregister <base64 of JSON>]"
+
+
 class FakeAlertSender:
     def __init__(self, account):
         self.account, self.phones, self.accepted, self.refusals = account, {}, set(), int(account == "refused")
 
     def answer(self, command, request):
         if command == "history":
-            return stored_history(request) if self.account == "stored" else "failed=Usage: ranger_monitor.py [register|unregister <base64 of JSON>]"
+            return stored_history(request) if self.account == "stored" else OLD_SENDER
+        if command == "timeline":
+            return timeline(request, self.account) if self.account in ("past", "refused") else OLD_SENDER
         request = json.loads(base64.b64decode(request, validate=True))
         if command == "unregister":
             self.phones.pop(request["server"], None)
@@ -200,6 +206,63 @@ def stored_history(request):
         file.write(base64.b64decode(request).decode() + "\n")
     return subprocess.run([sys.executable, str(MONITOR / "ranger_monitor.py"), "history", request], text=True, capture_output=True, check=True,
                           env=dict(os.environ, RANGER_DB=str(WORK / "stored.sqlite3"), RANGER_DISK_PATH="/")).stdout
+
+
+PAST = {}
+
+
+def past_use(name, moment):
+    hours_ago = (PAST["read"] - moment) / 3600
+    percent_of_one_core, megabytes = {
+        "photos-machine-learning": (260 if 3 < hours_ago < 4.5 or 98 < hours_ago < 104 else 2, 820), "postgres": (22, 510),
+        "photos-web": (12, 3_880 - 220 * min(max(hours_ago, 0), 12)), "download-sync": (5, 505), "home-hub": (9, 328), "media-server": (14, 640),
+        "proxy": (0.6, 25), "paperless": (2, 224), "nightly-backup": (90, 150) if hours_ago % 24 > 23 else (0, 0),
+        "old-importer": (40, 700) if hours_ago > 72 else (0, 0), "ranger": (0.4, 18),
+    }[name]
+    wave = 1 + 0.12 * math.sin(moment / 2_900 + len(name)) + 0.05 * math.sin(moment / 700 + 3 * len(name))
+    return percent_of_one_core * wave, megabytes * (0.98 + 0.02 * wave)
+
+
+def timeline(request, account):
+    with (WORK / f"timeline-requests-{account}.jsonl").open("a") as file:
+        file.write(base64.b64decode(request).decode() + "\n")
+    request, now = json.loads(base64.b64decode(request)), time.time()
+    names = [] if account == "refused" else ["download-sync", "home-hub", "media-server", "nightly-backup", "old-importer", "paperless",
+                                             "photos-machine-learning", "photos-web", "postgres", "proxy", "ranger"]
+    step, hours = request["step"], lambda moment: (PAST.setdefault("read", now) - moment) / 3600
+    parts = {}
+    for at in range(int((now - request["seconds"]) // step * step), int(now) - 300, 300):
+        if not 9 < hours(at) < 10.5:
+            parts.setdefault(at // step * step, []).append(at)
+    has_containers = [not any(40 < hours(at) < 46 for at in ats) for ats in parts.values()]
+
+    def use(pairs):
+        average = [pair and round(pair[0], 2) for pair in pairs]
+        return dict(average=average, peak=[pair and round(pair[1], 2) for pair in pairs])
+
+    def container(name, value, part, is_known):
+        values = [past_use(name, at)[value] for at in part]
+        short_peak = 330 if name == "media-server" and value == 0 and any(15 < hours(at) < 15.25 for at in part) else 0
+        return [sum(values) / len(values), max(*values, 1.15 * max(values), short_peak)] if is_known else None
+
+    def server(name, part):
+        totals = [sum(past_use(container, at)[name == "memoryPercent"] for container in names or ["postgres"]) for at in part]
+        scale, others = (0.25, 4) if name == "cpuPercent" else (100 / 8_100, 6)
+        short_peak = 88 if name == "cpuPercent" and any(15 < hours(at) < 15.25 for at in part) else 0
+        percents = [min(total * scale + others, 99) for total in totals]
+        return [sum(percents) / len(percents), min(max(1.03 * max(percents), short_peak), 99)]
+
+    def usual(low, high, period):
+        return [[level("past", low, high, period, at), level("past", low, high, period, at) + (high - low) / 4] for at in parts]
+
+    return json.dumps(dict(
+        now=now, step=step, times=list(parts), problem="refused" if account == "refused" else None,
+        server=dict({name: use([server(name, part) for part in parts.values()]) for name in ("cpuPercent", "memoryPercent")},
+                    diskPercent=use(usual(16, 18, 900_000)), load=use(usual(0.4, 1.6, 200_000)), temperature=use(usual(42, 55, 170_000)),
+                    networkDown=use(usual(2_000, 24_000, 90_000)), networkUp=use(usual(1_000, 18_000, 130_000)),
+                    diskIODown=use(usual(0, 240_000, 110_000)), diskIOUp=use(usual(10_000, 970_000, 150_000))),
+        containers=[dict(name=name, **{key: use([container(name, value, *part) for part in zip(parts.values(), has_containers)])
+                                       for value, key in enumerate(("cpu", "memory"))}) for name in names]))
 
 
 class FakeCompose:
@@ -304,7 +367,7 @@ class AccountDocker:
                 Container(6, "mixed-web-1", "localhost:5001/base:1", project="mixed", cpu=0.02, memory="16.2MiB"),
                 Container(7, "mixed-db-1", "localhost:5001/base:1", project="mixed", cpu=0.02, memory="16.2MiB", more_files=",/srv/mixed/override.yml"),
             ]
-        if account == "loaded":
+        if account in ("loaded", "past"):
             self.containers = [
                 Container(1, "photos-machine-learning", "localhost:5001/app:1", project="photos", cpu=265.3, memory="814.2MiB"),
                 Container(2, "photos-web", "localhost:5001/app:1", project="photos", cpu=12.4, memory="3.62GiB"),
@@ -316,6 +379,9 @@ class AccountDocker:
                 Container(8, "nightly-backup", "restic/restic:0.18.1", up=""),
                 Container(9, "paperless", "localhost:5001/base:1", cpu=2.2, memory="214.1MiB"),
             ]
+        if account == "past":
+            self.numbered([1])[0].cpu, self.numbered([3])[0].cpu = 2.1, 22.4
+            self.containers.append(Container(10, "ranger", "ghcr.io/example/ranger-monitor:1", up="Up 7 days", cpu=0.4, memory="16.2MiB"))
         self.compose = FakeCompose(self)
         self.images = dict(enumerate([
             Image("codeberg.org/forgejo/forgejo", "16", 194, "2 weeks ago", [3]),
@@ -436,7 +502,7 @@ def level(name, low, high, period, moment=None):
 def frames(system, docker):
     os_id, os_name, uptime = SYSTEMS[system]
     cpu, memory = (LEVELS.get(system, {}).get(name, usual) for name, usual in [("cpu", (2, 15)), ("memory", (64, 68))])
-    if system in ("alerts", "stored"):
+    if system in ("alerts", "stored", "past"):
         docker.containers[-1].running = not (WORK / "stop-sender").exists()
     received = sent = read = written = busy = 0
     ticks, last = 1, time.monotonic()
@@ -546,7 +612,7 @@ async def handle(process):
             process.exit(0)
             return
         await asyncio.sleep(1)
-        for command, request in re.findall(r"tell (register|unregister|history) ([A-Za-z0-9+/=]+)", process.command):
+        for command, request in re.findall(r"tell (register|unregister|history|timeline) ([A-Za-z0-9+/=]+)", process.command):
             answer = docker.sender.answer(command, request)
             server = json.loads(base64.b64decode(request)).get("server")
             process.logger.info("Alert sender: %s %s, answer %s", command, server, answer[:200])

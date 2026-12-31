@@ -3,6 +3,22 @@ import Foundation
 struct HistoryPoint: Equatable, Sendable {
     let timestamp: TimeInterval
     let value: Double
+    private(set) var peak: Double? = nil
+}
+
+extension SavedTimeline {
+    func segments(of line: HistoryMetric.Line, from start: TimeInterval, to end: TimeInterval) -> [[HistoryPoint]] {
+        guard let use = answer.server[line.storedName] else { return [] }
+        var segments: [[HistoryPoint]] = [], previousEnd: TimeInterval?
+        for index in answer.times.indices {
+            let from = self.start(at: index), to = self.end(at: index)
+            guard let average = use.average[index], from >= start, to <= end else { continue }
+            let point = HistoryPoint(timestamp: (from + to) / 2, value: average, peak: use.peak[index])
+            if let previousEnd, from - previousEnd < 1 { segments[segments.count - 1].append(point) } else { segments.append([point]) }
+            previousEnd = to
+        }
+        return segments
+    }
 }
 
 extension [HistoryPoint] {
@@ -40,18 +56,19 @@ enum HistoryMetric: String, CaseIterable, Sendable {
 
     struct Line: Sendable {
         let name: String
+        let storedName: String
         let value: @Sendable (Reading) -> Double?
     }
 
     var lines: [Line] {
         switch self {
-        case .cpu: [Line(name: rawValue) { $0.cpuPercent }]
-        case .memory: [Line(name: rawValue) { $0.memoryPercent }]
-        case .disk: [Line(name: rawValue) { $0.diskPercent }]
-        case .load: [Line(name: rawValue) { $0.load }]
-        case .temperature: [Line(name: rawValue) { $0.temperature }]
-        case .network: [Line(name: "Received") { $0.network?.down }, Line(name: "Sent") { $0.network?.up }]
-        case .io: [Line(name: "Read") { $0.diskIO?.down }, Line(name: "Written") { $0.diskIO?.up }]
+        case .cpu: [Line(name: rawValue, storedName: "cpuPercent") { $0.cpuPercent }]
+        case .memory: [Line(name: rawValue, storedName: "memoryPercent") { $0.memoryPercent }]
+        case .disk: [Line(name: rawValue, storedName: "diskPercent") { $0.diskPercent }]
+        case .load: [Line(name: rawValue, storedName: "load") { $0.load }]
+        case .temperature: [Line(name: rawValue, storedName: "temperature") { $0.temperature }]
+        case .network: [Line(name: "Received", storedName: "networkDown") { $0.network?.down }, Line(name: "Sent", storedName: "networkUp") { $0.network?.up }]
+        case .io: [Line(name: "Read", storedName: "diskIODown") { $0.diskIO?.down }, Line(name: "Written", storedName: "diskIOUp") { $0.diskIO?.up }]
         }
     }
 

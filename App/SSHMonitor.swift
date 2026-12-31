@@ -77,6 +77,10 @@ extension SSHMonitor {
         try AlertSender.answer(in: await run(AlertSender.history(after: time), on: host))
     }
 
+    static func timeline(_ request: AlertSender.TimelineRequest, on host: Host) async throws -> ServerTimeline {
+        try AlertSender.timeline(in: await run(AlertSender.timeline(request), on: host, seconds: 60, limit: AlertSender.largestTimeline))
+    }
+
     static func unregister(_ host: Host) async throws {
         _ = try await run(AlertSender.unregister(host.id), on: host, seconds: 60)
     }
@@ -102,9 +106,9 @@ extension SSHMonitor {
         }
     }
 
-    private static func run(_ command: String, on host: Host, seconds: Int64 = 30) async throws -> String {
+    private static func run(_ command: String, on host: Host, seconds: Int64 = 30, limit: Int = SSHConnection.usualLimit) async throws -> String {
         let login = try login(to: host)
-        return try await SSHConnection.run(command, url: host.url, password: login.password, fingerprint: login.pin, timeout: .seconds(seconds))
+        return try await SSHConnection.run(command, url: host.url, password: login.password, fingerprint: login.pin, timeout: .seconds(seconds), limit: limit)
     }
 
     private static func login(to host: Host) throws -> (password: String, pin: String) {
