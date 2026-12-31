@@ -43,8 +43,7 @@ struct LoadPanel: View {
     }
 
     var body: some View {
-        let current = snapshot.loads, time = chosenTime.flatMap { time in charts.values.contains { $0.start...$0.end ~= time } ? time : nil }
-        let loads = time.map(loads) ?? current, opacity = time == nil ? currentOpacity : 1
+        let current = snapshot.loads, loads = chosenTime.map(loads) ?? current, opacity = chosenTime == nil ? currentOpacity : 1
         VStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Where the load is").font(.headline).padding(.horizontal, 10).accessibilityAddTraits(.isHeader)
@@ -52,7 +51,7 @@ struct LoadPanel: View {
                     LoadBar(load: load, colors: colors, isSelected: load.resource == shown(in: loads)?.resource) { selected = load.resource }
                 }
                 .opacity(opacity)
-                past(at: time).padding(10)
+                past(at: chosenTime).padding(10)
             }
             .padding(.horizontal, 6).padding(.top, 16)
             .panel()
@@ -64,6 +63,7 @@ struct LoadPanel: View {
             guard !Task.isCancelled else { return }
             self.charts = charts
             greatestInCharts = greatest
+            chosenTime = chosenTime.flatMap { time in charts.values.contains { $0.hasContainers && $0.start...$0.end ~= time } ? time : nil }
         }
     }
 
@@ -76,7 +76,7 @@ struct LoadPanel: View {
     private func shown(in loads: [ServerLoad]) -> ServerLoad? { loads.first { $0.resource == selected } ?? loads.first }
 
     private func loads(at time: TimeInterval) -> [ServerLoad] {
-        LoadResource.allCases.compactMap { charts[$0]?.load(at: time, containers: snapshot.inventory ?? []) }
+        LoadResource.allCases.compactMap { charts[$0] }.filter(\.hasContainers).map { $0.load(at: time, containers: snapshot.inventory ?? []) }
     }
 
     @ViewBuilder
@@ -87,7 +87,7 @@ struct LoadPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             if hasChart || range != .day || timeline.saved[.week]?.answer.hasContainers == true {
                 layout {
-                    Text(title).font(.subheadline.weight(.semibold).monospacedDigit()).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(title).font(.subheadline.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("load-time")
                     RangePicker(ranges: TimelineRange.allCases, initial: range, identifier: "load-range", title: \.rawValue) { range = $0 }.fixedSize()
                 }

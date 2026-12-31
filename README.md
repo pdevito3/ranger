@@ -19,7 +19,7 @@ On an SSH host with Docker, the card names the container that uses the most CPU 
 
 The chart below the bars shows what used the server in the last 24 hours or 7 days, also while Ranger was closed. Drag on the chart or tap it to choose a time. The bars and the list then show that time, until you tap **Back to now**. A vertical swipe on the chart still scrolls the page. The chart has steps of 5 minutes for 24 hours and of 30 minutes for 7 days. The areas are the averages, and the thin line is the highest value of the server in each step. The list also shows the peak of a container if it is well above its average. An empty part of the chart means that there is no value. A container that Docker created again with the same name keeps its history and its color.
 
-This chart needs the [Ranger alert sender](Monitor/README.md) on the server, because the phone does not record containers. If the sender is missing or too old, or if it cannot read the containers, a message below the bars tells why. The rest of the page works without it. The newest step can be up to 10 minutes old.
+This chart needs the [Ranger alert sender](Monitor/README.md) on the server, because the phone does not record containers. If the sender is missing or too old, or if it cannot read the containers, a message below the bars tells why. The rest of the page works without it. The newest step can be up to 10 minutes old in the chart of 24 hours, and up to 40 minutes old in the chart of 7 days.
 
 Ranger shows a warning for a container that uses 90% or more of its own memory limit. At the limit, Linux can stop the container. This warning is only in the app and sends no notification.
 

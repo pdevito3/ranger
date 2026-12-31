@@ -152,7 +152,8 @@ struct ContainerColors: Equatable, Sendable {
                 ranking.append(load.items[place].id)
             }
         }
-        let mustHaveColor = Set(loads.flatMap { $0.items.prefix(Self.placesWithOwnColor).map(\.id) })
+        let firstPlaces = Set(loads.flatMap { $0.items.prefix(Self.placesWithOwnColor).map(\.id) })
+        let mustHaveColor = Set(ranking.filter(firstPlaces.contains).prefix(Self.count))
         owners = owners.map { $0.flatMap { ranking.contains($0) ? $0 : nil } }
         for id in ranking where !owners.contains(id) {
             let lowestOwner = mustHaveColor.contains(id) ? ranking.last { owners.contains($0) && !mustHaveColor.contains($0) } : nil

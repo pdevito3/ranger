@@ -33,12 +33,11 @@ final class TimelineReader {
                     try? SavedTimeline.write(data, to: SavedTimeline.file(of: host, range))
                 }
                 state = .read
-                try await Task.sleep(for: .seconds(60))
             } catch {
                 guard !Task.isCancelled else { return }
                 state = .failed(error as? RangerError ?? RangerError("The answer of the alert sender is not valid."))
-                try? await Task.sleep(for: .seconds(300))
             }
+            try? await Task.sleep(for: .seconds(60))
         }
     }
 
