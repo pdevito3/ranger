@@ -82,12 +82,24 @@ struct ServerTimelineTests {
         #expect(request(after: 90_000) == .init(seconds: 86_400, step: 300))
     }
 
+    @Test func readsAgainWhenANewStepIsReady() {
+        func isDue(_ range: TimelineRange, _ containers: [String: Values], problem: String? = nil, after seconds: Double) -> Bool {
+            let step = range.step, answer = ServerTimeline(now: 9_000, step: step, times: [0], server: [:],
+                                                           containers: containers.map { container($0.key, cpu: $0.value) }, problem: problem)
+            return SavedTimeline(answer, of: range, after: nil, at: 5_000).isDue(at: 5_000 + seconds)
+        }
+        #expect(!isDue(.day, ["web": [1]], after: 299) && isDue(.day, ["web": [1]], after: 300))
+        #expect(!isDue(.week, ["web": [1]], after: 1_799) && isDue(.week, ["web": [1]], after: 1_800))
+        #expect(isDue(.week, [:], after: 300) && isDue(.week, ["web": [1]], problem: "refused", after: 300))
+        #expect(isDue(.day, ["web": [1]], after: -60))
+    }
+
     @Test func theSavedFileGivesTheSameTimeline() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "/a.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         #expect(SavedTimeline.read(from: file) == nil)
         let saved = SavedTimeline(answer([0, 300], ["web": [nil, 2]], cpu: [1, nil], problem: "refused"), of: .week, after: nil, at: 5_000)
-        try saved.write(to: file)
+        try SavedTimeline.write(JSONEncoder().encode(saved), to: file)
         #expect(SavedTimeline.read(from: file) == saved)
         try Data("{}".utf8).write(to: file)
         #expect(SavedTimeline.read(from: file) == nil)
@@ -120,7 +132,7 @@ struct ServerTimelineTests {
         let edited = Host(id: host.id, name: "NAS", url: host.url, credentialID: UUID())
         let file = SavedTimeline.file(of: host, .week), saved = SavedTimeline(answer([0], ["web": [1]]), of: .week, after: nil, at: 400)
         defer { try? FileManager.default.removeItem(at: file) }
-        try saved.write(to: file)
+        try SavedTimeline.write(JSONEncoder().encode(saved), to: file)
         let reader = TimelineReader()
         await reader.follow(host, canRead: false)
         #expect(reader.saved == [.week: saved] && reader.state == .unavailable)

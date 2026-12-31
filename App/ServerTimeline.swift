@@ -87,6 +87,11 @@ struct SavedTimeline: Codable, Equatable, Sendable {
     func start(at index: Int) -> TimeInterval { answer.times[index] + clockDifference }
     func end(at index: Int) -> TimeInterval { min(answer.times[index] + answer.step, answer.now) + clockDifference }
 
+    func isDue(at now: TimeInterval) -> Bool {
+        let isComplete = answer.problem == nil && answer.hasContainers
+        return !(0..<(isComplete ? range.step : TimelineRange.day.step)).contains(now - answer.now - clockDifference)
+    }
+
     static func requestForNewSteps(for range: TimelineRange, after saved: SavedTimeline?, at now: TimeInterval) -> AlertSender.TimelineRequest {
         let age = saved.flatMap { saved in saved.answer.times.last.map { now - saved.clockDifference - $0 } } ?? .infinity
         let seconds = (0...range.seconds).contains(age) ? min(max(age.rounded(.up), range.step), range.seconds) : range.seconds
@@ -101,8 +106,8 @@ struct SavedTimeline: Codable, Equatable, Sendable {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
     }
 
-    func write(to file: URL) throws {
+    static func write(_ data: Data, to file: URL) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: file, options: .atomic)
+        try data.write(to: file, options: .atomic)
     }
 }

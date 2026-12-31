@@ -7,35 +7,38 @@ final class TimelineReader {
 
     private var credentialKey: UUID?
 
-    private static let interval = Duration.seconds(300)
-
     func follow(_ host: Host, canRead: Bool) async {
         if credentialKey != host.credentialKey {
             credentialKey = host.credentialKey
             saved = [:]
             state = .reading
         }
-        for range in TimelineRange.allCases where saved[range] == nil { saved[range] = await Self.savedTimeline(of: host, range) }
+        for range in TimelineRange.allCases where saved[range] == nil {
+            let timeline = await Self.savedTimeline(of: host, range)
+            guard !Task.isCancelled else { return }
+            saved[range] = timeline
+        }
         guard canRead else {
             state = .unavailable
             return
         }
         if state == .unavailable { state = .reading }
-        var readAt: [TimelineRange: TimeInterval] = [:]
         while !Task.isCancelled {
             do {
-                for range in TimelineRange.allCases {
-                    let now = Date().timeIntervalSince1970
-                    guard readAt[range].map({ !(0..<range.step - 1).contains(now - $0) }) ?? true else { continue }
-                    saved[range] = try await Self.read(range, of: host, after: saved[range])
-                    readAt[range] = now
+                for range in TimelineRange.allCases where saved[range]?.isDue(at: Date().timeIntervalSince1970) ?? true {
+                    let (timeline, data) = try await Self.read(range, of: host, after: saved[range])
+                    // An edited or removed host has no more use for this answer, and its files are gone.
+                    try Task.checkCancellation()
+                    saved[range] = timeline
+                    try? SavedTimeline.write(data, to: SavedTimeline.file(of: host, range))
                 }
                 state = .read
+                try await Task.sleep(for: .seconds(60))
             } catch {
                 guard !Task.isCancelled else { return }
                 state = .failed(error as? RangerError ?? RangerError("The answer of the alert sender is not valid."))
+                try? await Task.sleep(for: .seconds(300))
             }
-            try? await Task.sleep(for: Self.interval)
         }
     }
 
@@ -43,13 +46,11 @@ final class TimelineReader {
         SavedTimeline.read(from: SavedTimeline.file(of: host, range))
     }
 
-    private nonisolated static func read(_ range: TimelineRange, of host: Host, after saved: SavedTimeline?) async throws -> SavedTimeline {
+    private nonisolated static func read(_ range: TimelineRange, of host: Host, after saved: SavedTimeline?) async throws -> (SavedTimeline, Data) {
         let request = SavedTimeline.requestForNewSteps(for: range, after: saved, at: Date().timeIntervalSince1970)
         let answer = try await SSHMonitor.timeline(request, on: host)
-        try Task.checkCancellation()
         let timeline = SavedTimeline(answer, of: range, after: saved, at: Date().timeIntervalSince1970)
-        try? timeline.write(to: SavedTimeline.file(of: host, range))
-        return timeline
+        return (timeline, try JSONEncoder().encode(timeline))
     }
 }
 

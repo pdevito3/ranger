@@ -24,6 +24,7 @@ struct LoadPanel: View {
     @State private var range = TimelineRange.day
     @State private var chosenTime: TimeInterval?
     @State private var charts: [LoadResource: LoadTimeline] = [:]
+    @State private var greatestInCharts: [ServerLoad] = []
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let shortList = 5
@@ -57,22 +58,19 @@ struct LoadPanel: View {
             .panel()
             if let load = shown(in: loads) { list(load).opacity(opacity) }
         }
-        .onChange(of: current, initial: true) { updateColors(current) }
-        .onChange(of: charts) { updateColors(current) }
+        .onChange(of: current + greatestInCharts, initial: true) { colors.update(for: current + greatestInCharts) }
         .task(id: chartSource) {
-            charts = await Self.charts(of: timeline.saved[range], on: snapshot.system, until: snapshot.sample.timestamp)
+            let (charts, greatest) = await Self.charts(of: timeline.saved[range], on: snapshot.system, until: snapshot.sample.timestamp)
+            guard !Task.isCancelled else { return }
+            self.charts = charts
+            greatestInCharts = greatest
         }
     }
 
-    private nonisolated static func charts(of saved: SavedTimeline?, on system: SystemInfo?, until end: TimeInterval) async -> [LoadResource: LoadTimeline] {
-        guard let saved, let system else { return [:] }
-        return Dictionary(uniqueKeysWithValues: LoadResource.allCases.compactMap { resource in
-            LoadTimeline(of: resource, in: saved, on: system, until: end).map { (resource, $0) }
-        })
-    }
-
-    private func updateColors(_ current: [ServerLoad]) {
-        colors.update(for: current + LoadResource.allCases.compactMap { charts[$0]?.greatestUseOfEachContainer })
+    private nonisolated static func charts(of saved: SavedTimeline?, on system: SystemInfo?, until end: TimeInterval) async -> ([LoadResource: LoadTimeline], greatest: [ServerLoad]) {
+        guard let saved, let system else { return ([:], []) }
+        let charts = LoadResource.allCases.compactMap { LoadTimeline(of: $0, in: saved, on: system, until: end) }
+        return (Dictionary(uniqueKeysWithValues: charts.map { ($0.resource, $0) }), charts.map(\.greatestUseOfEachContainer))
     }
 
     private func shown(in loads: [ServerLoad]) -> ServerLoad? { loads.first { $0.resource == selected } ?? loads.first }
@@ -87,7 +85,7 @@ struct LoadPanel: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         let chart = charts[selected] ?? charts.values.first, hasChart = chart?.hasContainers == true
         VStack(alignment: .leading, spacing: 10) {
-            if hasChart || range != .day {
+            if hasChart || range != .day || timeline.saved[.week]?.answer.hasContainers == true {
                 layout {
                     Text(title).font(.subheadline.weight(.semibold).monospacedDigit()).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("load-time")
@@ -103,7 +101,12 @@ struct LoadPanel: View {
                 }
             }
             if let message = timeline.saved[range].reasonForMissingContainers(state: timeline.state, inventory: snapshot.inventory) {
-                Text(message).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("load-message")
+                ZStack(alignment: .topLeading) {
+                    // The page must not move under a finger when a message of two lines comes after one of one line.
+                    Text("\n").hidden()
+                    Text(message).foregroundStyle(.secondary).accessibilityIdentifier("load-message")
+                }
+                .font(.footnote)
             } else if let chart, !hasChart {
                 // Linux on some small computers does not count the memory of containers.
                 Text("The alert sender has no \(chart.resource == .cpu ? "CPU" : "memory") values of the containers.").font(.footnote).foregroundStyle(.secondary)
