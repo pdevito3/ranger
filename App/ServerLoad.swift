@@ -28,10 +28,10 @@ struct ResourceUse: Equatable, Sendable {
 
     fileprivate var shownPercent: Double { percent > 0 && percent < 1 ? 0.5 : percent.rounded(.toNearestOrEven) }
 
-    fileprivate var shownAmount: Double {
+    fileprivate var amountForOrder: Double {
         switch resource {
         case .cpu: amount > 0 && amount < 0.05 ? 0.5 : (amount * 10).rounded(.toNearestOrEven)
-        case .memory: (amount / 1e6).rounded()
+        case .memory: amount
         }
     }
 }
@@ -78,7 +78,7 @@ struct ServerLoad: Equatable, Sendable {
         self.percent = percent
         self.items = items.sorted {
             if $0.use.shownPercent != $1.use.shownPercent { return $0.use.shownPercent > $1.use.shownPercent }
-            if $0.use.shownAmount != $1.use.shownAmount { return $0.use.shownAmount > $1.use.shownAmount }
+            if $0.use.amountForOrder != $1.use.amountForOrder { return $0.use.amountForOrder > $1.use.amountForOrder }
             return $0.container.name.localizedStandardCompare($1.container.name) == .orderedAscending
         }
         containers = ResourceUse(resource: resource, amount: used, capacity: capacity)
