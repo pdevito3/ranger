@@ -45,7 +45,7 @@ enum ReadingText {
     static func cores(_ count: Int) -> String { count == 1 ? "1 Core" : "\(count) Cores" }
 
     static func usedCores(_ amount: Double) -> String {
-        amount > 0 && amount < 0.05 ? "<0.1 cores" : amount.formatted(.number.precision(.fractionLength(1))) + " cores"
+        amount > 0 && amount <= 0.05 ? "<0.1 cores" : amount.formatted(.number.precision(.fractionLength(1))) + " cores"
     }
 
     static func spokenUsage(_ percentage: Double?, total: String?) -> String {

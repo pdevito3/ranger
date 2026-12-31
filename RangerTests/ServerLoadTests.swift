@@ -76,8 +76,8 @@ struct ServerLoadTests {
     }
 
     @Test func smallUseDiffersFromNoUse() throws {
-        let uses = try cpuLoad([container("a", cpu: 1), container("b", cpu: 0)]).items.map(\.use)
-        #expect(uses.map(\.shareText) == ["<1%", "0%"] && uses.map(\.amountText) == ["<0.1 cores", "0.0 cores"])
+        let uses = try cpuLoad([container("a", cpu: 5), container("b", cpu: 1), container("c", cpu: 0)]).items.map(\.use)
+        #expect(uses.map(\.shareText) == ["<1%", "<1%", "0%"] && uses.map(\.amountText) == ["<0.1 cores", "<0.1 cores", "0.0 cores"])
     }
 
     @Test func aLimitGivesAWarningFromNinetyPercent() {

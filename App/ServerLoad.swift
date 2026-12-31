@@ -30,7 +30,7 @@ struct ResourceUse: Equatable, Sendable {
 
     fileprivate var amountForOrder: Double {
         switch resource {
-        case .cpu: amount > 0 && amount < 0.05 ? 0.5 : (amount * 10).rounded(.toNearestOrEven)
+        case .cpu: amount > 0 && amount <= 0.05 ? 0.5 : (amount * 10).rounded(.toNearestOrEven)
         case .memory: amount
         }
     }
