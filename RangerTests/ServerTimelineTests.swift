@@ -143,8 +143,38 @@ struct ServerTimelineTests {
     private let sender = ManagedContainer(id: "s", name: "ranger", image: "r", state: "running", isAlertSender: true)
     private let stoppedSender = ManagedContainer(id: "s", name: "ranger", image: "r", state: "exited", isAlertSender: true)
 
-    private func message(_ answer: ServerTimeline?, _ state: TimelineState = .read, inventory: [ManagedContainer]?) -> String? {
-        answer.map { SavedTimeline($0, of: .day, after: nil, at: $0.now) }.reasonForMissingContainers(state: state, inventory: inventory)
+    private func message(_ answer: ServerTimeline?, _ state: TimelineState = .read, of resource: LoadResource = .cpu, age: Double = 0, inventory: [ManagedContainer]?) -> String? {
+        answer.map { SavedTimeline($0, of: .day, after: nil, at: $0.now) }
+            .reasonForMissingContainers(of: resource, until: (answer?.now ?? 0) + age, state: state, inventory: inventory)
+    }
+
+    @Test func anOldFileDoesNotTellWhatTheSenderHas() {
+        let old = answer([0, 300], ["web": [1, 2]]), day = 86_400.0
+        #expect(message(old, .reading, age: day, inventory: [sender]) == "Reading the past load…")
+        #expect(message(old, .unavailable, age: day, inventory: [sender]) == "Ranger has not read the past load of this server.")
+        #expect(message(old, .unavailable, age: day - 200, inventory: [sender]) == nil)
+    }
+
+    @Test func aSenderWithoutMemoryValuesHasAMessageForMemoryOnly() {
+        let stoppedFirst = ServerTimeline.Container(name: "job", percentOfOneCore: use([0, 5]), megabytes: use([0, nil]))
+        let answer = ServerTimeline(now: 700, step: 300, times: [0, 300], server: [:],
+                                    containers: [stoppedFirst, .init(name: "web", percentOfOneCore: use([1, 1]), megabytes: use([nil, nil]))], problem: nil)
+        #expect(message(answer, of: .memory, inventory: [sender]) == "The alert sender has no memory values of the containers.")
+        #expect(message(answer, inventory: [sender]) == nil)
+    }
+
+    @MainActor
+    @Test func aRefreshRepeatsOnlyAFailedRead() async throws {
+        let reader = TimelineReader()
+        reader.retryAfterFailure()
+        #expect(reader.state == .reading && reader.retries == 0)
+        let hostWithoutLogin = Host(id: UUID(), name: "NAS", url: URL(filePath: "/nas"), credentialID: UUID())
+        let reading = Task { await reader.follow(hostWithoutLogin, canRead: true) }
+        while reader.state == .reading { try await Task.sleep(for: .milliseconds(10)) }
+        reading.cancel()
+        await reading.value
+        reader.retryAfterFailure()
+        #expect(reader.retries == 1)
     }
 
     @Test func eachReasonForAMissingHistoryHasAMessage() {

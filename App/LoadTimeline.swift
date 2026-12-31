@@ -50,7 +50,7 @@ struct LoadTimeline: Equatable, Sendable {
             guard from < to else { return nil }
             return Step(start: from, end: to, serverPercent: server.flatMap { Use($0, at: index) }, containers: answer.containers.compactMap { container in
                 guard [container.percentOfOneCore.peak[index], container.megabytes.peak[index]].contains(where: { $0 ?? 0 > 0 }) else { return nil }
-                return Use(resource == .cpu ? container.percentOfOneCore : container.megabytes, at: index, scale: resource.amountPerStoredUnit).map { ContainerUse(name: container.name, use: $0) }
+                return Use(container.use(of: resource), at: index, scale: resource.amountPerStoredUnit).map { ContainerUse(name: container.name, use: $0) }
             })
         }
     }
@@ -126,6 +126,10 @@ struct LoadTimeline: Equatable, Sendable {
     }
 
     private func resourceUse(_ amount: Double) -> ResourceUse { ResourceUse(resource: resource, amount: amount, capacity: capacity) }
+}
+
+extension ServerTimeline.Container {
+    func use(of resource: LoadResource) -> ServerTimeline.Use { resource == .cpu ? percentOfOneCore : megabytes }
 }
 
 private extension LoadTimeline.Use {

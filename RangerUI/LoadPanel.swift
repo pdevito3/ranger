@@ -105,16 +105,14 @@ struct LoadPanel: View {
                     Button("Back to now") { chosenTime = nil }.font(.footnote.weight(.medium)).accessibilityIdentifier("load-now")
                 }
             }
-            if let message = timeline.saved[range].reasonForMissingContainers(state: timeline.state, inventory: snapshot.inventory) {
+            if let message = timeline.saved[range].reasonForMissingContainers(of: chart?.resource ?? selected, until: snapshot.sample.timestamp,
+                                                                              state: timeline.state, inventory: snapshot.inventory) {
                 ZStack(alignment: .topLeading) {
                     // The page must not move under a finger when a message of two lines comes after one of one line.
                     Text("\n").hidden()
                     Text(message).foregroundStyle(.secondary).accessibilityIdentifier("load-message")
                 }
                 .font(.footnote)
-            } else if let chart, !hasChart {
-                // Linux on some small computers does not count the memory of containers.
-                Text("The alert sender has no \(chart.resource == .cpu ? "CPU" : "memory") values of the containers.").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }

@@ -9,7 +9,6 @@ struct HostDetails: View {
     @State private var showingTerminal = false
     @State private var deleting = false
     @State private var timeline = TimelineReader()
-    @State private var timelineRetries = 0
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric private var iconSize: CGFloat = 32
 
@@ -23,7 +22,7 @@ struct HostDetails: View {
     private func timelineSource(_ host: Host) -> TimelineSource {
         let sender = fleet.snapshots[host.id]?.inventory?.runningAlertSender?.id
         return TimelineSource(host: host, sender: sender, canRead: sender != nil && fleet.errors[host.id] == nil && scenePhase != .background,
-                              retries: timelineRetries)
+                              retries: timeline.retries)
     }
 
     var body: some View {
@@ -56,7 +55,7 @@ struct HostDetails: View {
                     let source = timelineSource(host)
                     await timeline.follow(host, canRead: source.canRead)
                 }
-                .onChange(of: editing || fleet.refreshing.contains(host.id)) { _, isBusy in if !isBusy { timelineRetries += 1 } }
+                .onChange(of: editing || fleet.refreshing.contains(host.id)) { _, isBusy in if !isBusy { timeline.retryAfterFailure() } }
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { Task { await fleet.refresh(host) } } label: {
