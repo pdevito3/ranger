@@ -42,6 +42,12 @@ enum ReadingText {
             : date.formatted(.dateTime.month(.abbreviated).day())
     }
 
+    static func moment(_ date: Date, at now: Date, calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        let day = days == 0 ? "Today" : days == 1 ? "Yesterday" : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return day + ", " + date.formatted(date: .omitted, time: .shortened)
+    }
+
     static func cores(_ count: Int) -> String { count == 1 ? "1 Core" : "\(count) Cores" }
 
     static func usedCores(_ amount: Double) -> String {

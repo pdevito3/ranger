@@ -118,4 +118,21 @@ struct ServerLoadTests {
         colors.update(for: loads)
         #expect(Set(["9", "8", "1", "2"].map(colors.choice)).subtracting([.others]).count == 4)
     }
+
+    @Test func pastPeaksDoNotTakeTheColorOfTheContainerThatIsBusyNow() {
+        let past = snapshot([container("backup", cpu: 300, memory: 1e9), container("ml", cpu: 260, memory: 1e9),
+                             container("db", cpu: 5, memory: 9e9), container("web", cpu: 5, memory: 8e9)]).loads
+        func live(importer: Double) -> [ServerLoad] {
+            snapshot([container("importer", cpu: importer, memory: 1e8), container("proxy", cpu: 20, memory: 1e8),
+                      container("db", cpu: 5, memory: 9e9), container("web", cpu: 5, memory: 8e9)]).loads
+        }
+        var colors = ContainerColors()
+        colors.update(for: live(importer: 1) + past)
+        #expect(colors.choice(for: "importer") == .others)
+        colors.update(for: live(importer: 200) + past)
+        #expect(colors.choice(for: "importer") != .others && colors.choice(for: "db") != .others)
+        let before = colors
+        colors.update(for: live(importer: 200) + past)
+        #expect(colors == before)
+    }
 }

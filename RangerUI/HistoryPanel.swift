@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HistoryPanel: View {
     let snapshot: Snapshot
+    let week: SavedTimeline?
     let maximumGap: TimeInterval
     let live: [Reading]?
     let isOffline: Bool
@@ -11,12 +12,13 @@ struct HistoryPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum Range: Hashable {
-        case live, hours(Int)
+        case live, hours(Int), week
 
         var title: String {
             switch self {
             case .live: "Live"
             case .hours(let count): "\(count)h"
+            case .week: TimelineRange.week.rawValue
             }
         }
 
@@ -24,24 +26,9 @@ struct HistoryPanel: View {
             switch self {
             case .live: LiveReadings.window
             case .hours(let count): Double(count) * 3600
+            case .week: TimelineRange.week.seconds
             }
         }
-    }
-
-    /// iOS reports a tap on a segmented control a moment after the segment changes. A SwiftUI `Picker` writes its old selection again when a reading arrives in that moment, and the tap is lost.
-    private struct RangePicker: UIViewRepresentable {
-        let ranges: [Range]
-        let initial: Range
-        let choose: (Range) -> Void
-
-        func makeUIView(context: Context) -> UISegmentedControl {
-            let control = UISegmentedControl(items: ranges.map(\.title))
-            control.selectedSegmentIndex = ranges.firstIndex(of: initial) ?? 0
-            control.addAction(UIAction { [unowned control] _ in choose(ranges[control.selectedSegmentIndex]) }, for: .valueChanged)
-            return control
-        }
-
-        func updateUIView(_ control: UISegmentedControl, context: Context) {}
     }
 
     private static let periods = 240.0
@@ -55,14 +42,14 @@ struct HistoryPanel: View {
     var body: some View {
         let metrics = HistoryMetric.available(in: snapshot.history)
         let metric = selected ?? metrics.first ?? .cpu
-        let ranges = (live == nil ? [] : [Range.live]) + [1, 6, 24].map(Range.hours)
+        let ranges = (live == nil ? [] : [Range.live]) + [1, 6, 24].map(Range.hours) + (week == nil ? [] : [.week])
         let range = chosenRange ?? ranges[0], isLive = range == .live
         let end = snapshot.sample.timestamp, start = end - range.seconds
         let readings = (isLive ? live ?? [] : snapshot.history).filter { (start...end).contains($0.timestamp) }
         let segments = metric.lines.flatMap { line in
-            readings.segments(maximumGap: isLive ? LiveReadings.maximumGap : maximumGap, value: line.value).enumerated().map { index, points in
-                Segment(id: "\(line.name) \(index)", line: line.name, points: points.extremes(every: range.seconds / Self.periods))
-            }
+            let segments = range == .week ? week?.segments(of: line, from: start, to: end) ?? []
+                : readings.segments(maximumGap: isLive ? LiveReadings.maximumGap : maximumGap, value: line.value).map { $0.extremes(every: range.seconds / Self.periods) }
+            return segments.enumerated().map { Segment(id: "\(line.name) \($0)", line: line.name, points: $1) }
         }
         VStack(alignment: .leading, spacing: 14) {
             ViewThatFits(in: .horizontal) {
@@ -78,7 +65,7 @@ struct HistoryPanel: View {
             }
             .contentMargins(.horizontal, 16, for: .scrollContent)
             VStack(alignment: .leading, spacing: 14) {
-                RangePicker(ranges: ranges, initial: range) { chosenRange = $0 }
+                RangePicker(ranges: ranges, initial: range, identifier: "history-range", title: \.title) { chosenRange = $0 }.id(ranges)
                 if isLive, readings.count < 2 {
                     message(isOffline ? "The server is offline." : "Waiting for live readings.")
                 } else if segments.isEmpty {
@@ -115,6 +102,11 @@ struct HistoryPanel: View {
             ForEach(segment.points, id: \.timestamp) { point in
                 let time = PlottableValue.value("Time", Date(timeIntervalSince1970: point.timestamp))
                 let value = PlottableValue.value(metric.rawValue, point.value)
+                if let peak = point.peak {
+                    let peak = PlottableValue.value("Peak", peak)
+                    AreaMark(x: time, yStart: value, yEnd: peak, series: .value("Segment", segment.id)).opacity(0.25)
+                    LineMark(x: time, y: peak, series: .value("Segment", "Peak " + segment.id)).lineStyle(StrokeStyle(lineWidth: 1)).opacity(0.5)
+                }
                 if segment.points.count == 1 {
                     PointMark(x: time, y: value).symbolSize(20)
                 } else {
@@ -144,10 +136,7 @@ struct HistoryPanel: View {
                     }
                 }
             } else {
-                AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in
-                    AxisGridLine()
-                    AxisValueLabel(format: .dateTime.hour().minute())
-                }
+                timeAxis(over: end - start, hasLargeText: typeSize.isAccessibilitySize)
             }
         }
         .chartYAxis {

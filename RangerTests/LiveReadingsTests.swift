@@ -36,7 +36,7 @@ struct LiveReadingsTests {
     @MainActor
     @Test func aReadingThatArrivesDuringATapKeepsTheNewRange() throws {
         func panel(at time: Double) -> HistoryPanel {
-            HistoryPanel(snapshot: snapshot(at: time), maximumGap: LiveReadings.maximumGap, live: [], isOffline: false)
+            HistoryPanel(snapshot: snapshot(at: time), week: nil, maximumGap: LiveReadings.maximumGap, live: [], isOffline: false)
         }
         func control(in view: UIView) -> UISegmentedControl? {
             view as? UISegmentedControl ?? view.subviews.lazy.compactMap(control).first

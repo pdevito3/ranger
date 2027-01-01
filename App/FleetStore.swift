@@ -119,7 +119,9 @@ final class FleetStore: ObservableObject {
         let id = host.id
         histories[id] = nil
         historyWarnings[id] = nil
-        if host.isSSH { try? FileManager.default.removeItem(at: Self.historyFile(host)) }
+        if host.isSSH {
+            for file in [Self.historyFile(host)] + TimelineRange.allCases.map({ SavedTimeline.file(of: host, $0) }) { try? FileManager.default.removeItem(at: file) }
+        }
         defaults.removeObject(forKey: "terminal." + id.uuidString)
         snapshots[id] = nil
         liveReadings[id] = nil

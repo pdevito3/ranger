@@ -36,6 +36,24 @@ enum AlertSender {
 
     static func history(after time: TimeInterval) throws -> String { try ask("history", ["after": time]) }
 
+    struct TimelineRequest: Encodable, Equatable {
+        let seconds: Int
+        let step: Int
+    }
+
+    static let outdated = RangerError("Update the alert sender on this server to see what used it in the past.")
+    static let largestTimeline = 4 * 1024 * 1024
+
+    static func timeline(_ request: TimelineRequest) throws -> String { try ask("timeline", request) }
+
+    static func timeline(in output: String) throws -> ServerTimeline {
+        do {
+            return try answer(in: output)
+        } catch let error as RangerError where error.errorDescription?.hasPrefix("Usage: ranger_monitor.py") == true {
+            throw outdated
+        }
+    }
+
     private static func ask(_ command: String, _ request: some Encodable) throws -> String {
         """
         \(script)

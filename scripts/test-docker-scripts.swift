@@ -193,6 +193,19 @@ enum DockerScriptChecks {
                 expect(calls.last, "exec \(sender) python /app/ranger_monitor.py history \(Data(#"{"after":70.25}"#.utf8).base64EncodedString())",
                        "\(shell) request for stored readings")
             }
+            let refused = #"{"now":9,"step":300,"times":[0],"server":{},"containers":[],"problem":"refused"}"#
+            for (cases, problem, failure) in [("exec*) echo '\(refused)' ;;", "refused", nil),
+                                              ("exec*) echo 'Usage: ranger_monitor.py [register]' >&2; exit 1 ;;", nil, AlertSender.outdated.errorDescription)] {
+                let docker = try FakeDocker("ps*) echo \(sender) ;;\n" + cases)
+                defer { try? FileManager.default.removeItem(at: docker.root) }
+                let (output, calls) = try docker.run(AlertSender.timeline(.init(seconds: 604_800, step: 1_800)), in: shell)
+                let timeline = Result { try AlertSender.timeline(in: output) }
+                expect(try? timeline.get().problem, problem, "\(shell) timeline")
+                if case .failure(let error) = timeline { expect(error.localizedDescription, failure, "\(shell) sender without a timeline") }
+                let request = calls.last?.split(separator: " ").last.flatMap { Data(base64Encoded: String($0)) }
+                expect(calls.last?.hasPrefix("exec \(sender) python /app/ranger_monitor.py timeline "), true, "\(shell) command for the timeline")
+                expect(request.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Int] }, ["seconds": 604_800, "step": 1_800], "\(shell) request for the timeline")
+            }
             let stopped = try FakeDocker("ps*) ;;")
             defer { try? FileManager.default.removeItem(at: stopped.root) }
             expect(reason(Result { try AlertSender.answer(in: stopped.run(AlertSender.register(phone), in: shell).output) }),

@@ -7,6 +7,7 @@ import NIOSSH
 enum SSHConnection {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
+    static let usualLimit = 512 * 1024
     static let timedOut = RangerError("The SSH request timed out.")
     static let tooLarge = RangerError("The SSH response exceeded the size limit.")
     static let notConfirmed = RangerError("The SSH server did not confirm the command completed successfully.")
@@ -68,10 +69,11 @@ enum SSHConnection {
         }
     }
 
-    static func run(_ command: String, url: URL, password: String, fingerprint: String, timeout: TimeAmount = .seconds(30)) async throws -> String {
+    static func run(_ command: String, url: URL, password: String, fingerprint: String, timeout: TimeAmount = .seconds(30),
+                    limit: Int = usualLimit) async throws -> String {
         try await withSession(url: url, password: password, fingerprint: fingerprint, timeout: timeout) { child, result in
             child.eventLoop.makeCompletedFuture {
-                try child.pipeline.syncOperations.addHandler(SSHOutput(command: command, result: result))
+                try child.pipeline.syncOperations.addHandler(SSHOutput(command: command, limit: limit, result: result))
             }
         }
     }
@@ -254,13 +256,15 @@ private final class SSHFailureHandler<T: Sendable>: ChannelInboundHandler {
 private final class SSHOutput: ChannelInboundHandler {
     typealias InboundIn = SSHChannelData
     private let command: String
+    private let limit: Int
     private let result: EventLoopPromise<String>
     private var output = Data()
     private var byteCount = 0
     private var exitStatus: Int?
 
-    init(command: String, result: EventLoopPromise<String>) {
+    init(command: String, limit: Int, result: EventLoopPromise<String>) {
         self.command = command
+        self.limit = limit
         self.result = result
     }
 
@@ -273,7 +277,7 @@ private final class SSHOutput: ChannelInboundHandler {
         let message = unwrapInboundIn(data)
         guard case .byteBuffer(let buffer) = message.data else { return }
         byteCount += buffer.readableBytes
-        guard byteCount <= 512 * 1024 else {
+        guard byteCount <= limit else {
             result.fail(SSHConnection.tooLarge)
             return
         }

@@ -8,7 +8,22 @@ struct HostDetails: View {
     @State private var browsingFiles = false
     @State private var showingTerminal = false
     @State private var deleting = false
+    @State private var timeline = TimelineReader()
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric private var iconSize: CGFloat = 32
+
+    private struct TimelineSource: Equatable {
+        let host: Host
+        let sender: String?
+        let canRead: Bool
+        let retries: Int
+    }
+
+    private func timelineSource(_ host: Host) -> TimelineSource {
+        let sender = fleet.snapshots[host.id]?.inventory?.runningAlertSender?.id
+        return TimelineSource(host: host, sender: sender, canRead: sender != nil && fleet.errors[host.id] == nil && scenePhase != .background,
+                              retries: timeline.retries)
+    }
 
     var body: some View {
         Group {
@@ -18,8 +33,8 @@ struct HostDetails: View {
                         ServerCard(host: host)
                         notices(host)
                         if let snapshot = fleet.snapshots[host.id] {
-                            LoadPanel(hostID: host.id, loads: snapshot.loads).opacity(fleet.health(of: host).readingOpacity)
-                            HistoryPanel(snapshot: snapshot, maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow,
+                            LoadPanel(hostID: host.id, snapshot: snapshot, timeline: timeline, currentOpacity: fleet.health(of: host).readingOpacity)
+                            HistoryPanel(snapshot: snapshot, week: timeline.saved[.week], maximumGap: host.isSSH ? LocalHistory.maximumGap : snapshot.sample.freshnessWindow,
                                          live: host.isSSH ? fleet.liveReadings[host.id]?.readings ?? [] : nil,
                                          isOffline: fleet.errors[host.id] != nil)
                         }
@@ -36,6 +51,11 @@ struct HostDetails: View {
                 .navigationTitle(host.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .pullToRefresh { await fleet.refresh(host) }
+                .task(id: timelineSource(host)) {
+                    let source = timelineSource(host)
+                    await timeline.follow(host, canRead: source.canRead)
+                }
+                .onChange(of: editing || fleet.refreshing.contains(host.id)) { _, isBusy in if !isBusy { timeline.retryAfterFailure() } }
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { Task { await fleet.refresh(host) } } label: {

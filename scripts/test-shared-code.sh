@@ -8,7 +8,7 @@ swiftc Shared/Models.swift Shared/LocalHistory.swift Shared/Health.swift Shared/
 swiftc Shared/Models.swift Shared/SSHProbe.swift Shared/Health.swift Shared/WidgetHostSummary.swift scripts/test-sample-script.swift -o "$work/check-script"
 "$work/check-script"
 swiftc Shared/Models.swift Shared/SSHProbe.swift App/ContainerCommand.swift App/DockerLock.swift App/DockerSystem.swift App/DockerCleanup.swift \
-    App/AlertSender.swift Shared/LocalHistory.swift Shared/Health.swift Shared/ReadingText.swift Shared/WidgetHostSummary.swift scripts/test-docker-scripts.swift -o "$work/check-docker"
+    App/AlertSender.swift App/ServerTimeline.swift Shared/LocalHistory.swift Shared/Health.swift Shared/ReadingText.swift Shared/WidgetHostSummary.swift scripts/test-docker-scripts.swift -o "$work/check-docker"
 "$work/check-docker"
 swiftc Shared/Models.swift Shared/SSHProbe.swift App/ContainerLogs.swift App/ContainerCommand.swift App/DockerLock.swift Shared/Health.swift \
     Shared/WidgetHostSummary.swift scripts/test-log-script.swift -o "$work/check-logs"
