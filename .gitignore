@@ -5,3 +5,8 @@ __pycache__/
 *.xcresult
 
 /inspiration/
+
+/build/
+/fastlane/.env
+/fastlane/README.md
+/fastlane/report.xml

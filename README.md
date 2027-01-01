@@ -116,6 +116,19 @@ Existing HTTPS collector entries continue to work. A collector does not send upt
 
 Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. A device build needs an Apple Developer team with the Push Notifications capability. For this build, set your development team and `RANGER_BUNDLE_IDENTIFIER` in project.yml and regenerate the project with XcodeGen.
 
+### TestFlight
+
+`bundle exec fastlane beta` builds Ranger on a Mac and uploads it to TestFlight. The app record for `com.paul.ranger` must exist in App Store Connect, and the keychain must have an Apple Distribution certificate. `bundle exec fastlane build` makes `build/Ranger.ipa` and uploads nothing.
+
+Put these values in `fastlane/.env`, which Git ignores:
+
+```sh
+APP_STORE_CONNECT_API_KEY_KEY_ID=<key ID>
+APP_STORE_CONNECT_API_KEY_ISSUER_ID=<issuer ID>
+APP_STORE_CONNECT_API_KEY_KEY_FILEPATH=<full path of the .p8 file>
+RANGER_TEAM_ID=<team ID>
+```
+
 Run `python3 -m unittest discover -s Monitor -v` for the optional collector, and `python3 scripts/test-monitor-docker.py` to check its container alerts against a separate Docker daemon. `python3 scripts/test-compose-docker.py` runs the scripts for Compose projects over SSH against a separate Docker daemon, with several shells. It needs Docker and `swiftc`. With Xcode and uv installed, run `scripts/test-shared-code.sh` to check the local history and the server scripts on the Mac. Run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the unit, SSH, SFTP and collector integration tests in the simulator. The script starts disposable loopback services and generates a new SSH host key for each run. If Docker runs on the Mac, the test of the Compose projects uses a separate Docker daemon in a container. Without Docker, the SSH test server imitates one.
 
 On GitHub, two jobs divide the simulator tests. The first job runs the tests in `LONG_TESTS` of `.github/workflows/ci.yml`, and the second job runs all other tests, so a new test needs no change there. If only UI tests fail, `scripts/test-monitor-ui-ci.sh` runs them one more time with new services and an erased simulator. A test that passes only then shows as a warning and in the job summary. The artifact `simulator-results-...` has the result bundle and the logs of the services for each attempt.

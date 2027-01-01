@@ -39,6 +39,7 @@ targets:
       path: Config/App.plist
       properties:
         CFBundleDisplayName: Ranger
+        ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}

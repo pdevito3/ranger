@@ -1,0 +1,39 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Build Ranger and upload it to TestFlight"
+  lane :beta do
+    build
+    upload_to_testflight(ipa: "build/Ranger.ipa", skip_waiting_for_build_processing: true)
+  end
+
+  desc "Build a signed Ranger.ipa for App Store Connect, without an upload"
+  lane :build do
+    # The repository is public, so the key and the team come from fastlane/.env.
+    app_store_connect_api_key
+    team = ENV.fetch("RANGER_TEAM_ID")
+
+    # The export cannot use the API key, so each bundle needs its profile before it.
+    profiles = %w[com.paul.ranger com.paul.ranger.widget com.paul.ranger.notify].to_h do |id|
+      get_provisioning_profile(app_identifier: id, output_path: "build")
+      [id, lane_context[SharedValues::SIGH_NAME]]
+    end
+
+    build_app(
+      project: "Ranger.xcodeproj",
+      scheme: "Ranger",
+      output_directory: "build",
+      output_name: "Ranger.ipa",
+      # App Store Connect refuses a build number that it already has.
+      xcargs: { DEVELOPMENT_TEAM: team, CURRENT_PROJECT_VERSION: Time.now.utc.strftime("%Y%m%d%H%M") },
+      export_options: {
+        method: "app-store-connect",
+        teamID: team,
+        signingStyle: "manual",
+        # Xcode can otherwise replace the build number.
+        manageAppVersionAndBuildNumber: false,
+        provisioningProfiles: profiles
+      }
+    )
+  end
+end
