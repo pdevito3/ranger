@@ -119,8 +119,8 @@ final class RangerUITests: XCTestCase {
 
     @MainActor
     private func scroll(to identifier: String, in app: XCUIApplication) {
-        let element = app.descendants(matching: .any)[identifier].firstMatch
-        for _ in 0..<8 where !element.isHittable || element.frame.maxY > app.tabBars.firstMatch.frame.minY {
+        let element = app.descendants(matching: .any)[identifier].firstMatch, title = app.navigationBars.firstMatch
+        for _ in 0..<8 where !element.isHittable || element.frame.maxY > app.tabBars.firstMatch.frame.minY || title.exists && element.frame.minY < title.frame.maxY {
             let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             let isAbove = element.exists && element.frame.midY < app.frame.midY
             middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: isAbove ? 200 : -200)))
@@ -884,6 +884,7 @@ final class RangerUITests: XCTestCase {
         point(18).tap()
         XCTAssertTrue(time.label.contains(try! Regex("^[A-Z][a-z]{2}, [A-Z][a-z]{2} [0-9]+, ")), time.label)
         XCTAssertTrue(app.descendants(matching: .any)["load-old-importer"].firstMatch.exists, "A removed container stays in the past")
+        scroll(to: "load-bar-Memory", in: app)
         app.buttons["load-bar-Memory"].tap()
         expectGreatest("photos-web")
         capture("Memory of a week")
