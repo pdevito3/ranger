@@ -118,7 +118,7 @@ struct ServerLoad: Equatable, Sendable {
         let shrinkToServer = sum > end ? end / sum : 1
         let scale = shrinkToServer / 100
         let others = shares.filter { $0.color == .others }.map(\.percent).reduce(0, +)
-        let outside = shares.isEmpty || serverPercent == nil ? 0 : max(end - sum, 0)
+        let outside = serverPercent == nil ? 0 : max(end - sum, 0)
         return shares.filter { $0.color != .others }.map { BarPart(color: $0.color, fractionOfServer: $0.percent * scale) }
             + [BarPart(color: .others, fractionOfServer: others * scale), BarPart(color: .outside, fractionOfServer: outside / 100)]
     }

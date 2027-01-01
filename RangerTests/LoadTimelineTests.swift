@@ -63,6 +63,7 @@ struct LoadTimelineTests {
             let load = timeline.load(at: time, containers: [])
             #expect(load.items.isEmpty && load.outside == nil)
         }
+        #expect(timeline.load(at: age(1.5), containers: []).bar(ContainerColors()).last == .init(color: .outside, fractionOfServer: 0.2))
         #expect(timeline.load(at: age(3.5), containers: []).spoken == "No reading")
     }
 
