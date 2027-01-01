@@ -118,7 +118,14 @@ Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. A device
 
 ### TestFlight
 
-`bundle exec fastlane beta` builds Ranger on a Mac and uploads it to TestFlight. The app record for `com.paul.ranger` must exist in App Store Connect, and the keychain must have an Apple Distribution certificate. `bundle exec fastlane build` makes `build/Ranger.ipa` and uploads nothing.
+Run `bundle install` once. Then `bundle exec fastlane beta` builds Ranger on a Mac and uploads it to TestFlight. `bundle exec fastlane build` makes `build/Ranger.ipa` and uploads nothing.
+
+Before the first upload, these items must exist:
+
+- The app record for `com.paul.ranger` in App Store Connect.
+- The App IDs `com.paul.ranger.widget` and `com.paul.ranger.notify` in the Apple developer portal.
+- An Apple Development and an Apple Distribution certificate in the keychain, and the development profiles that Xcode makes for a device build.
+- An App Store Connect API key that can create profiles.
 
 Put these values in `fastlane/.env`, which Git ignores:
 

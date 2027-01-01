@@ -13,7 +13,7 @@ platform :ios do
     app_store_connect_api_key
     team = ENV.fetch("RANGER_TEAM_ID")
 
-    # The export cannot use the API key, so each bundle needs its profile before it.
+    # fastlane does not give the API key to the export, so each bundle needs its profile before it.
     profiles = %w[com.paul.ranger com.paul.ranger.widget com.paul.ranger.notify].to_h do |id|
       get_provisioning_profile(app_identifier: id, output_path: "build")
       [id, lane_context[SharedValues::SIGH_NAME]]
@@ -27,7 +27,7 @@ platform :ios do
       # App Store Connect refuses a build number that it already has.
       xcargs: { DEVELOPMENT_TEAM: team, CURRENT_PROJECT_VERSION: Time.now.utc.strftime("%Y%m%d%H%M") },
       export_options: {
-        method: "app-store-connect",
+        method: "app-store",
         teamID: team,
         signingStyle: "manual",
         # Xcode can otherwise replace the build number.

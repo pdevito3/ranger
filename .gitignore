@@ -7,6 +7,7 @@ __pycache__/
 /inspiration/
 
 /build/
-/fastlane/.env
+/fastlane/.env*
+*.p8
 /fastlane/README.md
 /fastlane/report.xml
