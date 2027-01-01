@@ -35,7 +35,7 @@ struct LoadTimeline: Equatable, Sendable {
     let end: TimeInterval
     let steps: [Step]
 
-    var hasContainers: Bool { steps.contains { !$0.containers.isEmpty } }
+    var hasContainers: Bool { steps.contains { $0.containers.contains { $0.use.peak > 0 } } }
 
     init?(of resource: LoadResource, in saved: SavedTimeline, on system: SystemInfo, until end: TimeInterval) {
         guard let capacity = system.capacity(of: resource) else { return nil }

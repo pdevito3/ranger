@@ -49,6 +49,11 @@ struct LoadTimelineTests {
         #expect(try timeline(saved).load(at: age(1.5), containers: []).items.map(\.name) == ["job", "idle"])
     }
 
+    @Test func aStoppedContainerIsNoMemoryValueOfASenderThatDoesNotCountMemory() throws {
+        let saved = saved([2, 1], [container("job", cpu: [30, 50], memory: [0, nil]), container("web", cpu: [20, 20], memory: [nil, nil])])
+        #expect(try !timeline(saved, of: .memory).hasContainers && timeline(saved).hasContainers)
+    }
+
     @Test func aGapAndUnknownContainersAreNotZero() throws {
         let timeline = try timeline(saved([6, 5, 3, 2, 1], [container("web", cpu: [40, 40, 40, nil, 40])], cpu: [20, 20, 20, 20, 20]))
         let layers = timeline.layers(ContainerColors())
