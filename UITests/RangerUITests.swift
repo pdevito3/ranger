@@ -215,23 +215,6 @@ final class RangerUITests: XCTestCase {
         app.buttons["reports"].tap()
         XCTAssertTrue(app.buttons["Parent folder"].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
-        open("open-terminal", in: app)
-        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 15))
-        let command = app.textFields["Command"]
-        fill(command, "cd reports\n")
-        fill(command, "pwd\n")
-        let output = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "/fixture/home/reports")).firstMatch
-        XCTAssertTrue(output.waitForExistence(timeout: 10))
-        capture("Interactive SSH shell")
-        app.buttons["Use concealed input"].tap()
-        let concealed = app.secureTextFields["Concealed input"]
-        XCTAssertTrue(concealed.waitForExistence(timeout: 5))
-        fill(concealed, "discard")
-        app.buttons["Use visible input"].tap()
-        XCTAssertEqual(command.value as? String, command.placeholderValue)
-        fill(command, "exit\n")
-        XCTAssertTrue(app.staticTexts["Disconnected"].waitForExistence(timeout: 10))
-        app.buttons["Done"].tap()
         app.buttons["Server options"].tap()
         app.buttons["Edit server"].tap()
         let replaceKey = app.switches["Replace trusted host key"]
@@ -254,6 +237,181 @@ final class RangerUITests: XCTestCase {
         XCTAssertTrue(temperature.waitForExistence(timeout: 15))
         removeServer(in: app)
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testTerminalOfAServer() throws {
+        continueAfterFailure = false
+        let record = URL(filePath: try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_FIXTURE"])).appending(path: "terminal.jsonl")
+        func values(_ event: String) -> [Any] {
+            ((try? String(contentsOf: record, encoding: .utf8)) ?? "").split(separator: "\n").compactMap {
+                let row = try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any]
+                return row?.first as? String == event ? row?.last : nil
+            }
+        }
+        func input() -> String { values("input").compactMap { $0 as? String }.joined() }
+        var checkedInput = ""
+        func expectInput(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+            checkedInput += expected
+            for _ in 0..<50 where input().count < checkedInput.count { Thread.sleep(forTimeInterval: 0.2) }
+            XCTAssertEqual(String(input().suffix(expected.count + 10)), String(checkedInput.suffix(expected.count + 10)), file: file, line: line)
+            checkedInput = input()
+        }
+        let app = XCUIApplication()
+        let name = addDockerServer(in: app, label: "Terminal")
+        func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
+        func key(_ name: String) -> XCUIElement { element("key-" + name) }
+        let status = app.staticTexts["terminal-status"], end = app.staticTexts["terminal-end-reason"]
+        func waitForShell() {
+            let isConnected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'ranger@127.0.0.1'"), object: status)
+            XCTAssertEqual(XCTWaiter.wait(for: [isConnected], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        }
+        func openTerminal() {
+            open("server-card-" + name, in: app)
+            open("open-terminal", in: app)
+            waitForShell()
+            checkedInput = input()
+        }
+        func showPage(_ page: String, left: Bool) {
+            let bar = app.buttons["terminal-keyboard"].frame, start = CGVector(dx: left ? bar.minX - 60 : 60, dy: bar.midY)
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(start)
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: left ? -180 : 180, dy: 0)))
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'terminal-key-page' AND label BEGINSWITH %@", page))
+                .firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        }
+        func tapInEditor(_ identifier: String, velocity: XCUIGestureVelocity = .slow) {
+            XCTAssertTrue(app.navigationBars["Key bar"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "The keyboard must not type in the terminal behind the editor")
+            // A row that the list loaded outside the screen has no frame, and isHittable then fails the test.
+            func isVisible() -> Bool { element(identifier).exists && !element(identifier).frame.isEmpty && element(identifier).isHittable }
+            for _ in 0..<12 where !isVisible() { app.swipeUp(velocity: velocity) }
+            element(identifier).tap()
+        }
+
+        openTerminal()
+        let start = try XCTUnwrap(values("start").last as? [Any])
+        XCTAssertEqual(start.first as? String, "xterm-256color")
+        XCTAssertGreaterThan(start[1] as? Int ?? 0, 40)
+        app.typeText("ls\n")
+        expectInput("ls\r")
+        key("ctrl").tap()
+        XCTAssertEqual(key("ctrl").value as? String, "On for the next key")
+        app.typeText("aa")
+        expectInput("\u{1}a")
+        XCTAssertEqual(key("ctrl").value as? String, "Off")
+        key("ctrl").press(forDuration: 1)
+        XCTAssertEqual(key("ctrl").value as? String, "Locked")
+        app.typeText("ab")
+        key("tab").tap()
+        app.typeText("e")
+        key("ctrl").tap()
+        app.typeText("e")
+        expectInput("\u{1}\u{2}\t\u{5}e")
+        key("arrows").tap()
+        app.buttons["arrow-up"].tap()
+        key("ctrl").tap()
+        app.buttons["arrow-left"].tap()
+        app.buttons["arrow-right"].tap()
+        expectInput("\u{1B}[A\u{1B}[1;5D\u{1B}[C")
+        capture("Arrow pad of the terminal")
+        key("arrows").tap()
+        showPage("Page 2 of", left: true)
+        key("alt").tap()
+        app.typeText("bb")
+        key("^C").tap()
+        expectInput("\u{1B}bb\u{3}")
+        key("alt").tap()
+        showPage("Page 1 of", left: false)
+        key("ctrl").tap()
+        app.typeText("ab")
+        expectInput("\u{1B}\u{1}b")
+        app.typeText("\n")
+        expectInput("\r")
+
+        app.typeText("clipboard\nls\n")
+        expectInput("clipboard\rls\r")
+
+        app.buttons["terminal-compose"].tap()
+        let message = app.textViews["terminal-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        message.typeText("echo \"it's\" -- two")
+        // typeText does not use the shortcuts of the keyboard, and one of them makes a period from two spaces.
+        let introduction = app.keyboards.buttons["Continue"]
+        if introduction.exists { introduction.tap() }
+        for _ in 0..<2 { app.keys["space"].tap() }
+        message.typeText("spaces...\nsecond line")
+        capture("Message for the terminal")
+        app.buttons["terminal-send"].tap()
+        expectInput("echo \"it's\" -- two  spaces...\rsecond line\r")
+        XCTAssertEqual(message.value as? String, "")
+        element("terminal").tap()
+        app.buttons["terminal-keyboard"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["terminal-keyboard"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["terminal-compose"].tap()
+
+        for _ in 0..<2 {
+            app.buttons["terminal-options"].tap()
+            app.buttons["terminal-edit-keys"].tap()
+            tapInEditor("add-custom")
+            fill(app.textFields["custom-label"], "up")
+            fill(app.textViews["custom-text"], "docker ps\nls")
+            app.buttons["custom-add"].tap()
+            XCTAssertTrue(app.navigationBars["Key bar"].waitForExistence(timeout: 5))
+            app.buttons["Done"].tap()
+        }
+        XCTAssertEqual(app.buttons.matching(identifier: "key-up").count, 2, "Two equal keys are two keys")
+        key("up").tap()
+        expectInput("docker ps\rls\r")
+        capture("Terminal with custom keys")
+        app.buttons["terminal-close"].tap()
+        app.terminate()
+        app.launch()
+        openTerminal()
+        key("up").tap()
+        expectInput("docker ps\rls\r")
+        app.buttons["terminal-options"].tap()
+        app.buttons["terminal-edit-keys"].tap()
+        tapInEditor("reset-keys", velocity: .default)
+        app.buttons["Reset"].firstMatch.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(key("esc").waitForExistence(timeout: 5))
+        XCTAssertFalse(key("up").exists)
+
+        app.typeText("flood\n")
+        expectInput("flood\r")
+        for _ in 0..<50 where values("flood").count < 20 { Thread.sleep(forTimeInterval: 0.2) }
+        key("ctrl").tap()
+        app.typeText("c")
+        app.typeText("ls\n")
+        expectInput("\u{3}ls\r")
+        let count = values("flood").count
+        XCTAssertGreaterThanOrEqual(count, 20)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(values("flood").count, count, "Ctrl+C must stop the output")
+
+        app.typeText("slow\ndrop\n")
+        XCTAssertTrue(end.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(end.label, "The connection to the server was lost.")
+        XCTAssertFalse(app.buttons["terminal-compose"].isEnabled)
+        capture("Terminal without a connection")
+        let shells = values("start").count
+        app.buttons["terminal-reconnect"].tap()
+        app.buttons["terminal-options"].tap()
+        app.buttons["terminal-edit-keys"].tap()
+        XCTAssertTrue(app.navigationBars["Key bar"].waitForExistence(timeout: 5))
+        for _ in 0..<100 where values("start").count == shells { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "A new shell must not take the keyboard from the editor")
+        app.buttons["Done"].tap()
+        waitForShell()
+        checkedInput = input()
+        app.typeText("exit\n")
+        XCTAssertTrue(end.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(end.label, "The session ended.")
+        app.buttons["terminal-close"].tap()
+        removeServer(in: app)
     }
 
     @MainActor

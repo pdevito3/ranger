@@ -69,10 +69,8 @@ struct HostDetails: View {
                 }
                 .sheet(isPresented: $editing) { HostEditor(host: host) }
                 .sheet(isPresented: $browsingFiles) { SFTPBrowser(host: host) }
-                .sheet(isPresented: $showingTerminal) {
-                    if host.isSSH { SSHShellPanel(host: host) }
-                    else { TerminalPanel(host: host) }
-                }
+                .sheet(isPresented: host.isSSH ? .constant(false) : $showingTerminal) { TerminalPanel(host: host) }
+                .fullScreenCover(isPresented: host.isSSH ? $showingTerminal : .constant(false)) { TerminalPage(host: host) }
                 .confirmationDialog("Remove \(host.name) from this device?", isPresented: $deleting, titleVisibility: .visible) {
                     Button("Remove server", role: .destructive) {
                         fleet.remove(host)

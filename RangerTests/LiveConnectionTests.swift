@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import Ranger
 
@@ -230,5 +231,53 @@ final class LiveConnectionTests: XCTestCase {
         XCTAssertGreaterThan(steps.count, 190)
         XCTAssertEqual(steps, Array(Set(steps)).sorted())
         XCTAssertEqual(logs.lines.map(\.time), Array(Set(logs.lines.map(\.time))).sorted())
+    }
+
+    private func terminalHost() throws -> Host {
+        let pin = try XCTUnwrap(ProcessInfo.processInfo.environment["RANGER_SSH_FINGERPRINT"])
+        let host = try Host.ssh(id: UUID(), name: "Fixture", address: "127.0.0.1", username: "ranger", port: 18766, fingerprint: pin, controlsEnabled: false)
+        try Credentials.save("simulator-only", for: host.credentialKey)
+        return host
+    }
+
+    func testTheServerWaitsUntilTheTerminalReadItsOutput() async throws {
+        let host = try terminalHost(), link = TerminalLink(), gate = DispatchSemaphore(value: 0), output = OSAllocatedUnfairLock(initialState: [UInt8]())
+        defer { Credentials.remove(host.credentialKey) }
+        func written() throws -> Int { try String(contentsOf: fixtureFile("terminal.jsonl"), encoding: .utf8).components(separatedBy: "[\"flood\"").count }
+        let before = (try? written()) ?? 0
+        let session = Task {
+            try await link.run(host: host) { link.send(Array("flood\r".utf8)[...]) } receive: { bytes in
+                if output.withLock(\.count) > 1_000 { gate.wait(); gate.signal() }
+                output.withLock { $0 += bytes }
+            }
+        }
+        await wait { ((try? written()) ?? 0) > before }
+        var last = -1
+        for _ in 0..<20 where try written() != last {
+            last = try written()
+            try await Task.sleep(for: .seconds(2))
+        }
+        XCTAssertEqual(try written(), last, "The server must stop while the terminal is busy")
+
+        gate.signal()
+        link.send([3])
+        try await Task.sleep(for: .seconds(1))
+        link.send(Array("exit\r".utf8)[...])
+        try await session.value
+        let numbers = String(decoding: output.withLock { $0 }, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { Int($0) }
+        XCTAssertGreaterThan(numbers.count, 10_000)
+        XCTAssertEqual(numbers, Array(0..<numbers.count))
+    }
+
+    func testALostConnectionIsNotTheEndOfTheShell() async throws {
+        let host = try terminalHost()
+        defer { Credentials.remove(host.credentialKey) }
+        for (command, expected) in [("exit", nil), ("drop", SSHConnection.connectionLost)] {
+            let link = TerminalLink()
+            do {
+                try await link.run(host: host) { link.send(Array("\(command)\r".utf8)[...]) } receive: { _ in }
+                XCTAssertNil(expected)
+            } catch { XCTAssertEqual(error as? RangerError, expected) }
+        }
     }
 }

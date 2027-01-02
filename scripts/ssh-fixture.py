@@ -556,23 +556,69 @@ class SimulatorServer(asyncssh.SSHServer):
     def password_auth_supported(self):
         return True
 
-    def validate_password(self, username, password):
+    login_delay = 0
+
+    async def validate_password(self, username, password):
+        await asyncio.sleep(SimulatorServer.login_delay)
         return username in SYSTEMS and password == "simulator-only"
+
+
+def record(event, value):
+    with (WORK / "terminal.jsonl").open("a") as file:
+        file.write(json.dumps([event, value]) + "\n")
+
+
+async def flood(process):
+    for start in itertools.count(0, 10_000):
+        process.stdout.write("".join(f"{number}\r\n" for number in range(start, start + 10_000)))
+        await process.stdout.drain()
+        record("flood", start)
+
+
+async def shell(process):
+    process.channel.set_line_mode(False)
+    SimulatorServer.login_delay = 0
+    record("start", [process.get_terminal_type(), *process.get_terminal_size()[:2]])
+    process.stdout.write("fixture$ ")
+    line, output = "", None
+    while True:
+        try:
+            text = await process.stdin.read(4096)
+        except asyncssh.TerminalSizeChanged as change:
+            record("size", [change.width, change.height])
+            continue
+        if not text:
+            return
+        record("input", text)
+        for letter in text:
+            if letter == "\x03" and output:
+                output.cancel()
+                output = None
+                process.stdout.write("^C\r\nfixture$ ")
+            elif letter != "\r":
+                line += letter
+                process.stdout.write(letter if letter.isprintable() else "^" + chr(ord(letter) + 64))
+            else:
+                command, line = line, ""
+                process.stdout.write("\r\n")
+                if command == "flood":
+                    output = asyncio.create_task(flood(process))
+                    continue
+                if command == "clipboard":
+                    process.stdout.write("\x1b]52;c;?\x07")
+                elif command == "slow":
+                    SimulatorServer.login_delay = 8
+                elif command == "drop":
+                    process.get_extra_info("connection").abort()
+                elif command == "exit":
+                    process.exit(0)
+                    return
+                process.stdout.write("fixture$ ")
 
 
 async def handle(process):
     if process.command is None:
-        directory = "/fixture/home"
-        process.stdout.write("Fixture shell ready\n")
-        async for line in process.stdin:
-            command = line.strip()
-            if command == "pwd":
-                process.stdout.write(directory + "\n")
-            elif command == "cd reports":
-                directory += "/reports"
-            elif command == "exit":
-                break
-        process.exit(0)
+        await shell(process)
         return
     docker = DOCKERS[process.get_extra_info("username")]
     action = re.search(r"^output=\$\(without_lock docker (start|stop|restart)((?: [0-9a-f]{64})+) 2>&1\)$", process.command, re.MULTILINE)
