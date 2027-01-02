@@ -124,6 +124,8 @@ On GitHub, two jobs divide the simulator tests. The first job runs the tests in 
 
 Run `bundle install` once. Then `bundle exec fastlane beta` builds Ranger on a Mac and uploads it to TestFlight. `bundle exec fastlane build` makes `build/Ranger.ipa` and uploads nothing.
 
+A TestFlight build stops after 90 days. `bundle exec fastlane renew` uploads a new one only if the newest build is at least 30 days old, so a scheduler can run it each day.
+
 Before the first upload, these items must exist:
 
 - The app record for `com.paul.ranger` in App Store Connect.

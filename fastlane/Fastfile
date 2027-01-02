@@ -7,6 +7,22 @@ platform :ios do
     upload_to_testflight(ipa: "build/Ranger.ipa", skip_waiting_for_build_processing: true)
   end
 
+  desc "Upload a new build if the newest one is 30 days old. TestFlight builds stop after 90 days"
+  lane :renew do
+    app_store_connect_api_key
+    app = Spaceship::ConnectAPI::App.find("com.paul.ranger")
+    newest = Spaceship::ConnectAPI::Build.all(app_id: app.id, limit: 1).first
+    if newest && %w[FAILED INVALID].include?(newest.processing_state)
+      UI.user_error!("Apple refused build #{newest.version}. Correct the cause, then run fastlane beta")
+    end
+
+    if newest && Time.parse(newest.uploaded_date) > Time.now - 30 * 24 * 60 * 60
+      UI.success("Build #{newest.version} is less than 30 days old")
+    else
+      beta
+    end
+  end
+
   desc "Build a signed Ranger.ipa for App Store Connect, without an upload"
   lane :build do
     # The repository is public, so the key and the team come from fastlane/.env.
