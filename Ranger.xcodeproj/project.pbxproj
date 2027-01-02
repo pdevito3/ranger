@@ -66,6 +66,7 @@
 		61FBE4EE5C9CB41323E3435B /* DockerCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF4EE0E379ACCE35DAF7A44C /* DockerCleanup.swift */; };
 		62CDB2EA71DCD303F062ABF4 /* RangerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 376C26DC2F561ABC28137551 /* RangerSettings.swift */; };
 		664BB7D02EBF3E072C615D14 /* ComposeDown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53079FE28A6A2C55CCAEB6F4 /* ComposeDown.swift */; };
+		68928482E0EB65487B86670A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B161F9E364CEAE8468255741 /* PrivacyInfo.xcprivacy */; };
 		68F0CDEFCF1CC26D2E29CAA3 /* ContainerPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E1F5148AEBEE18CFB1AE45 /* ContainerPage.swift */; };
 		6AD8CD80FED440077811FF23 /* SFTPChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02F1B8E5C589C338D02158B9 /* SFTPChannel.swift */; };
 		6B01DBF26FFA90449B0FD007 /* ConnectionNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA8A6270FD3694ACDC3A50D7 /* ConnectionNotice.swift */; };
@@ -96,6 +97,7 @@
 		913E816B298652D6ED4C6EB5 /* LoadChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00C047F6A8AAA385CAF09C0E /* LoadChart.swift */; };
 		91A641DFEE35DABA97A0E80D /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 3371D9237AF05AEBC50531BF /* NIOPosix */; };
 		92000620B1C9B489F036BA4D /* ComposeUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B661B05F7892F67A7DF37DEB /* ComposeUpdate.swift */; };
+		931E8D2A6BEBC61C9C18FA4B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B161F9E364CEAE8468255741 /* PrivacyInfo.xcprivacy */; };
 		A3D13DD1ADE754B909203F5F /* LiveReadingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 351493B5D4D26E9EFBFAA068 /* LiveReadingsTests.swift */; };
 		A5210770D3E882638C8FC076 /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 81F5A1E776EF55F239B37B15 /* NIOPosix */; };
 		A6B1DC5BD0DB0AE7C0F1465F /* SSHConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78BACD31D1F627384449284B /* SSHConnection.swift */; };
@@ -266,6 +268,7 @@
 		A8F62D394C6673A508B164D4 /* LoadTimelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadTimelineTests.swift; sourceTree = "<group>"; };
 		A9E320D0FAD2C0BCC7A1592A /* DockerLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockerLock.swift; sourceTree = "<group>"; };
 		AA4A9A01CDFB547EBD97551F /* ComposeFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeFiles.swift; sourceTree = "<group>"; };
+		B161F9E364CEAE8468255741 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B4CB81FFC036C4F735F4CDAA /* HistoryMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMetric.swift; sourceTree = "<group>"; };
 		B661B05F7892F67A7DF37DEB /* ComposeUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeUpdate.swift; sourceTree = "<group>"; };
 		BD29DA143144D87846D1CE53 /* LocalHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHistory.swift; sourceTree = "<group>"; };
@@ -398,6 +401,7 @@
 				BD29DA143144D87846D1CE53 /* LocalHistory.swift */,
 				338774BFEC884E4C812BDF52 /* Models.swift */,
 				1EA5390370E364F452CBED47 /* MonitorTransport.swift */,
+				B161F9E364CEAE8468255741 /* PrivacyInfo.xcprivacy */,
 				02B5D0BF1DD46C4F33AC8558 /* ReadingText.swift */,
 				FA8642E1179772CBBA05E578 /* ReadingViews.swift */,
 				C378D69C30AB4620B781F05C /* SealedAlert.swift */,
@@ -514,6 +518,7 @@
 			buildConfigurationList = 096992833D338F9AFBBAF784 /* Build configuration list for PBXNativeTarget "RangerWidget" */;
 			buildPhases = (
 				AF8B647A9CB3A7BFBA3709C5 /* Sources */,
+				94B78488C15F60FF08BC4B87 /* Resources */,
 				9ED3707ABCB31E5455F45F3B /* Frameworks */,
 			);
 			buildRules = (
@@ -616,7 +621,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					7558259848059A43F34D210A = {
 						TestTargetID = 4821247BE582994BADB32967;
@@ -624,7 +629,6 @@
 				};
 			};
 			buildConfigurationList = 71B4057CD693B7C5F5084324 /* Build configuration list for PBXProject "Ranger" */;
-			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -638,14 +642,15 @@
 				2F281A4A3523ED67BE7D6205 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
 			);
 			preferredProjectObjectVersion = 77;
+			productRefGroup = D79BE9B51BA7AD43492B60D7 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				4821247BE582994BADB32967 /* Ranger */,
+				008F27BEE1B8848BF8FCB0C3 /* RangerWidget */,
 				099FABC8800269BB39A3CD19 /* RangerNotify */,
 				7C3BDFF265856FEE77772095 /* RangerTests */,
 				7558259848059A43F34D210A /* RangerUITests */,
-				008F27BEE1B8848BF8FCB0C3 /* RangerWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -659,11 +664,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		94B78488C15F60FF08BC4B87 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				68928482E0EB65487B86670A /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E695B3F6B0C2D23B229A9075 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				2DB93A0F461D7195F22B2E08 /* Assets.xcassets in Resources */,
+				931E8D2A6BEBC61C9C18FA4B /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -900,7 +914,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).widget";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -917,7 +931,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).notify";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -952,7 +966,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER)";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -969,7 +983,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).notify";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -1003,7 +1017,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER).widget";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -1021,7 +1035,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(RANGER_BUNDLE_IDENTIFIER)";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -1088,7 +1102,6 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -1148,7 +1161,6 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};

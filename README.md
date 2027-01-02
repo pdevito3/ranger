@@ -119,3 +119,24 @@ Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. A device
 Run `python3 -m unittest discover -s Monitor -v` for the optional collector, and `python3 scripts/test-monitor-docker.py` to check its container alerts against a separate Docker daemon. `python3 scripts/test-compose-docker.py` runs the scripts for Compose projects over SSH against a separate Docker daemon, with several shells. It needs Docker and `swiftc`. With Xcode and uv installed, run `scripts/test-shared-code.sh` to check the local history and the server scripts on the Mac. Run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the unit, SSH, SFTP and collector integration tests in the simulator. The script starts disposable loopback services and generates a new SSH host key for each run. If Docker runs on the Mac, the test of the Compose projects uses a separate Docker daemon in a container. Without Docker, the SSH test server imitates one.
 
 On GitHub, two jobs divide the simulator tests. The first job runs the tests in `LONG_TESTS` of `.github/workflows/ci.yml`, and the second job runs all other tests, so a new test needs no change there. If only UI tests fail, `scripts/test-monitor-ui-ci.sh` runs them one more time with new services and an erased simulator. A test that passes only then shows as a warning and in the job summary. The artifact `simulator-results-...` has the result bundle and the logs of the services for each attempt.
+
+### TestFlight
+
+Run `bundle install` once. Then `bundle exec fastlane beta` builds Ranger on a Mac and uploads it to TestFlight. `bundle exec fastlane build` makes `build/Ranger.ipa` and uploads nothing.
+
+Before the first upload, these items must exist:
+
+- The app record for `com.paul.ranger` in App Store Connect.
+- The App IDs `com.paul.ranger.widget` and `com.paul.ranger.notify` in the Apple developer portal.
+- An Apple Development and an Apple Distribution certificate in the keychain, and the development profiles that Xcode makes for a device build.
+- An App Store Connect API key that can create profiles.
+- An internal testing group with automatic distribution in TestFlight, with you as a tester.
+
+Put these values in `fastlane/.env`, which Git ignores:
+
+```sh
+APP_STORE_CONNECT_API_KEY_KEY_ID=<key ID>
+APP_STORE_CONNECT_API_KEY_ISSUER_ID=<issuer ID>
+APP_STORE_CONNECT_API_KEY_KEY_FILEPATH=<full path of the .p8 file>
+RANGER_TEAM_ID=<team ID>
+```
