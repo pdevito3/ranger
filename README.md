@@ -102,7 +102,17 @@ Open an SSH host in **Metrics** and tap **Browse files** to start in the account
 
 ## Terminal
 
-Open an SSH host in **Metrics** and tap **Open terminal** to start a shell with the saved SSH account. Enter a command and tap **Send**. The shell keeps its working directory between commands. Tap **Done** to disconnect. This first version is for line-oriented commands.
+Open an SSH host in **Metrics** and tap **Open terminal** to start a shell with the saved SSH account. It is a full terminal, so programs such as `htop`, `vim` and `tmux` work. The shell ends when you close the terminal or when the connection breaks. **Connect again** then starts a new shell. Start `tmux` on the server for work that must continue.
+
+The bar above the keyboard has the keys that the keyboard of the phone does not have. Swipe the bar to see more keys.
+
+- Tap **ctrl** or **alt** to use it for the next key. Hold it to lock it, and tap it to unlock it. It works with the keyboard and with the keys in the bar.
+- Tap the arrows key to show the arrow keys. Hold an arrow to repeat it.
+- Tap the pencil to write a message with more than one line. Ranger sends the text exactly as you typed it, and then Enter. In this field, the Return key of the keyboard starts a new line.
+- Swipe the terminal to scroll back. Touch and hold the text to select and copy it.
+- Tap **...** to change the text size or to edit the bar. In the editor you can move, remove and add keys, and make your own key that types a text. Do not put a password in a key, because Ranger does not keep the keys in the Keychain.
+
+If the paste key does nothing, allow it in **Settings > Apps > Ranger > Paste from Other Apps** of iOS. A program on the server cannot read the clipboard of the phone. Ranger opens a link only when you tap it, and only `http` and `https` links.
 
 On a collector host, **Open terminal** opens an existing authenticated HTTPS web terminal, such as Cockpit, using its own sign-in.
 
@@ -114,7 +124,7 @@ Existing HTTPS collector entries continue to work. A collector does not send upt
 
 ## Development
 
-Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. A device build needs an Apple Developer team with the Push Notifications capability. For this build, set your development team and `RANGER_BUNDLE_IDENTIFIER` in project.yml and regenerate the project with XcodeGen.
+Open Ranger.xcodeproj and run the Ranger scheme on an iPhone simulator. The terminal uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), which has a build tool plugin. Xcode asks one time if you trust the plugin. For `xcodebuild`, add `-skipPackagePluginValidation`, as the scripts do. A device build needs an Apple Developer team with the Push Notifications capability. For this build, set your development team and `RANGER_BUNDLE_IDENTIFIER` in project.yml and regenerate the project with XcodeGen.
 
 Run `python3 -m unittest discover -s Monitor -v` for the optional collector, and `python3 scripts/test-monitor-docker.py` to check its container alerts against a separate Docker daemon. `python3 scripts/test-compose-docker.py` runs the scripts for Compose projects over SSH against a separate Docker daemon, with several shells. It needs Docker and `swiftc`. With Xcode and uv installed, run `scripts/test-shared-code.sh` to check the local history and the server scripts on the Mac. Run `RANGER_SIMULATOR=<simulator-UDID> scripts/test-monitor-ui.sh` for the unit, SSH, SFTP and collector integration tests in the simulator. The script starts disposable loopback services and generates a new SSH host key for each run. If Docker runs on the Mac, the test of the Compose projects uses a separate Docker daemon in a container. Without Docker, the SSH test server imitates one.
 

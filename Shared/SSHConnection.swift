@@ -129,7 +129,10 @@ enum SSHConnection {
             let bootstrap = ClientBootstrap(group: loop).connectTimeout(.seconds(10)).channelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     let auth = SSHAuthentication(user: user, password: password, pin: pin)
-                    let handler = NIOSSHHandler(role: .client(.init(userAuthDelegate: auth, serverAuthDelegate: auth)),
+                    var config = SSHClientConfiguration(userAuthDelegate: auth, serverAuthDelegate: auth)
+                    // The server can send 64 packets ahead. With 2 MB, as in OpenSSH, Ctrl+C stops a fast command soon.
+                    config.maximumPacketSize = 32_768
+                    let handler = NIOSSHHandler(role: .client(config),
                                                 allocator: channel.allocator, inboundChildChannelInitializer: nil)
                     try channel.pipeline.syncOperations.addHandler(handler)
                     try channel.pipeline.syncOperations.addHandler(SSHFailureHandler(request: request))

@@ -7,6 +7,7 @@ __pycache__/
 /inspiration/
 
 /build/
+/.verify-evidence/
 /fastlane/.env*
 *.p8
 /fastlane/README.md

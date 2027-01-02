@@ -6,6 +6,9 @@ packages:
   swift-nio:
     url: https://github.com/apple/swift-nio.git
     from: 2.81.0
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    exactVersion: 1.99.8
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -29,6 +32,7 @@ targets:
         product: NIOPosix
       - package: swift-nio
         product: NIOCore
+      - package: SwiftTerm
     entitlements:
       path: Config/Ranger.entitlements
       properties:
