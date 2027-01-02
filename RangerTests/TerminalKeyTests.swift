@@ -1,4 +1,5 @@
 import Foundation
+import SwiftTerm
 import Testing
 @testable import Ranger
 
@@ -53,6 +54,38 @@ struct TerminalKeyTests {
         #expect(TerminalKey.Custom(label: "1234567", text: "ls", pressesEnter: true) == nil)
         let key = try #require(TerminalKey.Custom(label: " disk ", text: " df -h", pressesEnter: false))
         #expect(key.label == "disk" && key.text == " df -h")
+    }
+
+    @Test func onlyWebLinksOpen() {
+        #expect(URL(webLink: "https://example.com/a?b=c")?.absoluteString == "https://example.com/a?b=c")
+        #expect(URL(webLink: "HTTP://nas.local:8080") != nil)
+        for text in ["tel:123", "file:///etc/passwd", "shortcuts://run", "https://", "/var/log", "javascript:alert(1)", ""] { #expect(URL(webLink: text) == nil, "\(text)") }
+    }
+}
+
+@MainActor
+struct EmulatorViewTests {
+    private final class Shell: NSObject, TerminalViewDelegate {
+        var input: [UInt8] = []
+        func send(source: TerminalView, data: ArraySlice<UInt8>) { input += data }
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
+        func setTerminalTitle(source: TerminalView, title: String) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+        func scrolled(source: TerminalView, position: Double) {}
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+
+    @Test(arguments: [
+        "\u{1B}]1337;File=inline=1;width=4;height=4:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\u{7}",
+        "\u{1B}Pq#1;2;100;0;0#1!99~-!99~-!99~-!99~-!99~-!99~-!99~-!99~-!99~-!99~-\u{1B}\\",
+        "\u{1B}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1B}\\",
+    ])
+    func theEmulatorIgnoresAnImage(_ image: String) async throws {
+        let view = EmulatorView(fontSize: 10), shell = Shell()
+        view.terminalDelegate = shell
+        view.feed(text: image + "\u{1B}[6n")
+        for _ in 0..<100 where shell.input.last != UInt8(ascii: "R") { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(String(decoding: shell.input, as: UTF8.self) == "\u{1B}[1;1R")
     }
 }
 
