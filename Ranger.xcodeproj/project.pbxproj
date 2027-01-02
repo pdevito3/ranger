@@ -134,6 +134,7 @@
 		E3B854F1C08EC838FBA619A4 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2D3485BC1DA5A18FD8654457 /* NIOCore */; };
 		E4C92542834B7CBD73158464 /* HistoryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8646716987FCE7D87435E051 /* HistoryPanel.swift */; };
 		E5477FA684632DEB99C60F02 /* MonitorTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA5390370E364F452CBED47 /* MonitorTransport.swift */; };
+		E7ED38C29D6DD6199F5E7644 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 0224A6C5082F065FDE3C998F /* SwiftTerm */; };
 		EC456CE05DF1191DE4615124 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 67458A594071B6DA00B9D927 /* NIOSSH */; };
 		ED133D056AD29A717C7553DE /* RangerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C9C74634F3D7C1EB17510A /* RangerApp.swift */; };
 		EEB65780835AF5A93B121273 /* SSHReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF9CC8747ADA2ECC5FA4D04B /* SSHReader.swift */; };
@@ -308,6 +309,7 @@
 				EC456CE05DF1191DE4615124 /* NIOSSH in Frameworks */,
 				91A641DFEE35DABA97A0E80D /* NIOPosix in Frameworks */,
 				E3B854F1C08EC838FBA619A4 /* NIOCore in Frameworks */,
+				E7ED38C29D6DD6199F5E7644 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -572,6 +574,7 @@
 				67458A594071B6DA00B9D927 /* NIOSSH */,
 				3371D9237AF05AEBC50531BF /* NIOPosix */,
 				2D3485BC1DA5A18FD8654457 /* NIOCore */,
+				0224A6C5082F065FDE3C998F /* SwiftTerm */,
 			);
 			productName = Ranger;
 			productReference = FD0CE5301DDA5A6B85DF5BFF /* Ranger.app */;
@@ -638,6 +641,7 @@
 			mainGroup = 4DF7DEDFB9C7874C3FA84BA2;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				A8FBE57E67EDB3FD20BA31A0 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 				8ECA4CCF754235C8999E191C /* XCRemoteSwiftPackageReference "swift-nio" */,
 				2F281A4A3523ED67BE7D6205 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
 			);
@@ -1240,9 +1244,22 @@
 				minimumVersion = 2.81.0;
 			};
 		};
+		A8FBE57E67EDB3FD20BA31A0 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.99.8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0224A6C5082F065FDE3C998F /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A8FBE57E67EDB3FD20BA31A0 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
 		2D3485BC1DA5A18FD8654457 /* NIOCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 8ECA4CCF754235C8999E191C /* XCRemoteSwiftPackageReference "swift-nio" */;

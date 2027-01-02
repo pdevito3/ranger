@@ -24,8 +24,13 @@ platform :ios do
       scheme: "Ranger",
       output_directory: "build",
       output_name: "Ranger.ipa",
-      # App Store Connect refuses a build number that it already has.
-      xcargs: { DEVELOPMENT_TEAM: team, CURRENT_PROJECT_VERSION: Time.now.utc.strftime("%Y%m%d%H%M") },
+      xcargs: [
+        # SwiftTerm has a build tool plugin, and xcodebuild cannot ask if it can run.
+        "-skipPackagePluginValidation",
+        "DEVELOPMENT_TEAM=#{team}",
+        # App Store Connect refuses a build number that it already has.
+        "CURRENT_PROJECT_VERSION=#{Time.now.utc.strftime("%Y%m%d%H%M")}"
+      ],
       export_options: {
         method: "app-store",
         teamID: team,

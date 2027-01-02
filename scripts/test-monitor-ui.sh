@@ -37,4 +37,4 @@ export TEST_RUNNER_RANGER_SSH_FINGERPRINT="$(cat "$work/fingerprint")"
 export TEST_RUNNER_RANGER_FIXTURE="$work"
 kill -0 "$collector"
 xcodebuild -project Ranger.xcodeproj -scheme Ranger -destination "platform=iOS Simulator,id=$RANGER_SIMULATOR" \
-    -parallel-testing-enabled NO test "$@"
+    -parallel-testing-enabled NO -skipPackagePluginValidation test "$@"
