@@ -1,21 +1,27 @@
 default_platform(:ios)
 
 platform :ios do
+  def newest_build
+    app = Spaceship::ConnectAPI::App.find("com.paul.ranger")
+    build = Spaceship::ConnectAPI::Build.all(app_id: app.id, limit: 1).first
+    if build && %w[FAILED INVALID].include?(build.processing_state)
+      UI.user_error!("Apple refused build #{build.version}. Correct the cause, then run fastlane beta")
+    end
+    build
+  end
+
   desc "Build Ranger and upload it to TestFlight"
   lane :beta do
     build
-    upload_to_testflight(ipa: "build/Ranger.ipa", skip_waiting_for_build_processing: true)
+    # Apple can refuse a build after the upload, and some refused builds never appear.
+    upload_to_testflight(ipa: "build/Ranger.ipa", skip_submission: true, wait_processing_timeout_duration: 60 * 60)
+    newest_build
   end
 
   desc "Upload a new build if the newest one is 30 days old. TestFlight builds stop after 90 days"
   lane :renew do
     app_store_connect_api_key
-    app = Spaceship::ConnectAPI::App.find("com.paul.ranger")
-    newest = Spaceship::ConnectAPI::Build.all(app_id: app.id, limit: 1).first
-    if newest && %w[FAILED INVALID].include?(newest.processing_state)
-      UI.user_error!("Apple refused build #{newest.version}. Correct the cause, then run fastlane beta")
-    end
-
+    newest = newest_build
     if newest && Time.parse(newest.uploaded_date) > Time.now - 30 * 24 * 60 * 60
       UI.success("Build #{newest.version} is less than 30 days old")
     else
